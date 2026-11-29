@@ -51,6 +51,22 @@ export function mapServerShiftToSummary(s: ApiShiftLike): ShiftSummaryData {
     debtCollectionTotal: s.debtCollectionTotal,
     debtCollectionCash,
     debtCollectionQrTransfer: s.debtCollectionQrTransfer,
+    transferAccounts: Array.isArray(s.transferAccounts)
+      ? s.transferAccounts.map((a) => ({
+          bankAccountId: a.bankAccountId ?? null,
+          bankName: a.bankName || 'ไม่ระบุบัญชี',
+          bankCode: a.bankCode ?? null,
+          accountNumber: a.accountNumber || '',
+          accountName: a.accountName || '',
+          salesAmount: Number(a.salesAmount) || 0,
+          debtAmount: Number(a.debtAmount) || 0,
+          total: Number(a.total) || 0,
+        }))
+      : undefined,
+    transferSalesTotal: s.transferSalesTotal !== undefined ? Number(s.transferSalesTotal) || 0 : qrSales + transferSales,
+    transferGrandTotal: s.transferGrandTotal !== undefined
+      ? Number(s.transferGrandTotal) || 0
+      : qrSales + transferSales + (Number(s.debtCollectionQrTransfer) || 0),
     returnsTotal: Number(s.returnsTotal) || 0,
     returnCount: Number(s.returnCount) || 0,
     netSales: s.netSales !== undefined ? Number(s.netSales) : totalSales,

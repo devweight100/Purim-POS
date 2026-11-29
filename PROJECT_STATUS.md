@@ -1,6 +1,6 @@
 # Purim POS Project Status
 
-Last updated: 2026-11-28
+Last updated: 2026-11-29
 
 ## Goal
 
@@ -168,6 +168,17 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - **Purchase Order A4 preview & print pagination (`PurchaseOrderPdfModal.tsx`)**: fixed header close-button overlap (`pr-16`, `max-w-[1100px]`), switched PO items table to `table-fixed` inside `210mm` so 13-digit SKUs + supplier codes + VAT never overflow horizontally, hydrated `GET /purchase-orders/:id` when opened from list rows, and paginated PO rows across explicit `210mm x 297mm` `.a4-page` sheets (`paginatePoRows`) with continuation headers and final-page summary + signatures.
 - No DB migration and no `desktop/` changes (server update only; client PCs do not need a desktop reinstall).
 - Verified: shared tsc + backend tsc + jest 209/209 + backend e2e 162/162 (fresh DB); frontend tsc + eslint 0 errors + vitest 417/417 (new `pos-debt-a4-po-pagination.test.tsx`) + next build + Playwright full suite 161/161 (new `48-pos-debt-a4-po-preview.spec.ts`); desktop tests 13/13. Before/after screenshots at 1366x768, 1920x1080, 1093x614 in session artifact `walkthrough.md`.
+
+## 2026-11-29 Shift Summary multi-bank transfer breakdown & combined debt-collection transfer total (docs/shift-transfer-breakdown.md)
+
+- **Root causes fixed**:
+  1. `CloseShiftModal.tsx` built a single-account `bankAccountBreakdown` using `availableBanks[0]` (`qrSales + transferSales`) and overwrote the `api.shifts.getSummary` reply (`dataForReport = { ...fromServer, bankAccountBreakdown: dataForReport.bankAccountBreakdown }`), collapsing transfers across multiple bank accounts into the first bank account.
+  2. `ShiftsService` (`GET /shifts/:id/summary`, `GET /shifts/current`, `POST /shifts/open`, `GET /shifts/history`) returned aggregate `qrSales`, `transferSales`, and `debtCollectionQrTransfer` without per-bank grouping (`transferAccounts`) or `transferGrandTotal`; `/shifts` (`ShiftsHistoryPage`) also passed raw `/shifts/history` rows to `ShiftSummaryPdfModal` without `mapServerShiftToSummary`.
+  3. Neither `ShiftSummaryPdfModal` nor `CloseShiftModal` showed a combined transfer total (`โอนจากการขายหน้าร้าน` + `โอนรับชำระลูกหนี้เข้ากะนี้` = `รวมเงินโอนเข้ากะนี้ทั้งหมด`) or per-bank combined breakdown, forcing staff to add sales transfers and shift debt-collection transfers manually.
+- **Backend (`backend/src/shifts/shifts.service.ts`)**: added pure helpers (`isTransferMethod`, `isCountedShiftOrder`, `orderTransferLines`, `groupTransfersByBank`) and batched `nonCashExtras(db, shifts)` returning `transferAccounts` (`bankAccountId`, `bankName`, `bankCode`, `accountNumber`, `accountName`, `salesAmount`, `debtAmount`, `total`), `transferSalesTotal`, and `transferGrandTotal` across both single-shift summaries and paged history without N+1 queries. Sales transfers use `payments.bank_account_id` (falling back to live `SALE` bank `money_transactions` or default bank for legacy null rows); non-cancelled shift debt-collection transfers (`debt_payments.shift_id = shift.id`, excluding `shiftChoice: 'NONE'`) resolve their receiving bank from `DEBT_RECEIPT` `money_transactions`.
+- **Frontend (`ShiftSummaryPdfModal.tsx`, `CloseShiftModal.tsx`, `shifts/page.tsx`, `UniversalDocumentSearchModal.tsx`, `shift-service.ts`, `shift-store.ts`)**: `ShiftSummaryPdfModal` now lists per-bank sales transfers under `ยอดขายตามช่องทาง`, per-bank debt transfers under `รับชำระหนี้`, and a dedicated **`สรุปเงินโอนเข้าบัญชีในกะนี้`** section (`โอนจากการขายหน้าร้าน`, `โอนรับชำระลูกหนี้เข้ากะนี้`, per-bank combined total with `(ขาย X + รับหนี้ Y)` detail, and bold `รวมเงินโอนเข้ากะนี้ทั้งหมด`), plus `pr-12` header spacing so `#SHxxxx-xxxx` never touches the close button; `CloseShiftModal` preserves server `transferAccounts`, shows a live non-drawer transfer summary card, and pins the counted-cash input + buttons outside the scroll region for zero-scroll keyboard entry at `1093x614`.
+- No DB migration and no `desktop/` changes (server update only; client PCs do not need a desktop reinstall).
+- Verified: backend tsc + jest 214/214 (new `shift-transfers.spec.ts`) + backend e2e 163/163 (fresh DB); frontend tsc + eslint 0 errors + vitest 419/419 (new `shift-service.test.ts`) + next build + Playwright E2E (new `49-shift-transfer-breakdown.spec.ts` + shift/debt/bank specs); desktop tests 13/13. Before/after screenshots at 1366x768, 1920x1080, 1093x614 in session artifact `walkthrough.md`.
 
 ## Production Readiness Work In Progress
 

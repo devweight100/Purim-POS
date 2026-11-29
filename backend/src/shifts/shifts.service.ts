@@ -38,6 +38,107 @@ export function refundKind(reason: string): 'RETURN' | 'VOID' | 'CLAIM' {
   return 'CLAIM';
 }
 
+/** QR PromptPay and bank transfer: money that lands in a bank account. */
+export function isTransferMethod(method: string): boolean {
+  return method === PaymentMethod.QR_PROMPTPAY || method === PaymentMethod.TRANSFER;
+}
+
+/** One QR / transfer amount and the bank account that received it (null = unknown; `toDefault` = the default bank). */
+export interface TransferLine {
+  amount: number;
+  bankAccountId: string | null;
+  toDefault?: boolean;
+}
+
+export interface BankForSummary {
+  id: string;
+  bankName: string;
+  bankCode: string | null;
+  accountNumber: string;
+  accountName: string;
+  isDefault: boolean;
+}
+
+/** Per receiving bank account on the shift summary. bankAccountId null = "ไม่ระบุบัญชี" (bank deleted / unknown). */
+export interface ShiftTransferAccount {
+  bankAccountId: string | null;
+  bankName: string;
+  bankCode: string | null;
+  accountNumber: string;
+  accountName: string;
+  salesAmount: number;
+  debtAmount: number;
+  total: number;
+}
+
+/**
+ * Bank of each QR / transfer payment of one bill. Payments carry the chosen bank; a payment saved without one was
+ * posted by the ledger to the default bank of that moment, so the bill's live (not reversed) bank ledger rows are used
+ * when they add up to the bill's QR / transfer total. Otherwise (no / edited ledger rows) such a payment goes to the
+ * current default bank, the same rule the ledger applies (finance/ledger.ts bankMoneyAccount).
+ */
+export function orderTransferLines(
+  payments: { method: string; amount: any; bankAccountId?: string | null }[],
+  ledgerRows?: { amount: number; bankAccountId: string | null }[],
+): TransferLine[] {
+  const transfers = payments.filter((p) => isTransferMethod(p.method));
+  if (!transfers.length) return [];
+  if (transfers.some((p) => !p.bankAccountId) && ledgerRows?.length) {
+    const expected = transfers.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    const inLedger = ledgerRows.reduce((s, r) => s + r.amount, 0);
+    if (Math.abs(expected - inLedger) < 0.005) return ledgerRows.map((r) => ({ amount: r.amount, bankAccountId: r.bankAccountId }));
+  }
+  return transfers.map((p) => (p.bankAccountId
+    ? { amount: Number(p.amount) || 0, bankAccountId: p.bankAccountId }
+    : { amount: Number(p.amount) || 0, bankAccountId: null, toDefault: true }));
+}
+
+/**
+ * QR / transfer money of a shift per bank account: sales and debt receipts side by side, in the order of the bank
+ * account list (default first); money whose bank is unknown (deleted account, no bank at all) is one last line.
+ */
+export function groupTransfersByBank(sales: TransferLine[], debts: TransferLine[], banks: BankForSummary[]): ShiftTransferAccount[] {
+  const known = new Map(banks.map((b) => [b.id, b]));
+  const defaultId = banks.find((b) => b.isDefault)?.id ?? null;
+  const sums = new Map<string, { sales: number; debt: number }>();
+  const add = (line: TransferLine, kind: 'sales' | 'debt') => {
+    const id = line.toDefault ? defaultId : line.bankAccountId;
+    const key = id && known.has(id) ? id : '';
+    const cur = sums.get(key) || { sales: 0, debt: 0 };
+    cur[kind] += line.amount;
+    sums.set(key, cur);
+  };
+  sales.forEach((l) => add(l, 'sales'));
+  debts.forEach((l) => add(l, 'debt'));
+  const row = (key: string, b: BankForSummary | null): ShiftTransferAccount | null => {
+    const s = sums.get(key);
+    if (!s) return null;
+    const salesAmount = round2(s.sales), debtAmount = round2(s.debt), total = round2(s.sales + s.debt);
+    if (Math.abs(total) < 0.005) return null;
+    return {
+      bankAccountId: b?.id ?? null,
+      bankName: b?.bankName ?? 'ไม่ระบุบัญชี',
+      bankCode: b?.bankCode ?? null,
+      accountNumber: b?.accountNumber ?? '',
+      accountName: b?.accountName ?? '',
+      salesAmount, debtAmount, total,
+    };
+  };
+  const out = banks.map((b) => row(b.id, b)).filter((r): r is ShiftTransferAccount => !!r);
+  const unknown = row('', null);
+  if (unknown) out.push(unknown);
+  return out;
+}
+
+/** A bill whose money belongs to the shift: completed, or voided after the shift closed (counted at closing). */
+export function isCountedShiftOrder(shift: any, order: any): boolean {
+  if (order.status === 'COMPLETED') return true;
+  return !!(
+    shift.status === ShiftStatus.CLOSED && shift.closedAt && order.status === 'VOIDED' &&
+    order.updatedAt && new Date(order.updatedAt) >= new Date(shift.closedAt)
+  );
+}
+
 /**
  * Figures of one shift, shared by the live summary and the history list / slip.
  * Sales count completed bills (and bills voided after the shift closed, whose money was counted then).
@@ -49,10 +150,7 @@ export function shiftFigures(shift: any) {
   let orderCount = 0, itemDiscountTotal = 0, billDiscountTotal = 0;
   let returnsTotal = 0, returnCount = 0, returnsCash = 0, returnsTransfer = 0, returnsDebt = 0;
   for (const order of shift.orders || []) {
-    const voidedAfterClose =
-      shift.status === ShiftStatus.CLOSED && shift.closedAt && order.status === 'VOIDED' &&
-      order.updatedAt && new Date(order.updatedAt) >= new Date(shift.closedAt);
-    if (order.status !== 'COMPLETED' && !voidedAfterClose) continue;
+    if (!isCountedShiftOrder(shift, order)) continue;
     orderCount += 1;
     billDiscountTotal += Number(order.discountAmount) || 0;
     for (const it of order.items || []) itemDiscountTotal += Number(it.discountAmount) || 0;
@@ -266,7 +364,8 @@ export class ShiftsService {
 
     if (!shift) throw new NotFoundException('ไม่พบข้อมูลกะนี้');
 
-    const f = { ...shiftFigures(shift), ...(await this.nonCashDebtCollections(db, shift, shiftFigures(shift))) };
+    const base = shiftFigures(shift);
+    const f = { ...base, ...(await this.nonCashExtras(db, [shift])).get(shift.id)!(base) };
     return {
       shift,
       shiftCode: shift.shiftNumber,
@@ -275,22 +374,87 @@ export class ShiftsService {
   }
 
   /**
-   * QR / transfer debt receipts that went into this shift (debt_payments.shift_id: the POS's current shift or the
-   * shift chosen in the back office), not cancelled. Cash receipts are counted through their drawer movement.
+   * For each shift: QR / transfer debt receipts that went into it (debt_payments.shift_id: the POS's current shift or
+   * the shift chosen in the back office, not cancelled; cash receipts are counted through their drawer movement) and
+   * the QR / transfer money of the shift per receiving bank account (sales + those debt receipts).
+   * A few queries for any number of shifts (the history list asks for up to 100).
    */
-  private async nonCashDebtCollections(db: any, shift: any, f: { debtCollectionCash: number; debtCollectionCount: number }) {
-    const rows: { amount: any }[] = await db.debtPayment.findMany({
-      where: { shiftId: shift.id, paymentMethod: { not: PaymentMethod.CASH }, cancelledAt: null },
-      select: { amount: true },
+  private async nonCashExtras(db: any, shifts: any[]) {
+    const shiftIds = shifts.map((s) => s.id);
+    const debtRows: { id: string; shiftId: string; amount: any }[] = shiftIds.length
+      ? await db.debtPayment.findMany({
+          where: { shiftId: { in: shiftIds }, paymentMethod: { not: PaymentMethod.CASH }, cancelledAt: null },
+          select: { id: true, shiftId: true, amount: true },
+        })
+      : [];
+
+    // QR / transfer sales saved without a bank (older POS, or no bank chosen): the ledger knows where the money went
+    const noBankOrderIds = new Set<string>();
+    for (const shift of shifts) {
+      for (const order of shift.orders || []) {
+        if (!isCountedShiftOrder(shift, order)) continue;
+        if ((order.payments || []).some((p: any) => isTransferMethod(p.method) && !p.bankAccountId)) noBankOrderIds.add(order.id);
+      }
+    }
+    const saleLedger: { id: string; refId: string; amount: any; account: { bankAccountId: string | null } }[] = noBankOrderIds.size
+      ? await db.moneyTransaction.findMany({
+          where: { refType: 'ORDER', refId: { in: [...noBankOrderIds] }, type: 'SALE', direction: 'IN', account: { type: 'BANK' } },
+          select: { id: true, refId: true, amount: true, account: { select: { bankAccountId: true } } },
+        })
+      : [];
+    const reversed = new Set<string>(
+      saleLedger.length
+        ? (await db.moneyTransaction.findMany({ where: { reversalOfId: { in: saleLedger.map((r) => r.id) } }, select: { reversalOfId: true } }))
+            .map((r: { reversalOfId: string }) => r.reversalOfId)
+        : [],
+    );
+    const debtLedger: { refId: string; account: { bankAccountId: string | null } }[] = debtRows.length
+      ? await db.moneyTransaction.findMany({
+          where: { refType: 'DEBT_PAYMENT', refId: { in: debtRows.map((r) => r.id) }, type: 'DEBT_RECEIPT', direction: 'IN' },
+          select: { refId: true, account: { select: { bankAccountId: true } } },
+        })
+      : [];
+    const banks: BankForSummary[] = await db.bankAccount.findMany({
+      select: { id: true, bankName: true, bankCode: true, accountNumber: true, accountName: true, isDefault: true },
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
     });
-    let qr = 0;
-    for (const r of rows) qr += Number(r.amount) || 0;
-    return {
-      debtCollectionQrTransfer: round2(qr),
-      debtCollectionCount: f.debtCollectionCount + rows.length,
-      debtCollectionTotal: round2(f.debtCollectionCash + qr),
-    };
+
+    const ledgerByOrder = new Map<string, { amount: number; bankAccountId: string | null }[]>();
+    for (const r of saleLedger) {
+      if (reversed.has(r.id)) continue;
+      const list = ledgerByOrder.get(r.refId) || [];
+      list.push({ amount: Number(r.amount) || 0, bankAccountId: r.account?.bankAccountId ?? null });
+      ledgerByOrder.set(r.refId, list);
+    }
+    const debtBank = new Map<string, string | null>(debtLedger.map((r) => [r.refId, r.account?.bankAccountId ?? null]));
+
+    const out = new Map<string, (f: { debtCollectionCash: number; debtCollectionCount: number; qrSales: number; transferSales: number }) => any>();
+    for (const shift of shifts) {
+      const sales: TransferLine[] = [];
+      for (const order of shift.orders || []) {
+        if (!isCountedShiftOrder(shift, order)) continue;
+        sales.push(...orderTransferLines(order.payments || [], ledgerByOrder.get(order.id)));
+      }
+      const debts: TransferLine[] = debtRows
+        .filter((r) => r.shiftId === shift.id)
+        .map((r) => ({ amount: Number(r.amount) || 0, bankAccountId: debtBank.has(r.id) ? debtBank.get(r.id)! : null }));
+      out.set(shift.id, (f) => {
+        const qr = round2(debts.reduce((s, d) => s + d.amount, 0));
+        const transferSalesTotal = round2(f.qrSales + f.transferSales);
+        return {
+          debtCollectionQrTransfer: qr,
+          debtCollectionCount: f.debtCollectionCount + debts.length,
+          debtCollectionTotal: round2(f.debtCollectionCash + qr),
+          // money into bank accounts during the shift: QR / transfer sales + QR / transfer debt receipts
+          transferAccounts: groupTransfersByBank(sales, debts, banks),
+          transferSalesTotal,
+          transferGrandTotal: round2(transferSalesTotal + qr),
+        };
+      });
+    }
+    return out;
   }
+
 
   async closeShift(shiftId: string, actualCash: number, note?: string, actor?: { id?: string; role?: string }) {
     if (!Number.isFinite(actualCash) || actualCash < 0) throw new BadRequestException('ยอดนับเงินไม่ถูกต้อง');
@@ -483,9 +647,10 @@ export class ShiftsService {
       this.prisma.shift.count({ where }),
     ]);
 
-    const formatted = await Promise.all(shifts.map(async (shift) => {
+    const extras = await this.nonCashExtras(this.prisma, shifts);
+    const formatted = shifts.map((shift) => {
       const base = shiftFigures(shift);
-      const f = { ...base, ...(await this.nonCashDebtCollections(this.prisma, shift, base)) };
+      const f = { ...base, ...extras.get(shift.id)!(base) };
       const isOpen = shift.status === ShiftStatus.OPEN;
       // an open shift has not been counted yet: no closing time, no counted cash, no difference
       const actualCash = !isOpen && shift.actualCash !== null ? Number(shift.actualCash) : null;
@@ -514,7 +679,7 @@ export class ShiftsService {
         status: isOpen ? 'OPEN' : difference === 0 || difference === null ? 'BALANCED' : difference < 0 ? 'SHORT' : 'OVER',
         note: shift.note || '',
       };
-    }));
+    });
 
     return {
       data: formatted,

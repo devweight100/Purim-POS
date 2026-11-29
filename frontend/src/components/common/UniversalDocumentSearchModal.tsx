@@ -9,12 +9,13 @@ import { Badge } from '@/components/ui/badge';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/api-error';
 import type {
-  ApiClaim, ApiDebt, ApiDocumentSearchResult, ApiOrderLike, ApiPaymentVoucher, ApiShiftRecord, ApiSupplierReturnNote, ClaimRecord, DebtPaymentInstallment, DebtRecord,
+  ApiClaim, ApiDebt, ApiDocumentSearchResult, ApiOrderLike, ApiPaymentVoucher, ApiShiftLike, ApiShiftRecord, ApiSupplierReturnNote, ClaimRecord, DebtPaymentInstallment, DebtRecord,
   SupplierReturnNote,
 } from '@/lib/types';
 import { normalizeVoucherRow, type PaymentVoucher } from '@/lib/payable-service';
 import { mapReturnNote } from '@/lib/supplier-return-service';
 import { mapServerClaim } from '@/lib/claim-service';
+import { mapServerShiftToSummary } from '@/lib/shift-service';
 import { formatCurrency, formatListDateTime } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -158,6 +159,17 @@ export function UniversalDocumentSearchModal({ open: controlledOpen, onOpenChang
           actualCash: Number(sh.actualCash !== null && sh.actualCash !== undefined ? sh.actualCash : (sh.expectedCash || sh.startingCash || 0)),
         };
         setActiveShift(shiftData);
+        if (sh.id) {
+          void api.shifts
+            .getSummary(sh.id)
+            .then((srv) => {
+              if (!srv?.shift) return;
+              const { shift: sRow, ...figures } = srv;
+              const flat: ApiShiftLike = { ...(sRow as unknown as ApiShiftLike), ...figures, userName: shiftData.userName };
+              setActiveShift(mapServerShiftToSummary(flat));
+            })
+            .catch(() => undefined);
+        }
         break;
       }
       case 'CLAIM': {

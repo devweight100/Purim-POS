@@ -11,6 +11,7 @@ import { StatusChip } from '@/components/ui/status-chip';
 import { formatCurrency } from '@/lib/utils';
 import { useShiftStore } from '@/lib/store/shift-store';
 import { ShiftSummaryData, ShiftSummaryPdfModal } from '@/components/pos/ShiftSummaryPdfModal';
+import { mapServerShiftToSummary } from '@/lib/shift-service';
 import { LoadErrorState, errorMessage } from '@/components/common/LoadErrorState';
 import { apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/lib/store/auth-store';
@@ -40,7 +41,7 @@ export default function ShiftsHistoryPage() {
     try {
       const res = await apiFetch('/shifts/history');
       const list = res?.data || (Array.isArray(res) ? res : []);
-      setShifts(Array.isArray(list) ? list : []);
+      setShifts(Array.isArray(list) ? list.map(mapServerShiftToSummary) : []);
       setLoadError(null);
     } catch (err) {
       setShifts([]);

@@ -4578,4 +4578,112 @@ d('store flow (e2e)', () => {
     });
   });
 
+  describe('shift multi-bank transfer breakdown and combined debt-collection transfer total', () => {
+    it('separates transfers across multiple bank accounts and includes shift debt-collection transfers', async () => {
+      const bankA = (await api('post', '/bank-accounts', A, {
+        bankName: 'ธนาคารกสิกรไทย (KBANK)',
+        bankCode: 'KBANK',
+        accountName: 'บัญชีร้าน A',
+        accountNumber: '801-2-34567-1',
+        isDefault: true,
+      }).expect(201)).body;
+      const bankB = (await api('post', '/bank-accounts', A, {
+        bankName: 'ธนาคารไทยพาณิชย์ (SCB)',
+        bankCode: 'SCB',
+        accountName: 'บัญชีร้าน B',
+        accountNumber: '902-3-45678-2',
+      }).expect(201)).body;
+
+      const prod = (await api('post', '/products', A, {
+        name: 'สินค้าโอนหลายบัญชี E2E',
+        sku: 'E2E-SHIFT-TR',
+        unit: 'ชิ้น',
+        costPrice: 50,
+        basePrice: 100,
+        priceLevel1: 100,
+      }).expect(201)).body;
+      await api('post', '/inventory/adjust', A, { productId: prod.id, type: 'ADD', amount: 100, reason: 'สต็อกตั้งต้น' }).expect(201);
+      const cust = (await api('post', '/customers', A, { name: 'ลูกหนี้โอนเข้ากะ E2E', phone: '0819998877' }).expect(201)).body;
+
+      const term = 'e2e-multi-bank-term';
+      const sh = (await api('post', '/shifts/open', A, { startingCash: 500, terminalId: term }).expect(201)).body.shift;
+
+      // QR sale to Bank A (300), QR sale to Bank B (400), Transfer sale to Bank B (200), Credit sale (1000)
+      const sell = (qty: number, payments: any[], extra: any = {}) =>
+        api('post', '/orders/checkout', A, {
+          clientOrderId: randomUUID(),
+          shiftId: sh.id,
+          terminalId: term,
+          items: [{ productId: prod.id, quantity: qty, unitPrice: 100 }],
+          payments,
+          ...extra,
+        }).expect(201);
+
+      await sell(3, [{ method: 'QR_PROMPTPAY', amount: 300, bankAccountId: bankA.id }]);
+      await sell(4, [{ method: 'QR_PROMPTPAY', amount: 400, bankAccountId: bankB.id }]);
+      await sell(2, [{ method: 'TRANSFER', amount: 200, bankAccountId: bankB.id }]);
+      const creditOrder = (await sell(10, [{ method: 'CREDIT_DEBT', amount: 1000 }], { customerId: cust.id })).body;
+
+      // Debt payments assigned to this shift: 250 TRANSFER -> Bank B (back-office shift choice), 150 QR -> Bank A (POS shift);
+      // plus 100 NOT in any shift ('NONE', excluded from shift!)
+      await api('post', `/debts/${creditOrder.id}/pay`, A, {
+        amount: 250,
+        paymentMethod: 'TRANSFER',
+        bankAccountId: bankB.id,
+        clientPaymentId: randomUUID(),
+        shiftId: sh.id,
+        shiftChoice: sh.id,
+      }).expect(201);
+      const cancelTarget = (await api('post', `/debts/${creditOrder.id}/pay`, A, {
+        amount: 90,
+        paymentMethod: 'TRANSFER',
+        bankAccountId: bankA.id,
+        clientPaymentId: randomUUID(),
+        shiftId: sh.id,
+        shiftChoice: sh.id,
+      }).expect(201)).body;
+      await api('post', `/debts/payments/${cancelTarget.payment.id}/cancel`, A, { reason: 'โอนผิดรายการ' }).expect(201);
+      await api('post', `/debts/${creditOrder.id}/pay`, A, {
+        amount: 150,
+        paymentMethod: 'QR_PROMPTPAY',
+        bankAccountId: bankA.id,
+        clientPaymentId: randomUUID(),
+        shiftId: sh.id,
+        shiftChoice: 'POS',
+      }).expect(201);
+      await api('post', `/debts/${creditOrder.id}/pay`, A, {
+        amount: 100,
+        paymentMethod: 'TRANSFER',
+        bankAccountId: bankA.id,
+        clientPaymentId: randomUUID(),
+        shiftChoice: 'NONE',
+      }).expect(201);
+
+      const sum = (await api('get', `/shifts/${sh.id}/summary`, A).expect(200)).body;
+      expect(sum.qrSales).toBe(700);
+      expect(sum.transferSales).toBe(200);
+      expect(sum.transferSalesTotal).toBe(900);
+      expect(sum.debtCollectionQrTransfer).toBe(400); // 250 + 150 (cancelled 90 & NO_SHIFT 100 excluded)
+      expect(sum.transferGrandTotal).toBe(1300); // 900 + 400
+      expect(sum.expectedCash).toBe(500); // drawer untouched by transfers
+
+      const aRow = sum.transferAccounts.find((r: any) => r.bankAccountId === bankA.id);
+      const bRow = sum.transferAccounts.find((r: any) => r.bankAccountId === bankB.id);
+      expect(aRow).toMatchObject({ salesAmount: 300, debtAmount: 150, total: 450, accountNumber: '801-2-34567-1' });
+      expect(bRow).toMatchObject({ salesAmount: 600, debtAmount: 250, total: 850, accountNumber: '902-3-45678-2' });
+
+      // Close shift and check /shifts/history carries the identical per-bank breakdown
+      await api('post', `/shifts/${sh.id}/close`, A, { actualCash: 500 }).expect(201);
+      const hist = (await api('get', `/shifts/history?search=${encodeURIComponent(sh.shiftNumber)}`, A).expect(200)).body;
+      const histRow = hist.data.find((r: any) => r.id === sh.id);
+      expect(histRow).toMatchObject({
+        transferSalesTotal: 900,
+        debtCollectionQrTransfer: 400,
+        transferGrandTotal: 1300,
+      });
+      expect(histRow.transferAccounts).toEqual(sum.transferAccounts);
+    });
+  });
+
 });
+

@@ -231,6 +231,17 @@ export interface Customer {
 
 // --- Shift ---
 
+export interface ShiftTransferAccount {
+  bankAccountId: string | null;
+  bankName: string;
+  bankCode: string | null;
+  accountNumber: string;
+  accountName: string;
+  salesAmount: number;
+  debtAmount: number;
+  total: number;
+}
+
 export interface Shift {
   id: string;
   shiftNumber?: string;
@@ -249,6 +260,13 @@ export interface Shift {
   cashOut: number;
   cashRefunds?: number;
   claimRefundCount?: number;
+  debtCollectionCash?: number;
+  debtCollectionQrTransfer?: number;
+  debtCollectionCount?: number;
+  debtCollectionTotal?: number;
+  transferAccounts?: ShiftTransferAccount[];
+  transferSalesTotal?: number;
+  transferGrandTotal?: number;
   orderCount: number;
   voidCount: number;
   isOpen: boolean;
@@ -690,6 +708,9 @@ export interface ApiShiftFigures {
   debtCollectionCount?: number;
   debtCollectionQrTransfer?: number;
   debtCollectionTotal?: number;
+  transferAccounts?: ShiftTransferAccount[];
+  transferSalesTotal?: number;
+  transferGrandTotal?: number;
   cashRefunds?: number;
   returnRefundAmount?: number;
   returnRefundCount?: number;

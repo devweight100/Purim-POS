@@ -12,9 +12,16 @@ import { toast } from 'sonner';
 import { printDocumentIframe, exportElementToPdf } from '@/lib/pdf-print-service';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
 
+import type { ShiftTransferAccount } from '@/lib/types';
+
 export interface BankAccountBreakdownItem {
   accountLabel: string;
   amount: number;
+}
+
+function formatTransferAccountLabel(a: ShiftTransferAccount): string {
+  const name = a.bankName || 'ไม่ระบุบัญชี';
+  return a.accountNumber ? `${name} (${a.accountNumber})` : name;
 }
 
 export interface ShiftSummaryData {
@@ -41,6 +48,9 @@ export interface ShiftSummaryData {
   debtCollectionTotal?: number;
   debtCollectionCash?: number;
   debtCollectionQrTransfer?: number;
+  transferAccounts?: ShiftTransferAccount[];
+  transferSalesTotal?: number;
+  transferGrandTotal?: number;
   cashIn: number;
   cashOut: number;
   cashRefunds?: number;
@@ -82,6 +92,12 @@ export function ShiftSummaryPdfModal({ open, onOpenChange, data }: ShiftSummaryP
   if (!data) return null;
 
   const diff = data.actualCash - data.expectedCash;
+  const transferSalesTotal = data.transferSalesTotal ?? (data.qrSales || 0) + (data.transferSales || 0);
+  const debtTransferTotal = data.debtCollectionQrTransfer || 0;
+  const transferGrandTotal = data.transferGrandTotal ?? transferSalesTotal + debtTransferTotal;
+  const hasServerTransferAccounts = Array.isArray(data.transferAccounts) && data.transferAccounts.length > 0;
+  const showTransferSummarySection =
+    hasServerTransferAccounts || transferGrandTotal > 0 || (data.bankAccountBreakdown?.length || 0) > 0;
 
   const generatePdfBlob = async () => {
     if (!summaryRef.current) return null;
@@ -122,7 +138,7 @@ export function ShiftSummaryPdfModal({ open, onOpenChange, data }: ShiftSummaryP
       } else {
         toast.error('ไม่สามารถสร้างไฟล์ PDF ได้', { id: 'shift-pdf' });
       }
-    } catch (e) {
+    } catch {
       toast.error('เกิดข้อผิดพลาดในการสร้าง PDF', { id: 'shift-pdf' });
     } finally {
       setIsGenerating(false);
@@ -147,13 +163,13 @@ export function ShiftSummaryPdfModal({ open, onOpenChange, data }: ShiftSummaryP
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[95vw] sm:max-w-2xl max-h-[94vh] flex flex-col bg-slate-100 border-slate-200 text-slate-900 rounded-3xl p-5 sm:p-6 shadow-2xl overflow-hidden">
-        <DialogHeader className="pb-2.5 border-b border-slate-200 shrink-0">
-          <DialogTitle className="text-lg sm:text-xl font-bold flex items-center justify-between">
+        <DialogHeader className="pb-2.5 pr-12 border-b border-slate-200 shrink-0">
+          <DialogTitle className="text-lg sm:text-xl font-bold flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-slate-800">
               <FileText className="w-5 h-5 text-sky-600 shrink-0" />
               <span>ใบสรุปปิดกะ (Shift Summary PDF)</span>
             </div>
-            <span className="text-xs font-mono text-slate-600 font-bold bg-slate-200 px-2.5 py-1 rounded-md">
+            <span className="text-xs font-mono text-slate-600 font-bold bg-slate-200 px-2.5 py-1 rounded-md shrink-0">
               #{shiftLabel}
             </span>
           </DialogTitle>
@@ -167,7 +183,7 @@ export function ShiftSummaryPdfModal({ open, onOpenChange, data }: ShiftSummaryP
             <span className="sm:hidden">สลิป 80mm</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -225,9 +241,20 @@ export function ShiftSummaryPdfModal({ open, onOpenChange, data }: ShiftSummaryP
                 <SlipRow label="เงินสด" value={slipMoney(data.cashSales)} />
                 <SlipRow label="QR พร้อมเพย์" value={slipMoney(data.qrSales)} />
                 <SlipRow label="โอนเงิน" value={slipMoney(data.transferSales)} />
-                {data.bankAccountBreakdown?.map((item, idx) => (
-                  <SlipRow key={idx} className="pl-2 text-[11px]" label={`- ${item.accountLabel}`} value={slipMoney(item.amount)} />
-                ))}
+                {hasServerTransferAccounts
+                  ? data.transferAccounts!
+                      .filter((a) => a.salesAmount > 0)
+                      .map((a, idx) => (
+                        <SlipRow
+                          key={a.bankAccountId || `unassigned-${idx}`}
+                          className="pl-2 text-[11px]"
+                          label={`- ${formatTransferAccountLabel(a)}`}
+                          value={slipMoney(a.salesAmount)}
+                        />
+                      ))
+                  : data.bankAccountBreakdown?.map((item, idx) => (
+                      <SlipRow key={idx} className="pl-2 text-[11px]" label={`- ${item.accountLabel}`} value={slipMoney(item.amount)} />
+                    ))}
                 <SlipRow label="บัตรเครดิต" value={slipMoney(data.cardSales)} />
                 <SlipRow label="เงินเชื่อ (ลูกหนี้)" value={slipMoney(data.creditSales || 0)} />
                 <SlipRow className="text-[14px] font-bold pt-0.5" label="รวมยอดขาย" value={slipMoney(data.totalSales)} />
@@ -252,7 +279,56 @@ export function ShiftSummaryPdfModal({ open, onOpenChange, data }: ShiftSummaryP
                   <div className="space-y-0.5">
                     <SlipRow label="เงินสด" value={slipMoney(data.debtCollectionCash || 0)} />
                     <SlipRow label="QR / โอน" value={slipMoney(data.debtCollectionQrTransfer || 0)} />
+                    {hasServerTransferAccounts &&
+                      data.transferAccounts!
+                        .filter((a) => a.debtAmount > 0)
+                        .map((a, idx) => (
+                          <SlipRow
+                            key={`debt-${a.bankAccountId || idx}`}
+                            className="pl-2 text-[11px]"
+                            label={`- ${formatTransferAccountLabel(a)}`}
+                            value={slipMoney(a.debtAmount)}
+                          />
+                        ))}
                     <SlipRow className="font-bold" label="รวมรับชำระหนี้" value={slipMoney(data.debtCollectionTotal || 0)} />
+                  </div>
+                </>
+              )}
+
+              {showTransferSummarySection && (
+                <>
+                  <SlipRule />
+                  <div className="font-bold">สรุปเงินโอนเข้าบัญชีในกะนี้</div>
+                  <div className="space-y-0.5">
+                    <SlipRow label="โอนจากการขายหน้าร้าน" value={slipMoney(transferSalesTotal)} />
+                    {debtTransferTotal > 0 && (
+                      <SlipRow label="โอนรับชำระลูกหนี้เข้ากะนี้" value={slipMoney(debtTransferTotal)} />
+                    )}
+                    {hasServerTransferAccounts ? (
+                      data.transferAccounts!.map((a, idx) => (
+                        <div key={`sum-${a.bankAccountId || idx}`}>
+                          <SlipRow
+                            className="pl-2 text-[11px] font-semibold"
+                            label={`- ${formatTransferAccountLabel(a)}`}
+                            value={slipMoney(a.total)}
+                          />
+                          {a.salesAmount > 0 && a.debtAmount > 0 && (
+                            <div className="pl-4 text-[10px]">
+                              (ขาย {slipMoney(a.salesAmount)} + รับหนี้ {slipMoney(a.debtAmount)})
+                            </div>
+                          )}
+                        </div>
+                      ))
+                    ) : (
+                      data.bankAccountBreakdown?.map((item, idx) => (
+                        <SlipRow key={`legacy-${idx}`} className="pl-2 text-[11px]" label={`- ${item.accountLabel}`} value={slipMoney(item.amount)} />
+                      ))
+                    )}
+                    <SlipRow
+                      className="text-[14px] font-bold pt-0.5"
+                      label="รวมเงินโอนเข้ากะนี้ทั้งหมด"
+                      value={slipMoney(transferGrandTotal)}
+                    />
                   </div>
                 </>
               )}
