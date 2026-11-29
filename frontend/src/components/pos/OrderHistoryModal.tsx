@@ -5,12 +5,13 @@ import { formatCurrency, formatListDateTime } from '@/lib/utils';
 import { useShiftStore } from '@/lib/store/shift-store';
 import { useCartStore } from '@/lib/store/cart-store';
 import { useProductStore } from '@/lib/store/product-store';
-import { fetchCustomers } from '@/lib/customer-service';
+import { ensureCustomer, fetchCustomers } from '@/lib/customer-service';
 import { LoadErrorState, errorMessage } from '@/components/common/LoadErrorState';
 
 import { fetchClaimedOrderIds } from '@/lib/claim-service';
 import { ReceiptPdfModal, ReceiptData } from './ReceiptPdfModal';
-import { orderToReceiptData } from '@/lib/receipt-mapper';
+import { ReceiptA4PdfModal, ReceiptA4Data } from './ReceiptA4PdfModal';
+import { isCreditMethod, orderToA4Data, orderToReceiptData } from '@/lib/receipt-mapper';
 import { orderCustomerName } from '@/lib/order-customer';
 import { PaymentModal } from './PaymentModal';
 import {
@@ -105,7 +106,10 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
 
   // PDF Receipt Modal state
   const [selectedReceipt, setSelectedReceipt] = useState<ReceiptData | null>(null);
+  const [selectedReceiptOrder, setSelectedReceiptOrder] = useState<HistoryOrder | null>(null);
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
+  const [selectedA4Receipt, setSelectedA4Receipt] = useState<ReceiptA4Data | null>(null);
+  const [isA4ReceiptOpen, setIsA4ReceiptOpen] = useState(false);
 
   // 1. View Items Breakdown Modal State
   const [viewItemsOrder, setViewItemsOrder] = useState<HistoryOrder | null>(null);
@@ -259,12 +263,46 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
     return filteredOrders.slice(start, start + pageSize);
   }, [filteredOrders, currentPage, pageSize]);
 
-  // Handle viewing receipt PDF
+  const isHistoryOrderCredit = (order: HistoryOrder) =>
+    isCreditMethod(order.paymentMethod) || (order.payments || []).some((p) => isCreditMethod(p.method));
+
+  // Handle viewing receipt PDF (80mm)
   const handleViewReceipt = (order: HistoryOrder) => {
     const receiptData: ReceiptData = orderToReceiptData(order, { isReprint: true });
-
+    setSelectedReceiptOrder(order);
     setSelectedReceipt(receiptData);
     setIsReceiptOpen(true);
+  };
+
+  // Handle viewing A4 receipt (or itemized A4 billing note for credit sales)
+  const handleViewReceiptA4 = async (order: HistoryOrder) => {
+    const cust = await ensureCustomer(order.customerId).catch(() => null);
+    const base = orderToA4Data(order, {
+      isReprint: true,
+      customer: cust
+        ? {
+            name: cust.name,
+            phone: cust.phone,
+            address: cust.taxAddress || cust.address,
+            taxId: cust.taxId,
+            companyName: cust.companyName,
+            branchName: cust.branchNumber,
+          }
+        : undefined,
+    });
+    const isUnpaidCredit = (base.outstandingAmount ?? 0) > 0;
+    setSelectedA4Receipt(
+      isUnpaidCredit
+        ? {
+            ...base,
+            documentKind: 'billing_note',
+            isCopy: false,
+            paidAmount: Math.max(0, base.totalAmount - (base.outstandingAmount || 0)),
+            remainingDebt: base.outstandingAmount,
+          }
+        : base,
+    );
+    setIsA4ReceiptOpen(true);
   };
 
   // Populate items into cart for Repeat Order or Edit Order
@@ -572,38 +610,58 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
                         </td>
 
                         {/* Action Tools Dropdown */}
-                        <td className="text-center">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger className="h-8 bg-sky-500 hover:bg-sky-600 text-white font-medium border-none text-sub rounded-lg px-2.5 shadow-sm inline-flex items-center outline-none cursor-pointer">
-                              เครื่องมือ <ChevronDown className="w-3.5 h-3.5 ml-1" />
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-52 bg-white border-slate-200 font-semibold p-1 rounded-xl shadow-xl space-y-0.5">
-                              {/* 1. View Items Breakdown */}
-                              <DropdownMenuItem 
-                                onClick={() => setViewItemsOrder(order)}
-                                className="cursor-pointer py-2 px-3 text-fg hover:bg-slate-100 rounded-lg flex items-center gap-2"
-                              >
-                                <Package className="w-4 h-4 text-ok" />
-                                <span>ดูรายการสินค้า</span>
-                              </DropdownMenuItem>
+                        <td className="text-center whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              data-testid="pos-history-a4-btn"
+                              onClick={() => void handleViewReceiptA4(order)}
+                              title={isHistoryOrderCredit(order) ? 'พิมพ์ใบวางบิล / ใบเสร็จ A4' : 'พิมพ์ใบเสร็จรับเงิน A4'}
+                              className="h-8 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-xs rounded-lg px-2.5 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-indigo-600" />
+                              <span>A4</span>
+                            </button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger className="h-8 bg-sky-500 hover:bg-sky-600 text-white font-medium border-none text-sub rounded-lg px-2.5 shadow-sm inline-flex items-center outline-none cursor-pointer">
+                                เครื่องมือ <ChevronDown className="w-3.5 h-3.5 ml-1" />
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-56 bg-white border-slate-200 font-semibold p-1 rounded-xl shadow-xl space-y-0.5">
+                                {/* 1. View Items Breakdown */}
+                                <DropdownMenuItem 
+                                  onClick={() => setViewItemsOrder(order)}
+                                  className="cursor-pointer py-2 px-3 text-fg hover:bg-slate-100 rounded-lg flex items-center gap-2"
+                                >
+                                  <Package className="w-4 h-4 text-ok" />
+                                  <span>ดูรายการสินค้า</span>
+                                </DropdownMenuItem>
 
-                              {/* 2. View Receipt PDF */}
-                              <DropdownMenuItem 
-                                onClick={() => handleViewReceipt(order)}
-                                className="cursor-pointer py-2 px-3 text-fg hover:bg-slate-100 rounded-lg flex items-center gap-2"
-                              >
-                                <FileText className="w-4 h-4 text-sky-600" />
-                                <span>ดูใบเสร็จ</span>
-                              </DropdownMenuItem>
+                                {/* 2. View Receipt PDF (80mm) */}
+                                <DropdownMenuItem 
+                                  onClick={() => handleViewReceipt(order)}
+                                  className="cursor-pointer py-2 px-3 text-fg hover:bg-slate-100 rounded-lg flex items-center gap-2"
+                                >
+                                  <FileText className="w-4 h-4 text-sky-600" />
+                                  <span>ดูใบเสร็จ (สลิป 80mm)</span>
+                                </DropdownMenuItem>
 
-                              {/* 2b. Picking slip (no prices), reprint */}
-                              <DropdownMenuItem
-                                onClick={() => void printOrderPickingSlip(order)}
-                                className="cursor-pointer py-2 px-3 text-fg hover:bg-slate-100 rounded-lg flex items-center gap-2"
-                              >
-                                <ClipboardList className="w-4 h-4 text-muted-foreground" />
-                                <span>พิมพ์ใบจัดของ</span>
-                              </DropdownMenuItem>
+                                {/* 2a. View A4 Receipt / Billing Note */}
+                                <DropdownMenuItem
+                                  onClick={() => void handleViewReceiptA4(order)}
+                                  className="cursor-pointer py-2 px-3 text-indigo-800 hover:bg-indigo-50 rounded-lg flex items-center gap-2"
+                                >
+                                  <FileText className="w-4 h-4 text-indigo-600" />
+                                  <span>{isHistoryOrderCredit(order) ? 'พิมพ์ใบวางบิล / ใบเสร็จ (A4)' : 'พิมพ์ใบเสร็จเต็มรูปแบบ (A4)'}</span>
+                                </DropdownMenuItem>
+
+                                {/* 2b. Picking slip (no prices), reprint */}
+                                <DropdownMenuItem
+                                  onClick={() => void printOrderPickingSlip(order)}
+                                  className="cursor-pointer py-2 px-3 text-fg hover:bg-slate-100 rounded-lg flex items-center gap-2"
+                                >
+                                  <ClipboardList className="w-4 h-4 text-muted-foreground" />
+                                  <span>พิมพ์ใบจัดของ</span>
+                                </DropdownMenuItem>
 
                               {/* 3. Repeat Order */}
                               {!isCancelled && (
@@ -650,6 +708,7 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
                               )}
                             </DropdownMenuContent>
                           </DropdownMenu>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -726,8 +785,23 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
           open={isReceiptOpen}
           onOpenChange={setIsReceiptOpen}
           data={selectedReceipt}
+          onOpenA4={
+            selectedReceiptOrder
+              ? () => {
+                  setIsReceiptOpen(false);
+                  void handleViewReceiptA4(selectedReceiptOrder);
+                }
+              : undefined
+          }
+          a4Label={selectedReceiptOrder && isHistoryOrderCredit(selectedReceiptOrder) ? 'ใบวางบิล A4' : 'ใบเสร็จ A4'}
         />
       )}
+
+      <ReceiptA4PdfModal
+        open={isA4ReceiptOpen}
+        onOpenChange={setIsA4ReceiptOpen}
+        data={selectedA4Receipt}
+      />
 
       {/* 1. View Items Breakdown Modal ("ดูรายการสินค้า") */}
       <Dialog open={!!viewItemsOrder} onOpenChange={(open) => !open && setViewItemsOrder(null)}>

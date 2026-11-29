@@ -12,7 +12,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       theme={theme as ToasterProps["theme"]}
       position="bottom-right"
       duration={4000}
-      className="toaster group"
+      className="toaster group pointer-events-none"
       icons={{
         success: (
           <CircleCheckIcon className="size-4" />
@@ -40,7 +40,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       toastOptions={{
         classNames: {
-          toast: "cn-toast",
+          toast: "cn-toast pointer-events-none [&_button]:pointer-events-auto",
         },
       }}
       {...props}

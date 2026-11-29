@@ -131,29 +131,29 @@ export function usePosKeyboard({ dialogs, selection, scannerInputRef }: PosKeybo
     } else if (e.shiftKey && keyIs(e, 'F8', 'f8')) {
       // Shift+F8: บิลส่งของ of the cart (prices, not paid yet), docs/pos-member-picker.md
       e.preventDefault();
-      void openCartDeliveryNote();
+      if (!e.repeat) void openCartDeliveryNote();
     } else if (keyIs(e, 'F8', 'f8')) {
       e.preventDefault();
-      void printCartPickingSlip();
+      if (!e.repeat) void printCartPickingSlip();
     } else if (keyIs(e, 'F9', 'f9')) {
       e.preventDefault();
-      dialogs.setShowCashDrawerModal((prev) => !prev);
+      if (!e.repeat) dialogs.setShowCashDrawerModal((prev) => !prev);
     } else if (keyIs(e, 'F10', 'f10') || (e.ctrlKey && keyIs(e, 'KeyP', 'p'))) {
       // F10, Ctrl+P and Ctrl+Shift+P
       e.preventDefault();
-      holdBillOrToggleHeld(dialogs.setShowHeldBills);
+      if (!e.repeat) holdBillOrToggleHeld(dialogs.setShowHeldBills);
     } else if (keyIs(e, 'F12', 'f12')) {
       e.preventDefault();
-      dialogs.openPaymentIfItems();
+      if (!e.repeat) dialogs.openPaymentIfItems();
     } else if (e.ctrlKey && keyIs(e, 'KeyH', 'h')) {
       e.preventDefault();
-      dialogs.setShowOrderHistoryModal((prev) => !prev);
+      if (!e.repeat) dialogs.setShowOrderHistoryModal((prev) => !prev);
     } else if (e.ctrlKey && keyIs(e, 'KeyM', 'm')) {
       e.preventDefault();
-      dialogs.setShowCustomerSelect((prev) => !prev);
+      if (!e.repeat) dialogs.setShowCustomerSelect((prev) => !prev);
     } else if (e.ctrlKey && keyIs(e, 'KeyE', 'e')) {
       e.preventDefault();
-      useCartStore.getState().clearCart();
+      if (!e.repeat) useCartStore.getState().clearCart();
     }
   });
 

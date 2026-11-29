@@ -10,6 +10,7 @@ import { fetchCustomers } from '../customer-service';
 import { loadStoreSettingsFromBackend } from '../store-settings-storage';
 import { syncPendingOrders } from '../order-sync-service';
 import { syncClock, useSyncStatus } from '../sync-status';
+import { useDebtorCounts } from './debtor-counts';
 
 /** Does the server answer (GET /api/version within 2.5 s)? */
 async function serverReachable(): Promise<boolean> {
@@ -47,6 +48,7 @@ export function refreshPosData(): Promise<boolean> {
         fetchCustomers({ full: true }),
         loadStoreSettingsFromBackend(),
         useShiftStore.getState().fetchCurrentShift(),
+        useDebtorCounts.getState().refresh(),
       ]);
       const catalogueError = useProductStore.getState().error;
       const failed = results.some((r) => r.status === 'rejected') || !!catalogueError || useProductStore.getState().fromOfflineCache;

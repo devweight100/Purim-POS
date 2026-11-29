@@ -18,6 +18,8 @@ import { padField } from '@/lib/keyboard/pad-field';
 import { readPadKey } from '@/lib/keyboard/pad-keys';
 import { BankLogo } from '@/components/common/BankLogo';
 import { ReceiptPdfModal, ReceiptData } from './ReceiptPdfModal';
+import { ReceiptA4PdfModal, ReceiptA4Data } from './ReceiptA4PdfModal';
+import { useCustomerById } from '@/lib/customer-service';
 import { levelNames } from '@shared/price-level';
 import { orderToReceiptData, summarizePaymentMethods, isCreditMethod } from '@/lib/receipt-mapper';
 import { printThermalReceiptDirect } from './ThermalReceiptView';
@@ -129,11 +131,58 @@ export function PaymentModal({
   const [selectedBank, setSelectedBank] = useState<BankAccount | null>(null);
 
   // PDF Receipt state
+  const activeCustomer = useCustomerById(cart.customerId);
   const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
+  const [receiptA4Data, setReceiptA4Data] = useState<ReceiptA4Data | null>(null);
   const [showReceiptPdf, setShowReceiptPdf] = useState(false);
+  const [showReceiptA4, setShowReceiptA4] = useState(false);
 
   const triggerDirectPrint = (receipt: ReceiptData) => {
     printThermalReceiptDirect(receipt, loadStoreSettings());
+  };
+
+  const toA4FromReceipt = (receipt: ReceiptData, skus?: (string | undefined)[]): ReceiptA4Data => {
+    const unpaid = receipt.outstandingAmount && receipt.outstandingAmount > 0 ? receipt.outstandingAmount : 0;
+    return {
+      orderNumber: receipt.orderNumber,
+      createdAt: receipt.createdAt,
+      customerName: receipt.customerName || undefined,
+      priceLevelName: receipt.priceLevelName,
+      customerPhone: activeCustomer?.phone || undefined,
+      customerAddress: activeCustomer?.taxAddress || activeCustomer?.address || undefined,
+      customerTaxId: activeCustomer?.taxId || undefined,
+      customerBranch: activeCustomer?.companyName ? activeCustomer?.branchNumber || 'สำนักงานใหญ่' : undefined,
+      customerCompany: activeCustomer?.companyName || undefined,
+      userName: receipt.userName,
+      items: receipt.items.map((it, idx) => ({
+        sku: skus?.[idx],
+        name: it.name,
+        quantity: it.quantity,
+        unitName: it.unitName,
+        unitPrice: it.unitPrice,
+        discountAmount: it.discountAmount,
+        lineTotal: it.lineTotal,
+      })),
+      subtotal: receipt.subtotal,
+      billDiscountAmount: receipt.billDiscountAmount,
+      pointsDiscountAmount: receipt.pointsDiscountAmount,
+      claimDiscountAmount: receipt.claimDiscountAmount,
+      pointsUsed: receipt.pointsUsed,
+      claimInfo: receipt.claimInfo,
+      customerPointsEarned: receipt.customerPointsEarned,
+      customerPointsBalance: receipt.customerPointsBalance,
+      vatAmount: receipt.vatAmount,
+      totalAmount: receipt.totalAmount,
+      paymentMethod: receipt.paymentMethod,
+      payments: receipt.payments,
+      cashReceived: receipt.cashReceived,
+      changeAmount: receipt.changeAmount,
+      outstandingAmount: receipt.outstandingAmount,
+      isCreditBill: unpaid > 0,
+      documentKind: unpaid > 0 ? 'billing_note' : 'receipt',
+      paidAmount: unpaid > 0 ? Math.max(0, receipt.totalAmount - unpaid) : undefined,
+      remainingDebt: unpaid > 0 ? unpaid : undefined,
+    };
   };
 
   const total = orderToEditPayment ? (orderToEditPayment.totalAmount || 0) : cart.getTotal();
@@ -171,11 +220,13 @@ export function PaymentModal({
     setStep('METHOD');
     setMethod(null);
     setShowReceiptPdf(false);
+    setShowReceiptA4(false);
     setReceiptData(null);
+    setReceiptA4Data(null);
   }
 
   // The success screen counts down from 5 each time it is shown
-  const countingDown = open && step === 'SUCCESS' && !showReceiptPdf;
+  const countingDown = open && step === 'SUCCESS' && !showReceiptPdf && !showReceiptA4;
   const countingDownChanged = useHasChanged(countingDown);
   if (countingDownChanged && countingDown) setCountdown(5);
 
@@ -183,7 +234,7 @@ export function PaymentModal({
     let timer: ReturnType<typeof setTimeout> | null = null;
     let interval: ReturnType<typeof setInterval> | null = null;
 
-    if (open && step === 'SUCCESS' && !showReceiptPdf) {
+    if (open && step === 'SUCCESS' && !showReceiptPdf && !showReceiptA4) {
       interval = setInterval(() => {
         setCountdown((prev) => Math.max(0, prev - 1));
       }, 1000);
@@ -200,7 +251,7 @@ export function PaymentModal({
       if (timer) clearTimeout(timer);
       if (interval) clearInterval(interval);
     };
-  }, [open, step, showReceiptPdf]);
+  }, [open, step, showReceiptPdf, showReceiptA4]);
 
   const handleOpenChange = (isOpen: boolean) => {
     if (submitting.current) return;
@@ -372,9 +423,11 @@ export function PaymentModal({
       );
 
       setReceiptData(completedReceipt);
+      setReceiptA4Data(toA4FromReceipt(completedReceipt));
       operationId.current = null;
       setStep('SUCCESS');
       setShowReceiptPdf(false);
+      setShowReceiptA4(false);
       triggerDirectPrint(completedReceipt);
 
       // Kick cash drawer ONLY if CASH is involved!
@@ -649,9 +702,11 @@ export function PaymentModal({
       };
 
       setReceiptData(completedReceipt);
+      setReceiptA4Data(toA4FromReceipt(completedReceipt, cart.items.map((i) => i.sku)));
       operationId.current = null;
       setStep('SUCCESS');
       setShowReceiptPdf(false);
+      setShowReceiptA4(false);
       triggerDirectPrint(completedReceipt);
       // optional (Settings > รูปแบบใบเสร็จ, off by default): the picking slip of this sale, after the receipt
       if (getReceiptOptions(loadStoreSettings()).slip.autoPickingSlip) {
@@ -1475,6 +1530,19 @@ export function PaymentModal({
                   ดูตัวอย่าง / PDF
                 </Button>
 
+                {receiptA4Data && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    data-testid="payment-success-a4-btn"
+                    className="h-14 px-5 border-indigo-300 bg-indigo-50 text-indigo-900 hover:bg-indigo-100 font-bold text-base rounded-2xl shadow-xs transition-all flex items-center gap-2"
+                    onClick={() => setShowReceiptA4(true)}
+                  >
+                    <FileText className="w-5 h-5 text-indigo-700" />
+                    {receiptA4Data.documentKind === 'billing_note' ? 'ใบวางบิล A4' : 'ใบเสร็จ A4'}
+                  </Button>
+                )}
+
                 <Button className="h-14 px-8 bg-sky-600 hover:bg-sky-700 text-white font-bold text-lg rounded-2xl shadow-lg cursor-pointer" onClick={handleFinish}>
                   ปิดหน้าต่าง (เริ่มออเดอร์ใหม่)
                 </Button>
@@ -1486,16 +1554,37 @@ export function PaymentModal({
         </DialogContent>
       </Dialog>
 
-      {/* Optional PDF Receipt Preview Modal */}
+      {/* Optional PDF Receipt Preview Modal (80mm) */}
       <ReceiptPdfModal
         open={showReceiptPdf}
         onOpenChange={(isOpen) => {
           setShowReceiptPdf(isOpen);
-          if (!isOpen && step === 'SUCCESS') {
+          if (!isOpen && !showReceiptA4 && step === 'SUCCESS') {
             handleFinish();
           }
         }}
         data={receiptData}
+        onOpenA4={
+          receiptA4Data
+            ? () => {
+                setShowReceiptA4(true);
+                setShowReceiptPdf(false);
+              }
+            : undefined
+        }
+        a4Label={receiptA4Data?.documentKind === 'billing_note' ? 'ใบวางบิล A4' : 'ใบเสร็จ A4'}
+      />
+
+      {/* Full A4 Receipt / Itemized Billing Note Modal */}
+      <ReceiptA4PdfModal
+        open={showReceiptA4}
+        onOpenChange={(isOpen) => {
+          setShowReceiptA4(isOpen);
+          if (!isOpen && !showReceiptPdf && step === 'SUCCESS') {
+            handleFinish();
+          }
+        }}
+        data={receiptA4Data}
       />
 
       {/* Numpad Popup with Full Amount ("เต็ม") Support */}

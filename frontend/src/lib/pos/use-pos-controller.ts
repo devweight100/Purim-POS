@@ -26,6 +26,7 @@ import { loadStoreSettings } from '@/lib/store-settings-storage';
 import { MEMBER_PICKER_SCAN_EVENT, MEMBER_SEARCH_ID, memberForScan } from './member-scan';
 import { loadCustomers } from '@/lib/customer-service';
 import { startChooserEnabled } from './pos-add';
+import { useDebtorCounts, usePosDebtorCounts } from './debtor-counts';
 
 /**
  * After the payment dialog closed: back to standby (focus on the scan box) once the dialog's own focus return is
@@ -126,6 +127,7 @@ export function usePosController(variant: PosVariant) {
   }, [allProducts, paymentOpen]);
 
   useProductAutoRefresh(fetchProducts);
+  usePosDebtorCounts(mounted);
   // POS session: the desktop app counts as a selling device from now on (pos-data-policy.ts)
   useEffect(() => notePosOpened(), []);
   useOpenShiftPrompt(mounted, dialogs.setShowOpenShift);
@@ -253,7 +255,10 @@ export function usePosController(variant: PosVariant) {
     handleEmptySpaceClick,
     handleSearchEnter,
     /** PaymentModal: a completed sale's success screen is closing */
-    noteSaleClosed: afterSale.noteSaleClosed,
+    noteSaleClosed: () => {
+      afterSale.noteSaleClosed();
+      void useDebtorCounts.getState().refresh();
+    },
     /** PaymentModal finalFocus: false while the member picker is about to open after the sale */
     paymentFinalFocus: (): HTMLElement | boolean => (afterSale.pickerOpensNext() ? false : currentScanBox() ?? true),
     /** the member picker closed (Esc / ✕ / a member picked) */

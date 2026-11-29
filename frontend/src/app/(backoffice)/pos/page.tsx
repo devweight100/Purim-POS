@@ -48,7 +48,7 @@ export default function POSPage() {
           onOpenHoldBills={() => d.setShowHeldBills((prev) => !prev)}
           onOpenHistory={() => d.setShowOrderHistoryModal((prev) => !prev)}
           onOpenBarcodeScan={() => d.setShowBarcodeScan((prev) => !prev)}
-          onOpenDebtPay={(cust) => d.openDebtPay(cust || pos.activeCustomer)}
+          onOpenDebtPay={(cust) => d.openDebtPay(cust === undefined ? pos.activeCustomer : cust)}
           onOpenNumpadQty={(item) => d.setQtyEditItem(item)}
           onOpenCashDrawer={() => d.setShowCashDrawerModal(true)}
           shiftOpen={pos.isShiftOpen}

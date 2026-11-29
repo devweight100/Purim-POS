@@ -25,9 +25,11 @@ export function usePosDialogs() {
   /** the member picker was opened by the POS after a sale (setting posPickMemberAfterSale), not by the cashier */
   const [customerSelectAuto, setCustomerSelectAuto] = useState(false);
   const setShowCustomerSelect = (next: boolean | ((prev: boolean) => boolean)) => {
-    const open = typeof next === 'function' ? next(showCustomerSelect) : next;
-    setShowCustomerSelectState(open);
-    if (!open) setCustomerSelectAuto(false);
+    setShowCustomerSelectState((prev) => {
+      const open = typeof next === 'function' ? next(prev) : next;
+      if (!open) setCustomerSelectAuto(false);
+      return open;
+    });
   };
   /** after a completed sale: the member picker opens and waits (docs/pos-member-picker.md) */
   const openCustomerSelectAuto = () => {

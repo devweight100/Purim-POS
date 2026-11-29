@@ -17,14 +17,14 @@ import { useLastTouchedRow } from '@/lib/pos/use-last-touched-row';
 import { cartLineKey } from '@/lib/store/cart-last-touched';
 import { LastAddedLine } from '@/components/pos/LastAddedLine';
 import { LineLevelNote, PosLevelControl } from '@/components/pos/PosLevelControl';
+import { PosCountBadge } from '../PosCountBadge';
 
 /** Right side of the classic touch screen: customer, cart rows, totals and the action buttons. */
 export function ClassicCartPanel({ pos }: { pos: PosController }) {
   const { cart, dialogs: d, activeCustomer } = pos;
   const { selectedIndex, setSelectedIndex, cartBottomRef } = pos.selection;
-  // parked bills on this terminal + accepted online orders waiting for payment (all terminals)
   const onlinePayable = useOnlineCounts((s) => s.counts?.payable || 0);
-  const heldBadge = cart.heldBills.length + onlinePayable;
+  const heldCount = cart.heldBills.length;
   const listRef = useRef<HTMLDivElement>(null);
   const lastTouched = useLastTouchedRow(listRef, cartBottomRef, cart.items);
   const lastKey = lastTouched ? cartLineKey(lastTouched) : null;
@@ -491,12 +491,14 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
         </Button>
         <Button
           variant="outline"
-          className="h-14 border-slate-300 bg-white text-slate-700 hover:bg-slate-100 font-bold text-xs sm:text-sm flex flex-col items-center justify-center gap-1 shadow-xs"
+          data-testid="pos-held-btn"
+          className="relative h-14 border-slate-300 bg-white text-slate-700 hover:bg-slate-100 font-bold text-xs sm:text-sm flex flex-col items-center justify-center gap-1 shadow-xs"
           onClick={() => (cart.items.length ? cart.holdBill() : d.setShowHeldBills(true))}
-          title={cart.items.length ? 'พักบิลนี้ไว้ก่อน (F10)' : 'เปิดบิลที่พักไว้ และออเดอร์ออนไลน์ที่รอชำระ (F10)'}
+          title={cart.items.length ? 'พักบิลนี้ไว้ก่อน (F10)' : `เปิดบิลที่พักไว้${heldCount ? ` (${heldCount} บิล)` : ''} และออเดอร์ออนไลน์ที่รอชำระ (F10)`}
         >
+          <PosCountBadge count={heldCount} testId="pos-held-badge" />
           <PauseCircle className="w-5 h-5 text-slate-600" />
-          <span>{cart.items.length ? 'พักบิล' : `บิลพัก${heldBadge ? ` (${heldBadge})` : ''}`}</span>
+          <span>{cart.items.length ? 'พักบิล' : `บิลพัก${onlinePayable ? ` · ออนไลน์ ${onlinePayable}` : ''}`}</span>
         </Button>
         <Button
           className="h-14 bg-primary text-white font-extrabold text-base sm:text-lg shadow-lg shadow-primary/20 hover:bg-primary/90 flex items-center justify-center gap-2"

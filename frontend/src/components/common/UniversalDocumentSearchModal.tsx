@@ -20,7 +20,9 @@ import { toast } from 'sonner';
 
 // Preview Modals
 import { ReceiptPdfModal, ReceiptData } from '@/components/pos/ReceiptPdfModal';
-import { orderToReceiptData } from '@/lib/receipt-mapper';
+import { ReceiptA4PdfModal, ReceiptA4Data } from '@/components/pos/ReceiptA4PdfModal';
+import { orderToA4Data, orderToReceiptData } from '@/lib/receipt-mapper';
+import { ensureCustomer } from '@/lib/customer-service';
 import { ShiftSummaryPdfModal, ShiftSummaryData } from '@/components/pos/ShiftSummaryPdfModal';
 import { ClaimReceiptPdfModal } from '@/components/claims/ClaimReceiptPdfModal';
 import { DebtReceiptPdfModal } from '@/components/debts/DebtReceiptPdfModal';
@@ -73,6 +75,8 @@ export function UniversalDocumentSearchModal({ open: controlledOpen, onOpenChang
 
   // Modal Preview States
   const [activeOrder, setActiveOrder] = useState<ReceiptData | null>(null);
+  const [activeOrderRaw, setActiveOrderRaw] = useState<ApiOrderLike | null>(null);
+  const [activeOrderA4, setActiveOrderA4] = useState<ReceiptA4Data | null>(null);
   const [activeShift, setActiveShift] = useState<ShiftSummaryData | null>(null);
   // Claim / debt / return note / voucher previews get the server record as the search returned it
   // (the preview modals read the fields both shapes share), hence the casts where they are set.
@@ -82,15 +86,45 @@ export function UniversalDocumentSearchModal({ open: controlledOpen, onOpenChang
   const [activeReturnNote, setActiveReturnNote] = useState<SupplierReturnNote | null>(null);
   const [activeVoucher, setActiveVoucher] = useState<PaymentVoucher | null>(null);
 
+  const openOrderA4 = async (ord: ApiOrderLike, fallbackDocNo?: string, fallbackDate?: string) => {
+    const cust = await ensureCustomer(typeof ord?.customerId === 'string' ? ord.customerId : undefined).catch(() => null);
+    const base = orderToA4Data(
+      { ...ord, orderNumber: ord.orderNumber || fallbackDocNo, createdAt: ord.createdAt || fallbackDate },
+      {
+        isReprint: true,
+        customer: cust
+          ? {
+              name: cust.name,
+              phone: cust.phone,
+              address: cust.taxAddress || cust.address,
+              taxId: cust.taxId,
+              companyName: cust.companyName,
+              branchName: cust.branchNumber,
+            }
+          : undefined,
+      },
+    );
+    const unpaid = base.outstandingAmount && base.outstandingAmount > 0 ? base.outstandingAmount : 0;
+    setActiveOrderA4(
+      unpaid > 0
+        ? {
+            ...base,
+            documentKind: 'billing_note',
+            isCopy: false,
+            paidAmount: Math.max(0, base.totalAmount - unpaid),
+            remainingDebt: unpaid,
+          }
+        : base,
+    );
+  };
+
   const handleOpenDocument = (doc: UnifiedDocumentSearchResult) => {
     switch (doc.type) {
       case 'ORDER': {
         const ord = doc.rawData as ApiOrderLike;
-        // same mapping as the orders page / POS history reprint
-        const receipt: ReceiptData = orderToReceiptData(
-          { ...ord, orderNumber: ord.orderNumber || doc.docNumber, createdAt: ord.createdAt || String(doc.date) },
-          { isReprint: true },
-        );
+        const normalized = { ...ord, orderNumber: ord.orderNumber || doc.docNumber, createdAt: ord.createdAt || String(doc.date) };
+        const receipt: ReceiptData = orderToReceiptData(normalized, { isReprint: true });
+        setActiveOrderRaw(normalized);
         setActiveOrder(receipt);
         break;
       }
@@ -154,6 +188,7 @@ export function UniversalDocumentSearchModal({ open: controlledOpen, onOpenChang
         setActiveDebt({
           debt: ({
             id: debt.id,
+            orderId: debt.orderId || debt.order?.id || debt.id,
             orderNumber: debt.order?.orderNumber || debt.id,
             orderDate: debt.createdAt,
             customerName: debt.customer?.name || 'ลูกค้าเงินเชื่อ',
@@ -161,6 +196,7 @@ export function UniversalDocumentSearchModal({ open: controlledOpen, onOpenChang
             totalAmount: Number(debt.totalDebt),
             paidAmount: Number(debt.paidAmount),
             remainingAmount: Number(debt.remainingAmount),
+            remainingDebt: Number(debt.remainingAmount),
           } as unknown as DebtRecord),
           installment: latestInstallment as unknown as DebtPaymentInstallment,
         });
@@ -433,6 +469,19 @@ export function UniversalDocumentSearchModal({ open: controlledOpen, onOpenChang
                         <span className="text-sm font-semibold text-slate-900">{formatCurrency(doc.amount)}</span>
                       </div>
                     )}
+                    {doc.type === 'ORDER' && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-testid="doc-search-order-a4-btn"
+                        onClick={() => void openOrderA4(doc.rawData as ApiOrderLike, doc.docNumber, String(doc.date))}
+                        className="border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-bold gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-indigo-700" />
+                        <span>พิมพ์ A4</span>
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       onClick={() => handleOpenDocument(doc)}
@@ -472,8 +521,28 @@ export function UniversalDocumentSearchModal({ open: controlledOpen, onOpenChang
       {/* ─── Document Slips Modals Triggered Directly from Search ─── */}
       <ReceiptPdfModal
         open={Boolean(activeOrder)}
-        onOpenChange={(v) => !v && setActiveOrder(null)}
+        onOpenChange={(v) => {
+          if (!v) {
+            setActiveOrder(null);
+            setActiveOrderRaw(null);
+          }
+        }}
         data={activeOrder}
+        onOpenA4={
+          activeOrderRaw
+            ? () => {
+                const raw = activeOrderRaw;
+                setActiveOrder(null);
+                void openOrderA4(raw);
+              }
+            : undefined
+        }
+      />
+
+      <ReceiptA4PdfModal
+        open={Boolean(activeOrderA4)}
+        onOpenChange={(v) => !v && setActiveOrderA4(null)}
+        data={activeOrderA4}
       />
 
       <ShiftSummaryPdfModal

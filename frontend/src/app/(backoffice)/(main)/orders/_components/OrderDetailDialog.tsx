@@ -22,6 +22,7 @@ interface Props {
   currentOrder: OrderRow | null;
   handleOpenCreditHistory: OrderAction;
   handleOpenA4Receipt: OrderAction;
+  handleOpenBillingNoteA4?: OrderAction;
   handleOpenSlipReceipt: OrderAction;
   handleStartEditPayment: OrderAction;
   handleStartEditItems: OrderAction;
@@ -31,7 +32,7 @@ interface Props {
 
 /** Details of one order with its print / edit actions. */
 export function OrderDetailDialog({
-  isDetailOpen, setIsDetailOpen, currentOrder, handleOpenCreditHistory, handleOpenA4Receipt, handleOpenSlipReceipt,
+  isDetailOpen, setIsDetailOpen, currentOrder, handleOpenCreditHistory, handleOpenA4Receipt, handleOpenBillingNoteA4, handleOpenSlipReceipt,
   handleStartEditPayment, handleStartEditItems, handleStartVoid, setReturnOrderId,
 }: Props) {
   const levels = usePosLevels();
@@ -156,14 +157,37 @@ export function OrderDetailDialog({
             <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200">
               <div className="flex flex-wrap gap-2">
                 {isOrderCredit(currentOrder) ? (
-                  <Button
-                    size="sm"
-                    onClick={(e) => handleOpenCreditHistory(currentOrder, e)}
-                    className="bg-amber-600 hover:bg-amber-700 text-white gap-1.5"
-                  >
-                    <History className="w-4 h-4" />
-                    <span>ประวัติชำระ & ออกใบเสร็จ</span>
-                  </Button>
+                  <>
+                    <Button
+                      size="sm"
+                      onClick={(e) => handleOpenCreditHistory(currentOrder, e)}
+                      className="bg-amber-600 hover:bg-amber-700 text-white gap-1.5"
+                    >
+                      <History className="w-4 h-4" />
+                      <span>ประวัติชำระ & ออกใบเสร็จ</span>
+                    </Button>
+                    {isCreditOrderFullyPaid(currentOrder) ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={(e) => handleOpenA4Receipt(currentOrder, e)}
+                        className="border-indigo-300 text-indigo-700 hover:bg-indigo-50 gap-1.5"
+                      >
+                        <FileText className="w-4 h-4" />
+                        <span>พิมพ์ใบเสร็จ (A4)</span>
+                      </Button>
+                    ) : handleOpenBillingNoteA4 ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={(e) => handleOpenBillingNoteA4(currentOrder, e)}
+                        className="border-amber-300 text-amber-800 hover:bg-amber-50 gap-1.5"
+                      >
+                        <FileText className="w-4 h-4" />
+                        <span>พิมพ์ใบวางบิล (A4)</span>
+                      </Button>
+                    ) : null}
+                  </>
                 ) : (
                   <Button
                     size="sm"

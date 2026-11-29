@@ -163,9 +163,10 @@ function mapCommon(order: ApiOrderLike | null | undefined, opts: ReceiptMapOptio
   const customerPointsBalance = balanceRaw !== undefined && balanceRaw !== null ? num(balanceRaw) : undefined;
 
   const customerName: string | null =
-    order?.customer && typeof order.customer === 'object'
+    opts.customer?.name ||
+    (order?.customer && typeof order.customer === 'object'
       ? order.customer.name || order.customerName || null
-      : order?.customerName || (typeof order?.customer === 'string' ? order.customer : null);
+      : order?.customerName || (typeof order?.customer === 'string' ? order.customer : null));
 
   // bill sold at another price level than retail: its name on the receipt ("ราคา: ราคาส่ง")
   const level = order?.priceLevel ? normalizeLevel(order.priceLevel) : 1;

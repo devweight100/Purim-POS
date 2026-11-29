@@ -5,7 +5,6 @@ import { useHasChanged } from '@/lib/pos/use-has-changed';
 import { DebtRecord, DebtPaymentInstallment, Customer } from '@/lib/types';
 import { fetchDebtPage } from '@/lib/debt-service';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
-import { useShiftStore } from '@/lib/store/shift-store';
 import { formatCurrency, formatListDate } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,12 +14,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { 
-  Receipt, Search, CreditCard, User, Building2, Clock, CheckCircle2, 
-  AlertCircle, History, ArrowRight, Banknote 
-} from 'lucide-react';
+import { Search, CreditCard, User, Building2, CheckCircle2, FileText } from 'lucide-react';
 import { PayDebtModal } from '@/components/debts/PayDebtModal';
 import { DebtReceiptPdfModal } from '@/components/debts/DebtReceiptPdfModal';
+import { BillingNoteA4Modal } from '@/components/debts/BillingNoteA4Modal';
+import { ReceiptA4PdfModal, type ReceiptA4Data } from '@/components/pos/ReceiptA4PdfModal';
+import { buildOrderA4ById } from '@/lib/debt-a4-helpers';
 import { toast } from 'sonner';
 
 interface PosDebtSelectModalProps {
@@ -50,6 +49,12 @@ export function PosDebtSelectModal({
   const [receiptModalOpen, setReceiptModalOpen] = useState<boolean>(false);
   const [receiptDebtRecord, setReceiptDebtRecord] = useState<DebtRecord | null>(null);
   const [receiptInstallment, setReceiptInstallment] = useState<DebtPaymentInstallment | null>(null);
+
+  // Billing Note Modals (Multi-bill A4 & Single-bill Itemized A4)
+  const [multiBillingOpen, setMultiBillingOpen] = useState<boolean>(false);
+  const [multiBillingCustomerId, setMultiBillingCustomerId] = useState<string | null>(null);
+  const [itemizedBillingData, setItemizedBillingData] = useState<ReceiptA4Data | null>(null);
+  const [itemizedBillingOpen, setItemizedBillingOpen] = useState<boolean>(false);
 
   /** bills that still owe something, newest first */
   const [owingTotal, setOwingTotal] = useState(0);
@@ -103,8 +108,23 @@ export function PosDebtSelectModal({
     setPayModalOpen(true);
   };
 
+  const handleOpenMultiBilling = (customerId?: string | null) => {
+    setMultiBillingCustomerId(customerId ?? targetCustomer?.id ?? null);
+    setMultiBillingOpen(true);
+  };
+
+  const handleOpenItemizedBilling = async (debt: DebtRecord) => {
+    try {
+      const data = await buildOrderA4ById(debt.orderId, { asBillingNote: true, debtRecord: debt });
+      setItemizedBillingData(data);
+      setItemizedBillingOpen(true);
+    } catch {
+      toast.error('ไม่สามารถเปิดเอกสารใบวางบิลรายบิลได้');
+    }
+  };
+
   const handlePaymentSuccess = async (updatedDebt: DebtRecord, newInstallment: DebtPaymentInstallment) => {
-    reloadDebts();
+    void reloadDebts();
     setReceiptDebtRecord(updatedDebt);
     setReceiptInstallment(newInstallment);
     setReceiptModalOpen(true);
@@ -113,18 +133,31 @@ export function PosDebtSelectModal({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="w-[95vw] sm:max-w-2xl bg-white border-slate-200 text-slate-900 rounded-3xl p-5 sm:p-6 shadow-2xl overflow-hidden">
-          <DialogHeader className="pb-3 border-b border-slate-100">
-            <DialogTitle className="text-xl font-bold flex items-center justify-between">
+        <DialogContent className="w-[95vw] sm:max-w-3xl bg-white border-slate-200 text-slate-900 rounded-3xl p-5 sm:p-6 shadow-2xl overflow-hidden">
+          <DialogHeader className="pb-3 pr-10 border-b border-slate-100">
+            <DialogTitle className="text-lg sm:text-xl font-bold flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-slate-800">
-                <CreditCard className="w-5 h-5 text-rose-600" />
+                <CreditCard className="w-5 h-5 text-teal-600" />
                 <span>รับชำระหนี้ / บิลเงินเชื่อหน้าร้าน (POS)</span>
               </div>
-              {targetCustomer && (
-                <span className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg">
-                  {targetCustomer.name}
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {targetCustomer && (
+                  <span className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg">
+                    {targetCustomer.name}
+                  </span>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="pos-open-billing-note-btn"
+                  onClick={() => handleOpenMultiBilling(targetCustomer?.id || null)}
+                  className="border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-bold text-xs rounded-xl gap-1.5"
+                >
+                  <FileText className="w-3.5 h-3.5 text-amber-700" />
+                  <span>ออกใบวางบิลรวม (A4)</span>
+                </Button>
+              </div>
             </DialogTitle>
           </DialogHeader>
 
@@ -167,6 +200,7 @@ export function PosDebtSelectModal({
                 unpaidDebts.map((debt) => (
                   <div
                     key={debt.orderId}
+                    data-testid="pos-debt-row"
                     className="p-3.5 bg-white rounded-2xl border border-slate-200 hover:border-indigo-300 hover:shadow-sm transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div className="space-y-1 min-w-0 flex-1">
@@ -200,8 +234,8 @@ export function PosDebtSelectModal({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
-                      <div className="text-right">
+                    <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
+                      <div className="text-right mr-1">
                         <span className="text-xs text-slate-500 block">ยอดคงค้าง</span>
                         <span className="text-base font-black text-rose-600 font-mono">
                           {formatCurrency(debt.remainingDebt)}
@@ -209,6 +243,20 @@ export function PosDebtSelectModal({
                       </div>
 
                       <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-testid="pos-debt-itemized-billing-btn"
+                        onClick={() => void handleOpenItemizedBilling(debt)}
+                        title="พิมพ์ใบวางบิล / ใบแจ้งหนี้รายบิล (แสดงรายการสินค้า A4)"
+                        className="border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-bold text-xs h-9 px-2.5 rounded-xl gap-1"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-amber-700" />
+                        <span>วางบิล A4</span>
+                      </Button>
+
+                      <Button
+                        type="button"
                         size="sm"
                         onClick={() => handleStartPay(debt)}
                         className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs h-9 px-3.5 rounded-xl shadow-xs gap-1"
@@ -245,12 +293,27 @@ export function PosDebtSelectModal({
         onPaymentSuccess={handlePaymentSuccess}
       />
 
-      {/* Debt Payment Settlement Receipt Modal */}
+      {/* Debt Payment Settlement Receipt Modal (80mm + A4) */}
       <DebtReceiptPdfModal
         open={receiptModalOpen}
         onOpenChange={setReceiptModalOpen}
         debtRecord={receiptDebtRecord}
         installment={receiptInstallment}
+      />
+
+      {/* Multi-bill Customer A4 Billing Note Modal */}
+      <BillingNoteA4Modal
+        open={multiBillingOpen}
+        onOpenChange={setMultiBillingOpen}
+        initialCustomerId={multiBillingCustomerId}
+        billedByName={cashierName}
+      />
+
+      {/* Single-bill Itemized A4 Billing Note Modal */}
+      <ReceiptA4PdfModal
+        open={itemizedBillingOpen}
+        onOpenChange={setItemizedBillingOpen}
+        data={itemizedBillingData}
       />
     </>
   );

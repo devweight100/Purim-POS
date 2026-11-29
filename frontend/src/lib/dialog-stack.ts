@@ -2,14 +2,28 @@ import { useEffect, useEffectEvent, useId, useState } from 'react';
 
 /**
  * Open dialogs in the order they opened. Base UI handles nesting inside one React tree, but dialogs opened
- * as siblings over each other (approval / receipt / numpad over the payment window, a sheet over the POS...)
- * each saw the same Escape or backdrop click and all closed. Only the topmost one may close on Escape /
- * outside press (round 2 keyboard audit).
+ * as siblings over each other (approval / receipt / numpad / A4 preview over a parent window, a sheet over the POS...)
+ * can either all see the same Escape / outside press, or leave focus trapped in the lower sibling so Escape hits the
+ * lower dialog instead of the topmost one. Only the topmost dialog closes on Escape / outside press.
  */
-const stack: string[] = [];
+interface StackEntry {
+  id: string;
+  closeByEscape?: () => void;
+}
+
+const stack: StackEntry[] = [];
+let escapeHandledThisTurn = false;
+
+function markEscapeHandledThisTurn() {
+  if (escapeHandledThisTurn) return;
+  escapeHandledThisTurn = true;
+  queueMicrotask(() => {
+    escapeHandledThisTurn = false;
+  });
+}
 
 export function isTopDialog(id: string) {
-  return stack.length === 0 || stack[stack.length - 1] === id;
+  return stack.length === 0 || stack[stack.length - 1].id === id;
 }
 
 type Details = { reason?: string; cancel?: () => void };
@@ -23,11 +37,29 @@ export function useDialogStack<D extends Details>(
   const id = useId();
   const [innerOpen, setInnerOpen] = useState(defaultOpen ?? false);
   const isOpen = open ?? innerOpen;
+
+  const closeSelfByEscape = useEffectEvent(() => {
+    if (open === undefined) setInnerOpen(false);
+    onOpenChange?.(false, { reason: 'escape-key' } as D);
+  });
+
   useEffect(() => {
     if (!isOpen) return;
-    stack.push(id);
+    const entry: StackEntry = { id, closeByEscape: () => closeSelfByEscape() };
+    stack.push(entry);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || escapeHandledThisTurn || !isTopDialog(id)) return;
+      if (document.querySelector('[role="listbox"]:not([data-closed]), [role="menu"]:not([data-closed])')) return;
+      e.preventDefault();
+      markEscapeHandledThisTurn();
+      closeSelfByEscape();
+    };
+    document.addEventListener('keydown', onKeyDown);
+
     return () => {
-      const i = stack.lastIndexOf(id);
+      document.removeEventListener('keydown', onKeyDown);
+      const i = stack.lastIndexOf(entry);
       if (i >= 0) stack.splice(i, 1);
     };
   }, [isOpen, id]);
@@ -35,7 +67,21 @@ export function useDialogStack<D extends Details>(
   const handleOpenChange = (next: boolean, details: D) => {
     if (!next && (details?.reason === 'escape-key' || details?.reason === 'outside-press') && !isTopDialog(id)) {
       details.cancel?.();
+      if (details?.reason === 'escape-key' && !escapeHandledThisTurn) {
+        const top = stack[stack.length - 1];
+        if (top && top.id !== id && top.closeByEscape) {
+          markEscapeHandledThisTurn();
+          top.closeByEscape();
+        }
+      }
       return;
+    }
+    if (!next && details?.reason === 'escape-key') {
+      if (escapeHandledThisTurn) {
+        details.cancel?.();
+        return;
+      }
+      markEscapeHandledThisTurn();
     }
     if (open === undefined) setInnerOpen(next);
     onOpenChange?.(next, details);
@@ -52,16 +98,21 @@ export function useStackedEscape(open: boolean, onClose: () => void) {
   const close = useEffectEvent(() => onClose());
   useEffect(() => {
     if (!open) return;
-    stack.push(id);
+    const entry: StackEntry = {
+      id,
+      closeByEscape: () => close(),
+    };
+    stack.push(entry);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || !isTopDialog(id)) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || escapeHandledThisTurn || !isTopDialog(id)) return;
       e.preventDefault();
+      markEscapeHandledThisTurn();
       close();
     };
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
-      const i = stack.lastIndexOf(id);
+      const i = stack.lastIndexOf(entry);
       if (i >= 0) stack.splice(i, 1);
     };
   }, [open, id]);

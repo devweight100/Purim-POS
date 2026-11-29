@@ -2,7 +2,7 @@
 
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import Link from 'next/link';
-import { Search, ScanLine, Clock, LogOut, ArrowLeft } from 'lucide-react';
+import { Search, ScanLine, Clock, LogOut, ArrowLeft, CreditCard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -17,9 +17,11 @@ import type { PosViewMode } from '@/lib/pos/pos-variant';
 import type { Product, ProductUnit } from '@/lib/types';
 import { PosLogoutButton } from '../PosLogoutButton';
 import { PosRefreshButton } from '../PosRefreshButton';
+import { PosCountBadge } from '../PosCountBadge';
 import { PosScannerInput } from '../PosDialogs';
 import { useCartStore } from '@/lib/store/cart-store';
 import { shownUnitPrice } from '@/lib/pos/price-level';
+import { useDebtorCounts } from '@/lib/pos/debtor-counts';
 
 /** Arrow keys between the product cards (the grid's column count is read from the layout). */
 function moveInGrid(card: HTMLElement, key: string) {
@@ -164,6 +166,7 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
   const { cart, dialogs: d, filter, categories } = pos;
   const { activeCategory } = filter;
   const backOfficeHome = backOfficeHomeFor(useAuthStore((st) => st.user));
+  const debtorCount = useDebtorCounts((s) => s.counts?.customerCount || 0);
 
   return (
     <div className="flex min-w-0 flex-1 flex-col border-b border-slate-200 lg:border-b-0 lg:border-r">
@@ -187,12 +190,12 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
       <PosScannerInput pos={pos} />
 
       {/* Toolbar */}
-      <div data-testid="pos-top-bar" className="flex shrink-0 flex-wrap items-center gap-btn-lg border-b border-slate-200 bg-white px-edge py-2.5">
+      <div data-testid="pos-top-bar" className="flex shrink-0 flex-wrap items-center gap-btn border-b border-slate-200 bg-white px-edge py-2.5">
         {/* Back to the back office (the first page this user may open; none = no button) */}
         {backOfficeHome && (
           <Link
             href={backOfficeHome}
-            className="h-11 px-3 rounded-xl border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-2xs transition-colors"
+            className="h-11 px-2.5 rounded-xl border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-2xs transition-colors"
             title="กลับไปเมนูหลัก (หลังร้าน)"
           >
             <ArrowLeft className="w-4 h-4 text-slate-500" />
@@ -201,7 +204,7 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
         )}
 
         {/* Search Input */}
-        <div className="relative flex-1 min-w-[180px]">
+        <div className="relative flex-1 min-w-[130px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <Input
             placeholder="ค้นหาชื่อสินค้า, หมวดหมู่, SKU (พิมพ์ค้นหา)..."
@@ -242,12 +245,13 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
         <Button
           size="sm"
           variant="outline"
-          className="h-11 border-indigo-200 bg-indigo-50/80 text-indigo-900 hover:bg-indigo-100 font-bold text-xs shadow-2xs hidden sm:flex items-center gap-1.5"
+          className="h-11 px-2.5 border-indigo-200 bg-indigo-50/80 text-indigo-900 hover:bg-indigo-100 font-bold text-xs shadow-2xs hidden sm:flex items-center gap-1"
           onClick={() => useDocumentSearchStore.getState().openSearch()}
           title="ค้นหาเอกสารทั้งหมด / สแกนบาร์โค้ดใบเสร็จ (F3 เมื่อตะกร้าว่าง; มีสินค้าในตะกร้า F3 = ส่วนลดรายการ)"
         >
           <ScanLine className="w-3.5 h-3.5 text-indigo-600 animate-pulse" />
-          <span className="hidden md:inline">ค้นหาเอกสาร</span>
+          <span className="hidden xl:inline">ค้นหาเอกสาร</span>
+          <span className="hidden md:inline xl:hidden">เอกสาร</span>
           <span className="text-[10px] font-mono px-1 py-0.5 rounded bg-white text-indigo-700 border border-indigo-200 font-bold">F3</span>
         </Button>
 
@@ -255,7 +259,7 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
         <select
           value={pos.viewMode}
           onChange={(e) => pos.changeViewMode(e.target.value as PosViewMode)}
-          className="h-11 bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-bold rounded-xl px-2.5 outline-none shadow-2xs cursor-pointer transition-all shrink-0"
+          className="h-11 bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-bold rounded-xl px-2 outline-none shadow-2xs cursor-pointer transition-all shrink-0"
           title="สลับรูปแบบหน้าจอขาย"
         >
           <option value="touch_screen">📱 Touch Screen</option>
@@ -266,7 +270,7 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
         <Button
           variant="outline"
           size="sm"
-          className="h-11 border-slate-300 text-slate-600 hover:text-primary font-bold text-xs hidden lg:flex items-center"
+          className="h-11 px-2.5 border-slate-300 text-slate-600 hover:text-primary font-bold text-xs hidden lg:flex items-center"
           onClick={() => d.setShowOrderHistoryModal((prev) => !prev)}
           title="ประวัติการขาย (Ctrl+H)"
         >
@@ -274,13 +278,28 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
           <span>ประวัติ</span>
         </Button>
 
+        {/* Debtors / Receive Debt Payment */}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="pos-debtors-btn"
+          className="relative h-11 px-2.5 border-teal-300 bg-teal-50/80 text-teal-900 hover:bg-teal-100 font-bold text-xs flex items-center gap-1 shrink-0 shadow-2xs"
+          onClick={() => d.openDebtPay(null)}
+          title={debtorCount > 0 ? `รับชำระเงินจากลูกหนี้ / ออกใบวางบิล (มีลูกหนี้ค้างชำระ ${debtorCount} ราย)` : 'รับชำระเงินจากลูกหนี้ / ออกใบวางบิล'}
+        >
+          <PosCountBadge count={debtorCount} testId="pos-debtors-badge" />
+          <CreditCard className="w-3.5 h-3.5 text-teal-700" />
+          <span>ลูกหนี้</span>
+        </Button>
+
         {/* Shift Open / Close */}
         {!pos.isShiftOpen ? (
-          <Button size="sm" className="h-11 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs" onClick={() => d.setShowOpenShift(true)}>
+          <Button size="sm" className="h-11 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs" onClick={() => d.setShowOpenShift(true)}>
             เปิดกะ
           </Button>
         ) : (
-          <Button size="sm" variant="outline" className="h-11 border-slate-200 text-slate-600 hover:text-rose-600 hover:bg-rose-50 font-bold text-xs" onClick={() => d.setShowCloseShift(true)} title="ปิดกะ">
+          <Button size="sm" variant="outline" className="h-11 px-2.5 border-slate-200 text-slate-600 hover:text-rose-600 hover:bg-rose-50 font-bold text-xs" onClick={() => d.setShowCloseShift(true)} title="ปิดกะ">
             <LogOut className="w-3.5 h-3.5 mr-1" />
             <span className="hidden sm:inline">ปิดกะ</span>
           </Button>

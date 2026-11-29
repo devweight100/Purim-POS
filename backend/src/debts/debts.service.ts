@@ -191,21 +191,25 @@ export class DebtsService {
     };
   }
 
-  /** Debts past their due date with money still owed become OVERDUE. */
+  /** Debts past their due date with money still owed become OVERDUE (only writes when rows actually change so SSE does not loop). */
   async markOverdueDebts() {
-    await this.prisma.customerDebt.updateMany({
-      where: {
-        dueDate: { lt: new Date() },
-        remainingAmount: { gt: 0 },
-        status: { in: [DebtStatus.PENDING, DebtStatus.PARTIALLY_PAID] },
-      },
-      data: { status: DebtStatus.OVERDUE },
-    });
+    const where = {
+      dueDate: { lt: new Date() },
+      remainingAmount: { gt: 0 },
+      status: { in: [DebtStatus.PENDING, DebtStatus.PARTIALLY_PAID] },
+    };
+    const pendingOverdue = await this.prisma.customerDebt.count({ where });
+    if (pendingOverdue > 0) {
+      await this.prisma.customerDebt.updateMany({
+        where,
+        data: { status: DebtStatus.OVERDUE },
+      });
+    }
   }
 
   async getDebtDetails(id: string) {
-    const debt = await this.prisma.customerDebt.findUnique({
-      where: { id },
+    const debt = await this.prisma.customerDebt.findFirst({
+      where: { OR: [{ id }, { orderId: id }] },
       include: {
         customer: true,
         order: {

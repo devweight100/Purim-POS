@@ -12,7 +12,7 @@ import { getProductAvailableUnits, getDefaultSelectedUnit } from '@/lib/product-
 import { 
   Grid, Calculator, ChevronDown, Edit3, Trash2, 
   Clock, User, ShoppingBag, ScanLine, StickyNote, Coins,
-  ShieldCheck, ShieldAlert, Package, ArrowLeft, LogIn, LogOut, ClipboardList
+  ShieldCheck, ShieldAlert, Package, ArrowLeft, LogIn, LogOut, ClipboardList, CreditCard
 } from 'lucide-react';
 import { printCartPickingSlip } from '@/lib/pos/picking';
 import { formatCurrency, formatNumber } from '@/lib/utils';
@@ -25,6 +25,8 @@ import { convertThaiToEnBarcode } from '@/lib/thai-barcode-converter';
 import { toast } from 'sonner';
 import { PosLogoutButton } from '@/components/pos/PosLogoutButton';
 import { PosRefreshButton } from '@/components/pos/PosRefreshButton';
+import { PosCountBadge } from '@/components/pos/PosCountBadge';
+import { useDebtorCounts } from '@/lib/pos/debtor-counts';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { backOfficeHomeFor } from '@/lib/permissions';
 import { formatQty, subQty } from '@/lib/qty';
@@ -83,7 +85,9 @@ export function PosListLayout({
   onSelectCartIndex
 }: PosListLayoutProps) {
   const onlinePayable = useOnlineCounts((s) => s.counts?.payable || 0);
+  const debtorCount = useDebtorCounts((s) => s.counts?.customerCount || 0);
   const cart = useCartStore();
+  const heldCount = cart.heldBills.length;
   const backOfficeHome = backOfficeHomeFor(useAuthStore((st) => st.user));
   // disabled products (ปิดการใช้งาน) are not sold
   const products = sellableProducts(useProductStore((s) => s.products));
@@ -282,62 +286,8 @@ export function PosListLayout({
     }
   };
 
-  // Shortcut key handling (F12, F10, Ctrl+H, Ctrl+M, Ctrl+E, Ctrl+P) - Works on Thai & English OS layouts
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const code = e.code;
-      const keyLower = e.key ? e.key.toLowerCase() : '';
-
-      // F9 -> Open Cash Drawer (Cash In / Out)
-      if (code === 'F9' || keyLower === 'f9') {
-        e.preventDefault();
-        onOpenCashDrawer?.();
-      }
-      // F10 -> Direct shortcut to open Held Bills Sheet
-      else if (code === 'F10' || keyLower === 'f10' || (e.ctrlKey && e.shiftKey && (code === 'KeyP' || keyLower === 'p'))) {
-        e.preventDefault();
-        onOpenHoldBills();
-      }
-      // F12 -> Payment
-      else if (code === 'F12' || keyLower === 'f12') {
-        e.preventDefault();
-        if (useCartStore.getState().items.length > 0) {
-          onOpenPayment();
-        } else {
-          toast.warning('ไม่มีสินค้าในตะกร้า ไม่สามารถชำระเงินได้');
-        }
-      } 
-      // Ctrl + H -> Order History
-      else if (e.ctrlKey && (code === 'KeyH' || keyLower === 'h')) {
-        e.preventDefault();
-        onOpenHistory();
-      } 
-      // Ctrl + M -> Select Customer
-      else if (e.ctrlKey && (code === 'KeyM' || keyLower === 'm')) {
-        e.preventDefault();
-        onSelectCustomer();
-      } 
-      // Ctrl + E -> Clear Cart
-      else if (e.ctrlKey && (code === 'KeyE' || keyLower === 'e')) {
-        e.preventDefault();
-        useCartStore.getState().clearCart();
-      } 
-      // Ctrl + P -> Hold Bill / View Held Bills
-      else if (e.ctrlKey && (code === 'KeyP' || keyLower === 'p')) {
-        e.preventDefault();
-        const currentCart = useCartStore.getState();
-        if (currentCart.items.length > 0) {
-          currentCart.holdBill();
-          toast.success('📌 พักบิลปัจจุบันเรียบร้อยแล้ว');
-        } else {
-          onOpenHoldBills();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onOpenPayment, onOpenHistory, onSelectCustomer, onOpenHoldBills, onOpenCashDrawer]);
+  // Page-level POS shortcuts (F9, F10, F12, Ctrl+H, Ctrl+M, Ctrl+E, Ctrl+P, F2-F5, F8) are handled by
+  // `usePosKeyboard` in `usePosController`, which guards against open dialogs and key repeat.
 
   return (
     <div className="flex flex-col h-full w-full bg-slate-100 text-slate-900 overflow-hidden font-sans" onClick={handleEmptySpaceClick}>
@@ -949,6 +899,18 @@ export function PosListLayout({
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(Ctrl+M)</span>
           </button>
 
+          <button
+            type="button"
+            data-testid="pos-debtors-btn"
+            onClick={() => onOpenDebtPay?.(null)}
+            title={debtorCount > 0 ? `รับชำระเงินจากลูกหนี้ / ออกใบวางบิล (มีลูกหนี้ค้างชำระ ${debtorCount} ราย)` : 'รับชำระเงินจากลูกหนี้ / ออกใบวางบิล'}
+            className="relative flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white font-extrabold px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
+          >
+            <PosCountBadge count={debtorCount} testId="pos-debtors-badge" />
+            <CreditCard className="hidden xl:block w-4 h-4" />
+            <span>ลูกหนี้</span>
+          </button>
+
           <button 
             type="button"
             onClick={onOpenCustomerStock} 
@@ -1002,10 +964,12 @@ export function PosListLayout({
 
           <button 
             type="button"
+            data-testid="pos-held-btn"
             onClick={onOpenHoldBills} 
-            title="ดูบิลที่พักไว้ และออเดอร์ออนไลน์ที่รอรับเงิน (F10)"
-            className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
+            title={`ดูบิลที่พักไว้${heldCount ? ` (${heldCount} บิล)` : ''} และออเดอร์ออนไลน์ที่รอรับเงิน (F10)`}
+            className="relative flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
           >
+            <PosCountBadge count={heldCount} testId="pos-held-badge" />
             <Clock className="hidden xl:block w-4 h-4" />
             <span>ดูบิลพัก{onlinePayable ? ` · ออนไลน์ ${onlinePayable}` : ''}</span>
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F10)</span>

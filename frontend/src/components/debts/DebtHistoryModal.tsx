@@ -18,6 +18,8 @@ interface DebtHistoryModalProps {
   onSelectInstallment?: (inst: DebtPaymentInstallment) => void; // 80mm slip
   onSelectInstallmentA4?: (inst: DebtPaymentInstallment) => void; // A4 receipt
   onPrintFullA4?: () => void; // Full settled A4 receipt
+  onPrintBillingNoteA4?: () => void; // Single-bill itemized A4 billing note
+  onPrintMultiBillingNoteA4?: () => void; // Multi-bill customer A4 billing note
   onCancelInstallment?: (inst: DebtPaymentInstallment) => void; // cancel a receipt recorded by mistake
 }
 
@@ -28,6 +30,8 @@ export function DebtHistoryModal({
   onSelectInstallment,
   onSelectInstallmentA4,
   onPrintFullA4,
+  onPrintBillingNoteA4,
+  onPrintMultiBillingNoteA4,
   onCancelInstallment,
 }: DebtHistoryModalProps) {
   if (!debtRecord) return null;
@@ -109,6 +113,38 @@ export function DebtHistoryModal({
               </div>
             </div>
           </div>
+
+          {/* Unpaid Credit Bill: Billing Note A4 Actions */}
+          {debtRecord.remainingDebt > 0 && (onPrintBillingNoteA4 || onPrintMultiBillingNoteA4) && (
+            <div className="bg-amber-50 border border-amber-300 p-3 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-amber-950">
+              <span className="font-bold text-xs">ออกเอกสารวางบิล (ขนาด A4):</span>
+              <div className="flex flex-wrap items-center gap-2">
+                {onPrintBillingNoteA4 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={onPrintBillingNoteA4}
+                    className="border-amber-400 bg-white hover:bg-amber-100 text-amber-950 text-xs font-bold gap-1"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-amber-700" />
+                    <span>ใบวางบิลบิลนี้ (A4)</span>
+                  </Button>
+                )}
+                {onPrintMultiBillingNoteA4 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={onPrintMultiBillingNoteA4}
+                    className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold gap-1"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>วางบิลรวมทุกบิล (A4)</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Full Paid Banner with Print Full A4 Button */}
           {isFullyPaid && onPrintFullA4 && (

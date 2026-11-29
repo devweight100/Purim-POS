@@ -5,6 +5,7 @@ import { apiFetch } from './api';
 import { isRetryableError } from './api-error';
 import { newOperationId } from './order-sync-service';
 import { useShiftStore } from './store/shift-store';
+import { useDebtorCounts } from './pos/debtor-counts';
 
 /**
  * Debts the server returned in this session, by order id (memory only, never localStorage). Pages ask the
@@ -192,6 +193,7 @@ export async function recordDebtPayment(
   } catch {}
   debtsByOrder.set(debtRecord.orderId, debtRecord);
   void useShiftStore.getState().fetchCurrentShift();
+  void useDebtorCounts.getState().refresh();
   return { success: true, debtRecord, installment };
 }
 
@@ -267,5 +269,6 @@ export function getDebtRecordByOrderId(orderId: string): DebtRecord | null {
 /** Cancel a debt receipt recorded by mistake (ADMIN / MANAGER). The debt goes back up. */
 export async function cancelDebtPayment(paymentId: string, reason: string) {
   const res = await apiFetch<ApiDebtPayment>(`/debts/payments/${encodeURIComponent(paymentId)}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) });
+  void useDebtorCounts.getState().refresh();
   return res;
 }

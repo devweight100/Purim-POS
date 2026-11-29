@@ -23,6 +23,9 @@ import { ReceiptPdfModal, ReceiptData } from "@/components/pos/ReceiptPdfModal";
 import { orderToA4Data, orderToReceiptData, paymentMethodLabel } from "@/lib/receipt-mapper";
 import { DebtHistoryModal } from "@/components/debts/DebtHistoryModal";
 import { DebtReceiptPdfModal } from "@/components/debts/DebtReceiptPdfModal";
+import { BillingNoteA4Modal } from "@/components/debts/BillingNoteA4Modal";
+import { buildOrderA4ById } from "@/lib/debt-a4-helpers";
+import { useAuthStore } from "@/lib/store/auth-store";
 import { syncPendingOrders } from "@/lib/order-sync-service";
 import { useConnectionStatus } from "@/lib/connection-status";
 import { errorMessage } from "@/components/common/LoadErrorState";
@@ -35,6 +38,7 @@ import { OrderActionDialogs } from "./_components/OrderActionDialogs";
 
 export default function OrdersPage() {
   const router = useRouter();
+  const { user } = useAuthStore();
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -56,6 +60,9 @@ export default function OrdersPage() {
   // 1. Full A4 Receipt Modal State
   const [a4ReceiptData, setA4ReceiptData] = useState<ReceiptA4Data | null>(null);
   const [isA4ReceiptOpen, setIsA4ReceiptOpen] = useState(false);
+  const [multiBillingOpen, setMultiBillingOpen] = useState(false);
+  const [multiBillingCustomerId, setMultiBillingCustomerId] = useState<string | null>(null);
+  const [multiBillingCustomerName, setMultiBillingCustomerName] = useState<string | null>(null);
 
   // 2. 80mm Slip Receipt Modal State
   const [slipReceiptData, setSlipReceiptData] = useState<ReceiptData | null>(null);
@@ -222,6 +229,20 @@ export default function OrdersPage() {
     e?.stopPropagation();
     setA4ReceiptData(await formatOrderToA4(order));
     setIsA4ReceiptOpen(true);
+  };
+
+  // ─── Itemized Billing Note A4 Handler (Unpaid Credit Bill) ───
+  const handleOpenBillingNoteA4 = async (order: OrderRow, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    try {
+      await fetchDebtsForOrders([order.id]).catch(() => undefined);
+      const debt = getDebtRecordByOrderId(order.id || order.orderNumber);
+      const a4 = await buildOrderA4ById(order.id, { asBillingNote: true, debtRecord: debt });
+      setA4ReceiptData(a4);
+      setIsA4ReceiptOpen(true);
+    } catch (err) {
+      toast.error((err as Error | undefined)?.message || "ไม่สามารถเปิดใบวางบิล A4 ได้");
+    }
   };
 
   // ─── Open Credit Payment History Modal ───
@@ -563,6 +584,7 @@ export default function OrdersPage() {
         handleRowClick={handleRowClick}
         handleOpenCreditHistory={handleOpenCreditHistory}
         handleOpenA4Receipt={handleOpenA4Receipt}
+        handleOpenBillingNoteA4={handleOpenBillingNoteA4}
         handleOpenSlipReceipt={handleOpenSlipReceipt}
         handleStartEditPayment={handleStartEditPayment}
         handleStartEditItems={handleStartEditItems}
@@ -596,6 +618,22 @@ export default function OrdersPage() {
         onSelectInstallmentA4={(inst) => handlePrintInstallmentReceiptA4(inst)}
         onSelectInstallment={(inst) => handlePrintInstallmentSlip(inst)}
         onPrintFullA4={handlePrintFullPaidCreditReceipt}
+        onPrintBillingNoteA4={creditHistoryOrder ? () => void handleOpenBillingNoteA4(creditHistoryOrder) : undefined}
+        onPrintMultiBillingNoteA4={creditDebtRecord ? () => {
+          setIsCreditHistoryOpen(false);
+          setMultiBillingCustomerId(creditDebtRecord.customerId);
+          setMultiBillingCustomerName(creditDebtRecord.customerName);
+          setMultiBillingOpen(true);
+        } : undefined}
+      />
+
+      {/* 3b. Multi-bill Customer Summary Billing Note (A4) */}
+      <BillingNoteA4Modal
+        open={multiBillingOpen}
+        onOpenChange={setMultiBillingOpen}
+        initialCustomerId={multiBillingCustomerId}
+        initialCustomerName={multiBillingCustomerName}
+        billedByName={user?.name || "พนักงาน"}
       />
 
       {/* 4. Debt Installment 80mm Slip Receipt Modal */}
@@ -613,6 +651,7 @@ export default function OrdersPage() {
         currentOrder={currentOrder}
         handleOpenCreditHistory={handleOpenCreditHistory}
         handleOpenA4Receipt={handleOpenA4Receipt}
+        handleOpenBillingNoteA4={handleOpenBillingNoteA4}
         handleOpenSlipReceipt={handleOpenSlipReceipt}
         handleStartEditPayment={handleStartEditPayment}
         handleStartEditItems={handleStartEditItems}

@@ -44,6 +44,7 @@ interface Props {
   handleRowClick: (order: OrderRow) => void;
   handleOpenCreditHistory: OrderAction;
   handleOpenA4Receipt: OrderAction;
+  handleOpenBillingNoteA4?: OrderAction;
   handleOpenSlipReceipt: OrderAction;
   handleStartEditPayment: OrderAction;
   handleStartEditItems: OrderAction;
@@ -56,7 +57,7 @@ interface Props {
 /** Orders table with print / action buttons and pagination. */
 export function OrdersTable({
   loading, loadError, fetchOrders, paginatedOrders, filteredCount, currentPage, setCurrentPage, pageSize, changePageSize,
-  totalPages, handleRowClick, handleOpenCreditHistory, handleOpenA4Receipt, handleOpenSlipReceipt, handleStartEditPayment,
+  totalPages, handleRowClick, handleOpenCreditHistory, handleOpenA4Receipt, handleOpenBillingNoteA4, handleOpenSlipReceipt, handleStartEditPayment,
   handleStartEditItems, handleStartRepeatOrder, handleStartEditNote, handleStartVoid, setReturnOrderId,
 }: Props) {
   const nav = useRowNav(paginatedOrders.length, (i) => handleRowClick(paginatedOrders[i]));
@@ -242,13 +243,33 @@ export function OrdersTable({
 
                           <DropdownMenuContent align="end" className="w-56 p-1.5 rounded-2xl bg-white shadow-xl border border-slate-200 text-sub">
                             {isCredit ? (
-                              <DropdownMenuItem
-                                onClick={(e) => handleOpenCreditHistory(order, e)}
-                                className="font-medium text-warn py-2 rounded-xl cursor-pointer bg-amber-50/50 hover:bg-amber-100"
-                              >
-                                <History className="w-4 h-4 mr-2 text-warn" />
-                                ประวัติชำระ & ออกใบเสร็จตามจริง
-                              </DropdownMenuItem>
+                              <>
+                                <DropdownMenuItem
+                                  onClick={(e) => handleOpenCreditHistory(order, e)}
+                                  className="font-medium text-warn py-2 rounded-xl cursor-pointer bg-amber-50/50 hover:bg-amber-100"
+                                >
+                                  <History className="w-4 h-4 mr-2 text-warn" />
+                                  ประวัติชำระ & ออกใบเสร็จตามจริง
+                                </DropdownMenuItem>
+                                {!isCreditFullySettled && !isVoid && handleOpenBillingNoteA4 && (
+                                  <DropdownMenuItem
+                                    onClick={(e) => handleOpenBillingNoteA4(order, e)}
+                                    className="font-medium text-amber-800 py-2 rounded-xl cursor-pointer"
+                                  >
+                                    <FileText className="w-4 h-4 mr-2 text-amber-700" />
+                                    พิมพ์ใบวางบิล / ใบแจ้งหนี้ (A4)
+                                  </DropdownMenuItem>
+                                )}
+                                {isCreditFullySettled && !isVoid && (
+                                  <DropdownMenuItem
+                                    onClick={(e) => handleOpenA4Receipt(order, e)}
+                                    className="font-medium text-indigo-700 py-2 rounded-xl cursor-pointer"
+                                  >
+                                    <FileText className="w-4 h-4 mr-2" />
+                                    พิมพ์ใบเสร็จเต็มรูปแบบ (A4)
+                                  </DropdownMenuItem>
+                                )}
+                              </>
                             ) : (
                               <DropdownMenuItem
                                 onClick={(e) => handleOpenA4Receipt(order, e)}

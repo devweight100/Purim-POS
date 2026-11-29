@@ -13,6 +13,7 @@ import { printHeldBillPickingSlip } from '@/lib/pos/picking';
 import { openHeldBillDeliveryNote } from '@/lib/pos/delivery-note-actions';
 import { addQty, formatQty } from '@/lib/qty';
 import { PosOnlineOrders } from '@/components/online-orders/PosOnlineOrders';
+import { currentScanBox, focusScanBox } from '@/lib/pos/scan-burst';
 
 interface HeldBillsSheetProps {
   open: boolean;
@@ -26,15 +27,27 @@ export function HeldBillsSheet({ open, onOpenChange }: HeldBillsSheetProps) {
   const handleRecall = (id: string) => {
     cart.recallBill(id);
     onOpenChange(false);
+    setTimeout(() => focusScanBox(), 0);
   };
 
   const handleRemove = (id: string) => {
     cart.removeHeldBill(id);
   };
 
+  if (!open) return null;
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" data-testid="held-bills-sheet" className="w-[min(560px,100vw)] data-[side=right]:w-[min(560px,100vw)] data-[side=right]:sm:max-w-[560px] bg-white border-l border-slate-200 text-slate-900 p-6">
+      <SheetContent
+        side="right"
+        data-testid="held-bills-sheet"
+        finalFocus={() =>
+          document.querySelector('[role="dialog"]:not([data-ending-style]), [role="alertdialog"]:not([data-ending-style])')
+            ? false
+            : (currentScanBox() ?? true)
+        }
+        className="w-[min(560px,100vw)] data-[side=right]:w-[min(560px,100vw)] data-[side=right]:sm:max-w-[560px] bg-white border-l border-slate-200 text-slate-900 p-6"
+      >
         <SheetHeader className="mb-6 border-b border-slate-200 pb-4">
           <SheetTitle className="text-2xl font-black text-sky-600 flex items-center gap-2">
             <PlayCircle className="w-7 h-7 text-sky-500" />

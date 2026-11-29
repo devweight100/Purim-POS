@@ -14,9 +14,11 @@ import {
   type EditableField,
 } from './scan-burst';
 
-/** Is any dialog / sheet open on the page (Base UI popups and hand-made overlays use these roles)? */
+/** Is any dialog / sheet open on the page (ignoring popups already in their close animation)? */
 export function anyDialogOpen(): boolean {
-  return !!document.querySelector('[role="dialog"], [role="alertdialog"], [data-slot="dialog-content"]');
+  return !!document.querySelector(
+    '[role="dialog"]:not([data-ending-style]):not([data-closed]), [role="alertdialog"]:not([data-ending-style]):not([data-closed]), [data-slot="dialog-content"]:not([data-ending-style]):not([data-closed])',
+  );
 }
 
 /**

@@ -18,10 +18,13 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Receipt, Search, RefreshCw, CreditCard, CheckCircle2, Clock, AlertCircle, User, History, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Layers, X, AlertTriangle } from 'lucide-react';
+import { Receipt, Search, RefreshCw, CreditCard, CheckCircle2, Clock, AlertCircle, User, History, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Layers, X, AlertTriangle, FileText } from 'lucide-react';
 import { PayDebtModal } from '@/components/debts/PayDebtModal';
 import { DebtReceiptPdfModal } from '@/components/debts/DebtReceiptPdfModal';
 import { DebtHistoryModal } from '@/components/debts/DebtHistoryModal';
+import { BillingNoteA4Modal } from '@/components/debts/BillingNoteA4Modal';
+import { ReceiptA4PdfModal, type ReceiptA4Data } from '@/components/pos/ReceiptA4PdfModal';
+import { buildDebtFullPaidA4, buildDebtInstallmentA4, buildOrderA4ById } from '@/lib/debt-a4-helpers';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { toast } from 'sonner';
 import { LoadErrorState, errorMessage } from '@/components/common/LoadErrorState';
@@ -76,6 +79,14 @@ function DebtsContent() {
   const [receiptModalOpen, setReceiptModalOpen] = useState<boolean>(false);
   const [receiptDebtRecord, setReceiptDebtRecord] = useState<DebtRecord | null>(null);
   const [receiptInstallment, setReceiptInstallment] = useState<DebtPaymentInstallment | null>(null);
+
+  const [multiBillingOpen, setMultiBillingOpen] = useState<boolean>(false);
+  const [multiBillingCustomerId, setMultiBillingCustomerId] = useState<string | null>(null);
+  const [multiBillingCustomerName, setMultiBillingCustomerName] = useState<string | null>(null);
+
+  const [a4ReceiptData, setA4ReceiptData] = useState<ReceiptA4Data | null>(null);
+  const [a4ReceiptOpen, setA4ReceiptOpen] = useState<boolean>(false);
+  const [a4BusyId, setA4BusyId] = useState<string | null>(null);
 
   const [loadError, setLoadError] = useState<string | null>(null);
   // Server-side paging / filters / search (GET /debts?page&limit&statusGroup&customerType&customerId&search&stats=1)
@@ -155,6 +166,54 @@ function DebtsContent() {
     }
   };
 
+  const handleOpenMultiBilling = (customerId?: string | null, customerName?: string | null) => {
+    setMultiBillingCustomerId(customerId ?? activeCustomerIdFilter ?? null);
+    setMultiBillingCustomerName(customerName ?? activeFilteredCustomerName ?? null);
+    setMultiBillingOpen(true);
+  };
+
+  const handleOpenItemizedBillingA4 = async (debt: DebtRecord) => {
+    if (a4BusyId) return;
+    setA4BusyId(debt.orderId);
+    try {
+      const a4 = await buildOrderA4ById(debt.orderId, { asBillingNote: true, debtRecord: debt });
+      setA4ReceiptData(a4);
+      setA4ReceiptOpen(true);
+    } catch (err) {
+      toast.error((err as Error | undefined)?.message || 'ไม่สามารถเปิดใบวางบิล A4 ได้');
+    } finally {
+      setA4BusyId(null);
+    }
+  };
+
+  const handleOpenFullPaidA4 = async (debt: DebtRecord) => {
+    if (a4BusyId) return;
+    setA4BusyId(debt.orderId);
+    try {
+      const a4 = await buildDebtFullPaidA4(debt);
+      setA4ReceiptData(a4);
+      setA4ReceiptOpen(true);
+    } catch (err) {
+      toast.error((err as Error | undefined)?.message || 'ไม่สามารถเปิดใบเสร็จ A4 ได้');
+    } finally {
+      setA4BusyId(null);
+    }
+  };
+
+  const handleSelectHistoryInstallmentA4 = async (inst: DebtPaymentInstallment) => {
+    if (!selectedDebtForHistory || a4BusyId) return;
+    setA4BusyId(inst.id);
+    try {
+      const a4 = await buildDebtInstallmentA4(selectedDebtForHistory, inst);
+      setA4ReceiptData(a4);
+      setA4ReceiptOpen(true);
+    } catch (err) {
+      toast.error((err as Error | undefined)?.message || 'ไม่สามารถเปิดใบเสร็จค่างวด A4 ได้');
+    } finally {
+      setA4BusyId(null);
+    }
+  };
+
   const handleClearCustomerFilter = () => {
     setActiveCustomerIdFilter(null);
     router.replace('/debts');
@@ -180,6 +239,16 @@ function DebtsContent() {
         </div>
 
         <div className="flex flex-wrap gap-2 items-center">
+          <Button
+            variant="outline"
+            onClick={() => handleOpenMultiBilling()}
+            data-testid="open-billing-note-btn"
+            className="border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100 font-semibold sm:text-sm"
+            title="ออกเอกสารใบวางบิลรวมหลายบิลค้างชำระของลูกค้า (ขนาด A4)"
+          >
+            <FileText className="w-3.5 h-3.5 mr-1.5 text-amber-700" />
+            ออกใบวางบิลรวม (A4)
+          </Button>
           <Button
             variant="outline"
             onClick={reloadData}
@@ -369,10 +438,10 @@ function DebtsContent() {
           <Table>
             <TableHeader >
               <TableRow className="hover:bg-transparent">
-                <TableHead className="hidden xl:table-cell text-center w-16">ลำดับ</TableHead>
+                <TableHead data-mid="hide" className="hidden xl:table-cell text-center w-14">ลำดับ</TableHead>
                 <TableHead >เลขที่บิล</TableHead>
                 <TableHead>วันที่บิล</TableHead>
-                <TableHead className="min-w-40 xl:min-w-48">ลูกค้า / ผู้ซื้อ</TableHead>
+                <TableHead className="min-w-36 2xl:min-w-48">ลูกค้า / ผู้ซื้อ</TableHead>
                 <TableHead data-narrow="hide" className="text-right">ยอดเต็มบิล</TableHead>
                 <TableHead className="text-right">ชำระแล้ว</TableHead>
                 <TableHead className="text-right">คงค้าง</TableHead>
@@ -418,7 +487,7 @@ function DebtsContent() {
                   return (
                     <TableRow key={debt.orderId} className={`hover:bg-slate-50/70 transition-colors ${ROW_NAV_CLASS}`} {...debtNav.rowProps(idx)}>
                       {/* 1. Index (ลำดับ) */}
-                      <TableCell className="hidden xl:table-cell text-center tabular-nums whitespace-nowrap text-muted-foreground">
+                      <TableCell data-mid="hide" className="hidden xl:table-cell text-center tabular-nums whitespace-nowrap text-muted-foreground">
                         {(currentPage - 1) * pageSize + idx + 1}
                       </TableCell>
 
@@ -440,7 +509,7 @@ function DebtsContent() {
 
                       {/* 4. Customer Name, Phone & Type */}
                       <TableCell >
-                        <div className="font-medium text-fg leading-snug min-w-40">
+                        <div className="font-medium text-fg leading-snug min-w-36">
                           <span className="line-clamp-2 break-words" title={debt.customerName}>{debt.customerName}</span>
                         </div>
 
@@ -515,22 +584,49 @@ function DebtsContent() {
                       </TableCell>
 
                       {/* 8. Action Buttons */}
-                      <TableCell className="text-center w-px whitespace-nowrap">
+                      <TableCell className="text-center w-px whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex flex-nowrap items-center justify-center gap-btn">
                           {/* Pay Button */}
                           {!isPaid ? (
                             <Button
                               size="sm"
                               onClick={() => handleOpenPay(debt)}
-
                               title="รับชำระหนี้บิลนี้"
-                                aria-label="รับชำระ"
+                              aria-label="รับชำระ"
                             >
                               <CreditCard className="w-3.5 h-3.5" />
                               <span data-act-label>รับชำระ</span>
                             </Button>
+                          ) : null}
+
+                          {/* Billing Note A4 (unpaid) or Full Receipt A4 (paid) */}
+                          {!isPaid ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={a4BusyId === debt.orderId}
+                              onClick={() => void handleOpenItemizedBillingA4(debt)}
+                              data-testid="debt-row-billing-note"
+                              className="border-amber-300 text-amber-900 hover:bg-amber-50"
+                              title="ออกใบวางบิล / ใบแจ้งหนี้รายบิล (A4)"
+                              aria-label="วางบิล"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-amber-700" />
+                              <span data-act-label>วางบิล</span>
+                            </Button>
                           ) : (
-                            null
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={a4BusyId === debt.orderId}
+                              onClick={() => void handleOpenFullPaidA4(debt)}
+                              data-testid="debt-row-receipt-a4"
+                              title="พิมพ์ใบเสร็จรับเงินขนาด A4"
+                              aria-label="ใบเสร็จ A4"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              <span data-act-label>ใบเสร็จ A4</span>
+                            </Button>
                           )}
 
                           {/* History / Slip Button */}
@@ -538,9 +634,8 @@ function DebtsContent() {
                             size="sm"
                             variant="outline"
                             onClick={() => handleOpenHistory(debt)}
-
                             title="ดูประวัติการชำระและพิมพ์สลิป"
-                                aria-label="ประวัติ"
+                            aria-label="ประวัติ"
                           >
                             <History className="w-3.5 h-3.5" />
                             <span data-act-label>ประวัติ</span>
@@ -654,6 +749,13 @@ function DebtsContent() {
         onOpenChange={setHistoryModalOpen}
         debtRecord={selectedDebtForHistory}
         onSelectInstallment={handleSelectHistoryInstallment}
+        onSelectInstallmentA4={(inst) => void handleSelectHistoryInstallmentA4(inst)}
+        onPrintFullA4={selectedDebtForHistory ? () => void handleOpenFullPaidA4(selectedDebtForHistory) : undefined}
+        onPrintBillingNoteA4={selectedDebtForHistory ? () => void handleOpenItemizedBillingA4(selectedDebtForHistory) : undefined}
+        onPrintMultiBillingNoteA4={selectedDebtForHistory ? () => {
+          setHistoryModalOpen(false);
+          handleOpenMultiBilling(selectedDebtForHistory.customerId, selectedDebtForHistory.customerName);
+        } : undefined}
         onCancelInstallment={user?.role === 'ADMIN' || user?.role === 'MANAGER' ? async (inst) => {
           const reason = await askReason({ title: `ยกเลิกใบรับชำระ ${inst.receiptNo || ''} ยอด ${inst.amountPaid} บาท`, label: 'เหตุผลที่ยกเลิก', confirmLabel: 'ยืนยันยกเลิกใบรับชำระ', cancelLabel: 'ไม่ยกเลิก', inputId: 'debt-payment-cancel-reason' });
           if (!reason) return;
@@ -674,6 +776,22 @@ function DebtsContent() {
         onOpenChange={setReceiptModalOpen}
         debtRecord={receiptDebtRecord}
         installment={receiptInstallment}
+      />
+
+      {/* 4. Multi-bill Customer Summary Billing Note (A4) */}
+      <BillingNoteA4Modal
+        open={multiBillingOpen}
+        onOpenChange={setMultiBillingOpen}
+        initialCustomerId={multiBillingCustomerId}
+        initialCustomerName={multiBillingCustomerName}
+        billedByName={user?.name || 'พนักงาน'}
+      />
+
+      {/* 5. Single-bill A4 Receipt / Itemized Billing Note */}
+      <ReceiptA4PdfModal
+        open={a4ReceiptOpen}
+        onOpenChange={setA4ReceiptOpen}
+        data={a4ReceiptData}
       />
     </div>
   );

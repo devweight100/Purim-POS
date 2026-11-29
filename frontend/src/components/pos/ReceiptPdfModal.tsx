@@ -15,9 +15,11 @@ interface ReceiptPdfModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   data: ReceiptData | null;
+  onOpenA4?: () => void;
+  a4Label?: string;
 }
 
-export function ReceiptPdfModal({ open, onOpenChange, data }: ReceiptPdfModalProps) {
+export function ReceiptPdfModal({ open, onOpenChange, data, onOpenA4, a4Label }: ReceiptPdfModalProps) {
   const receiptRef = useRef<HTMLDivElement>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const storeSettings = loadStoreSettings();
@@ -53,7 +55,7 @@ export function ReceiptPdfModal({ open, onOpenChange, data }: ReceiptPdfModalPro
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[95vw] sm:max-w-2xl max-h-[90vh] flex flex-col bg-slate-100 border-slate-200 text-slate-900 rounded-3xl p-6 shadow-2xl overflow-hidden">
-        <DialogHeader className="pb-3 border-b border-slate-200 shrink-0">
+        <DialogHeader className="pb-3 pr-10 border-b border-slate-200 shrink-0">
           <DialogTitle className="text-xl font-bold flex items-center justify-between">
             <div className="flex items-center gap-2 text-slate-800">
               <FileText className="w-6 h-6 text-sky-600" />
@@ -73,6 +75,19 @@ export function ReceiptPdfModal({ open, onOpenChange, data }: ReceiptPdfModalPro
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenA4 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="receipt-modal-open-a4"
+                onClick={onOpenA4}
+                className="border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 text-xs font-bold gap-1.5 rounded-xl h-9"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                {a4Label || 'ใบเสร็จ A4'}
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
