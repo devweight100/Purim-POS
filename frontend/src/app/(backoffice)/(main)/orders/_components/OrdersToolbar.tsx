@@ -164,7 +164,7 @@ export function OrdersToolbar({
             type="text"
             value={search}
             onChange={(e) => changeSearch(e.target.value)}
-            placeholder="ค้นหาตามเลขออเดอร์, ชื่อลูกค้า, หรือสินค้า..."
+            placeholder="ค้นหาชื่อลูกค้า, สินค้า หรือค้นหาตามเลขออเดอร์..."
             className="pl-9 bg-slate-50 border-slate-300 focus:bg-white sm:text-sm"
           />
           {search && (

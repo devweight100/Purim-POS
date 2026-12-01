@@ -189,6 +189,14 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - No DB migration and no `desktop/` changes (server update only; client PCs do not need a desktop reinstall).
 - Verified: backend tsc + jest 214/214 + `store-flow.e2e-spec.ts` 162/162 (fresh DB, including new multi-barcode merge + conflict tests); frontend tsc + eslint 0 errors + vitest 419/419 + next build + Playwright E2E (`06-mobile`, `13-keyboard-layout`, `26-start-dashboard`, `27-round-start2`, `28-style-pass`, `47-product-supplier-excel`, and new `50-mobile-layout`); desktop tests 13/13. Before/after screenshots across `390x844`, `820x1180`, `1366x768`, `1920x1080`, `1093x614` (`deviceScaleFactor: 2`, zero horizontal overflow) in session artifact `walkthrough.md`.
 
+## 2026-12-01 Sales bill history visual priority: Customer, Amount, and Date/Time first (`docs/bill-history-priority.md`)
+
+- **Mobile summary `/m` tab `"บิล"` (`frontend/src/components/mobile/BillsTab.tsx`)**: promoted customer name (`17px` bold dark text; `ลูกค้าทั่วไป` in `slate-600`) + bill total (`19px` black tabular) to the top primary row, placed date/time (`15px` semibold) + payment method on the second row, and moved `เลขที่บิล` (`INxxxx-xxxx`) to a de-emphasized `12.5px` `slate-400` bottom caption (also reordered `BillDetail` summary card to lead with customer, total, and date/time).
+- **Back-office `/orders` (`OrdersTable.tsx`, `OrdersToolbar.tsx`, `OrderDetailDialog.tsx`)**: reordered columns to lead with `ลูกค้า / ผู้ซื้อ` → `ยอดสุทธิ` → `วันที่ / เวลา` → `ชำระโดย` → `รายการ` → `สถานะ` → `เลขที่บิล` (muted `12px` `slate-400` trailing column) → `พิมพ์ / จัดการ`, keeping outer `.tbl` cell styles compliant with `docs/ui-style.md` / `28-style-pass.spec.ts`, and updated `OrderDetailDialog` top summary grid to lead with customer, net total, and date/time.
+- **POS `Ctrl+H` sales history (`frontend/src/components/pos/OrderHistoryModal.tsx`)**: reordered columns to `ลูกค้า` → `รวมทั้งสิ้น` → `วันที่ / เวลา` → `ชำระเงิน` → `รายการ` → `เลขที่บิล` (muted `12px` `slate-400`) → `เครื่องมือ`, and fixed `getPaymentBadge` so credit bills (`CREDIT_DEBT` / `CREDIT_NOTE`) show `เงินเชื่อ` instead of falling through to `โอนเงิน`.
+- No DB migration and no `desktop/` changes (server update only; client PCs do not need a desktop reinstall).
+- Verified: frontend tsc + eslint 0 errors + vitest 419/419 + next build + Playwright E2E (`02-shop-day`, `05-print`, `06-mobile`, `08-paged-lists`, `13-keyboard-layout`, `22-round4`, `28-style-pass`, `39-today-default`, `41-product-replace`, `50-mobile-layout`, and new `51-bill-history-priority`); before/after screenshots across `390x844`, `820x1180`, `1366x768`, `1920x1080`, `1093x614` (`deviceScaleFactor: 2`, zero horizontal overflow) in session artifact `walkthrough.md`.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

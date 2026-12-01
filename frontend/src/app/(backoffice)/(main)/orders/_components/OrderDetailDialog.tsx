@@ -40,9 +40,12 @@ export function OrderDetailDialog({
     <Dialog open={isDetailOpen} onOpenChange={setIsDetailOpen}>
       <DialogContent className="bg-white border-slate-200 text-slate-900 w-[95vw] max-w-3xl max-h-[90vh] overflow-y-auto p-5 sm:p-7 rounded-3xl shadow-2xl">
         <DialogHeader className="border-b border-slate-200 pb-3">
-          <DialogTitle className="flex justify-between items-center mr-4">
-            <span className="text-xl font-semibold text-slate-900">
-              รายละเอียดออเดอร์ {currentOrder?.orderNumber}
+          <DialogTitle className="flex justify-between items-center mr-4 gap-2">
+            <span className="text-xl font-semibold text-slate-900 flex flex-wrap items-baseline gap-2">
+              <span>รายละเอียดออเดอร์</span>
+              {currentOrder?.orderNumber && (
+                <span className="doc-no text-xs font-normal text-slate-400">#{currentOrder.orderNumber}</span>
+              )}
             </span>
             {currentOrder?.status === "VOIDED" || currentOrder?.status === "CANCELLED" ? (
               <Badge className="bg-rose-100 text-rose-700 border-rose-300 text-xs px-3 py-1 font-bold">
@@ -69,11 +72,7 @@ export function OrderDetailDialog({
         {currentOrder && (
           <div className="space-y-4 py-2 text-xs">
             {/* Top Details Box */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
-              <div>
-                <span className="text-slate-500 block mb-0.5">วันที่ / เวลาขาย</span>
-                <span className="font-bold text-slate-900 text-sm">{formatListDateTime(currentOrder.createdAt)}</span>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
               <div>
                 <span className="text-slate-500 block mb-0.5">ชื่อลูกค้า</span>
                 <span className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
@@ -84,8 +83,18 @@ export function OrderDetailDialog({
                   <span className="block text-sub text-muted-foreground mt-0.5" data-testid="order-price-level">ราคา: {levels.names[currentOrder.priceLevel as PriceLevel]}</span>
                 )}
               </div>
+              <div>
+                <span className="text-slate-500 block mb-0.5">ยอดสุทธิ</span>
+                <span className="font-black text-slate-900 text-base tabular-nums">
+                  {formatCurrency(currentOrder.totalAmount || currentOrder.total || 0)}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block mb-0.5">วันที่ / เวลาขาย</span>
+                <span className="font-bold text-slate-900 text-sm tabular-nums">{formatListDateTime(currentOrder.createdAt)}</span>
+              </div>
               {currentOrder.voidReason && (
-                <div className="col-span-1 sm:col-span-2 pt-2 border-t border-slate-200">
+                <div className="col-span-1 sm:col-span-3 pt-2 border-t border-slate-200">
                   <span className="text-rose-600 font-bold block mb-0.5">เหตุผลที่ยกเลิก:</span>
                   <span className="text-slate-700 bg-rose-50 p-2 rounded-xl border border-rose-200 block">
                     {currentOrder.voidReason}

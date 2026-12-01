@@ -432,7 +432,11 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
   const getPaymentBadge = (methodStr?: string, payments?: HistoryPayment[]) => {
     if (payments && payments.length > 1) {
       const details = payments.map(p => {
-        const name = p.method === 'CASH' ? 'เงินสด' : p.method === 'QR_PROMPTPAY' ? 'QR' : 'โอน';
+        const name =
+          p.method === 'CASH' ? 'เงินสด'
+          : p.method === 'QR_PROMPTPAY' ? 'QR'
+          : isCreditMethod(p.method) ? 'เงินเชื่อ'
+          : 'โอน';
         return `${name} ${formatCurrency(p.amount)}`;
       }).join(' + ');
       return <span className="text-fg" title={details}>แบ่งชำระ ({payments.length} ช่องทาง)</span>;
@@ -442,6 +446,7 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
       m === 'CASH' || m === 'เงินสด' ? 'เงินสด'
       : m === 'QR_PROMPTPAY' || m?.includes('คิวอาร์') || m?.includes('พร้อมเพย์') ? 'คิวอาร์ (พร้อมเพย์)'
       : m === 'CREDIT_CARD' || m?.includes('บัตร') ? 'บัตรเครดิต'
+      : isCreditMethod(m) || m?.includes('เชื่อ') ? 'เงินเชื่อ'
       : m === 'SPLIT' || m?.includes('แบ่ง') ? 'แบ่งชำระ'
       : 'โอนเงิน';
     return <span className="text-fg">{label}</span>;
@@ -499,7 +504,7 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
               <Input
                 value={search}
                 onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
-                placeholder="ค้นหาเลขที่บิล, ชื่อลูกค้า..."
+                placeholder="ค้นหาชื่อลูกค้า, ค้นหาเลขที่บิล..."
                 className="pl-10 h-10 bg-slate-50 border-slate-300 text-sm font-semibold rounded-xl focus:border-amber-500 focus:bg-white"
               />
             </div>
@@ -541,12 +546,12 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
               <table className="tbl w-full text-left border-collapse text-xs sm:text-sm">
                 <thead>
                   <tr className="sticky top-0">
-                    <th className="">ใบเสร็จ</th>
-                    <th className="">ลูกค้า</th>
+                    <th data-testid="pos-hist-th-customer">ลูกค้า</th>
+                    <th className="text-right" data-testid="pos-hist-th-total">รวมทั้งสิ้น</th>
+                    <th data-testid="pos-hist-th-datetime">วันที่ / เวลา</th>
+                    <th>ชำระเงิน</th>
                     <th className="text-center">รายการ</th>
-                    <th className="">วันที่/เวลา</th>
-                    <th className="">ชำระเงิน</th>
-                    <th className="text-right">รวมทั้งสิ้น</th>
+                    <th data-testid="pos-hist-th-number">เลขที่บิล</th>
                     <th className="text-center">เครื่องมือ</th>
                   </tr>
                 </thead>
@@ -554,16 +559,19 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
                   {paginatedOrders.map((order) => {
                     const isCancelled = order.status === 'CANCELLED' || order.status === 'VOIDED';
                     const itemCount = (order.items?.length ? addQty(...order.items.map((i) => i.quantity || 1)) : 0) || order.items?.length || 0;
+                    const namedCustomer = order.customerName?.trim();
 
                     return (
                       <tr 
                         key={order.id || order.orderNumber} 
                         className={`hover:bg-slate-50/80 transition-colors ${isCancelled ? 'bg-rose-50/40 text-slate-400' : ''}`}
                       >
-                        {/* Receipt # */}
-                        <td className="doc-no text-fg">
+                        {/* 1. Customer (Primary leading column) */}
+                        <td data-testid="pos-hist-col-customer">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span>#{order.orderNumber || order.id}</span>
+                            <span className={namedCustomer ? 'font-bold text-slate-900' : 'text-slate-600'}>
+                              {namedCustomer || 'ลูกค้าทั่วไป (Walk-in)'}
+                            </span>
                             {isCancelled && (
                               <span className="text-sub text-danger font-medium">
                                 ยกเลิกแล้ว
@@ -577,13 +585,27 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
                           </div>
                         </td>
 
-                        {/* Customer */}
-                        <td className="font-medium text-fg">
-                          {order.customerName || 'ลูกค้าทั่วไป (Walk-in)'}
+                        {/* 2. Total Amount (Prominent second column) */}
+                        <td className="text-right whitespace-nowrap" data-testid="pos-hist-col-total">
+                          <span className={`font-black text-base tabular-nums ${isCancelled ? 'line-through text-slate-400' : 'text-slate-900'}`}>
+                            {formatCurrency(order.totalAmount || 0)}
+                          </span>
                         </td>
 
-                        {/* Item Count */}
-                        <td className="text-center">
+                        {/* 3. Date & Time (Prominent third column) */}
+                        <td className="whitespace-nowrap" data-testid="pos-hist-col-datetime">
+                          <span className="font-semibold text-slate-800 tabular-nums">
+                            {formatListDateTime(order.createdAt)}
+                          </span>
+                        </td>
+
+                        {/* 4. Payment Method */}
+                        <td>
+                          {getPaymentBadge(order.paymentMethod, order.payments)}
+                        </td>
+
+                        {/* 5. Item Count */}
+                        <td className="text-center whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => setViewItemsOrder(order)}
@@ -594,19 +616,11 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
                           </button>
                         </td>
 
-                        {/* Date & Time */}
-                        <td className="text-muted-foreground font-medium whitespace-nowrap">
-                          {formatListDateTime(order.createdAt)}
-                        </td>
-
-                        {/* Payment Method */}
-                        <td className="">
-                          {getPaymentBadge(order.paymentMethod, order.payments)}
-                        </td>
-
-                        {/* Total Amount */}
-                        <td className={`py-3.5 px-3 text-right font-black text-base ${isCancelled ? 'line-through text-slate-400' : 'text-slate-900'}`}>
-                          {formatCurrency(order.totalAmount || 0)}
+                        {/* 6. De-emphasized Bill Number (trailing before tools) */}
+                        <td className="whitespace-nowrap" data-testid="pos-hist-col-number">
+                          <span className="doc-no text-xs text-slate-400 whitespace-nowrap">
+                            #{order.orderNumber || order.id}
+                          </span>
                         </td>
 
                         {/* Action Tools Dropdown */}

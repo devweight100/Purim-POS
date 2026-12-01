@@ -81,7 +81,7 @@ export function BillsTab({ onActiveUrl }: { onActiveUrl: (url: string) => void }
               autoComplete="off"
               value={text}
               onChange={(e) => onType(e.target.value)}
-              placeholder="เลขที่บิล / ชื่อหรือเบอร์ลูกค้า"
+              placeholder="ชื่อหรือเบอร์ลูกค้า / เลขที่บิล"
               data-testid="bill-search"
               className="h-12.5 w-full rounded-xl border border-slate-300 bg-white pr-12 pl-11 text-[17px] font-medium outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 [&::-webkit-search-cancel-button]:hidden"
             />
@@ -169,21 +169,38 @@ function BillPage({ url, isLast, onMore, onOpen }: { url: string; isLast: boolea
         {data.data.map((o, i) => {
           const st = statusOf(o);
           const methods = [...new Set((o.payments || []).map((p) => PAYMENT_LABELS[p.method] || p.method))];
+          const customerLabel = o.customer?.name?.trim() || 'ลูกค้าทั่วไป';
+          const hasNamedCustomer = Boolean(o.customer?.name?.trim());
           return (
             <li key={o.id} className={cn(i > 0 && 'border-t border-slate-100', 'md:rounded-2xl md:border md:border-slate-200 md:bg-white md:shadow-sm')}>
-              <button type="button" onClick={() => onOpen(o.id)} className="flex min-h-17 w-full items-center gap-3 px-4 py-3.5 text-left active:bg-slate-50 hover:bg-slate-50/70 md:rounded-2xl" data-testid="bill-row">
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-x-2 text-[17px] font-extrabold text-slate-900">
-                    <span className="truncate">{o.orderNumber}</span>
+              <button type="button" onClick={() => onOpen(o.id)} className="flex min-h-19 w-full items-center gap-3 px-4 py-3.5 text-left active:bg-slate-50 hover:bg-slate-50/70 md:rounded-2xl" data-testid="bill-row">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span
+                      data-testid="bill-customer"
+                      className={cn(
+                        'truncate text-[17px] leading-snug',
+                        hasNamedCustomer ? 'font-extrabold text-slate-900' : 'font-bold text-slate-600',
+                      )}
+                    >
+                      {customerLabel}
+                    </span>
                     {st && <span className={cn('rounded-full px-2.5 py-0.5 text-[13px] font-bold', st.cls)}>{st.label}</span>}
+                  </div>
+                  <p className="truncate text-[15px] text-slate-800" data-testid="bill-datetime">
+                    <span className="font-semibold tabular-nums">{fmtDateTime(o.createdAt)}</span>
+                    {methods.length ? <span className="font-medium text-slate-600">{` · ${methods.join(', ')}`}</span> : null}
                   </p>
-                  <p className="mt-0.5 truncate text-[14px] text-slate-600">
-                    {fmtDateTime(o.createdAt)}
-                    {o.customer?.name ? ` · ${o.customer.name}` : ''}
-                    {methods.length ? ` · ${methods.join(', ')}` : ''}
+                  <p className="truncate text-[12.5px] font-normal text-slate-400 tabular-nums" data-testid="bill-number">
+                    เลขที่บิล {o.orderNumber}
                   </p>
                 </div>
-                <span className={cn('shrink-0 text-[18px] font-black tabular-nums', o.status === 'VOIDED' ? 'text-slate-400 line-through' : 'text-slate-900')}>{baht(o.totalAmount)}</span>
+                <span
+                  data-testid="bill-total"
+                  className={cn('shrink-0 text-[19px] font-black tabular-nums', o.status === 'VOIDED' ? 'text-slate-400 line-through' : 'text-slate-900')}
+                >
+                  {baht(o.totalAmount)}
+                </span>
                 <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
               </button>
             </li>
@@ -213,7 +230,12 @@ function BillDetail({ id, onClose }: { id: string; onClose: () => void }) {
         <button type="button" onClick={onClose} className="flex h-11 min-w-11 items-center gap-1 rounded-xl px-2.5 text-[16px] font-bold text-indigo-700" aria-label="กลับ">
           <ChevronLeft className="h-6 w-6" /> กลับ
         </button>
-        <h2 className="min-w-0 flex-1 truncate text-center text-[18px] font-extrabold text-slate-900">{o?.orderNumber || 'รายละเอียดบิล'}</h2>
+        <div className="min-w-0 flex-1 text-center">
+          <h2 className="truncate text-[17px] leading-tight font-extrabold text-slate-900">
+            {o ? (o.customer?.name || 'ลูกค้าทั่วไป') : 'รายละเอียดบิล'}
+          </h2>
+          {o?.orderNumber && <p className="truncate text-[12px] text-slate-400 tabular-nums">เลขที่บิล {o.orderNumber}</p>}
+        </div>
         <span className="w-[76px]" />
       </header>
       <div className="flex-1 overflow-y-auto px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+16px)]">
@@ -223,10 +245,18 @@ function BillDetail({ id, onClose }: { id: string; onClose: () => void }) {
           <ListSkeleton rows={3} />
         ) : (
           <div className="mx-auto max-w-xl space-y-3.5">
-            <Card className="space-y-1.5 text-[16px]">
+            <Card className="space-y-2 text-[16px]">
+              <div className="flex items-baseline justify-between gap-2 border-b border-slate-100 pb-2">
+                <span className="min-w-0 truncate text-[17px] font-extrabold text-slate-900">
+                  {o.customer?.name ? `${o.customer.name}${o.customer.phone ? ` (${o.customer.phone})` : ''}` : 'ลูกค้าทั่วไป'}
+                </span>
+                <span className={cn('shrink-0 text-[22px] font-black tabular-nums', o.status === 'VOIDED' ? 'text-slate-400 line-through' : 'text-slate-900')}>
+                  {baht(o.totalAmount)}
+                </span>
+              </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-600">วันที่</span>
-                <span className="font-bold text-slate-900">{fmtDateTime(o.createdAt)}</span>
+                <span className="text-slate-600">วันที่ / เวลา</span>
+                <span className="font-bold text-slate-900 tabular-nums">{fmtDateTime(o.createdAt)}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-600">สถานะ</span>
@@ -238,9 +268,9 @@ function BillDetail({ id, onClose }: { id: string; onClose: () => void }) {
                 <span className="text-slate-600">พนักงานขาย</span>
                 <span className="truncate font-semibold text-slate-900">{o.user?.fullName || o.user?.username || '-'}</span>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-600">ลูกค้า</span>
-                <span className="truncate font-semibold text-slate-900">{o.customer?.name ? `${o.customer.name}${o.customer.phone ? ` (${o.customer.phone})` : ''}` : 'ลูกค้าทั่วไป'}</span>
+              <div className="flex items-center justify-between gap-2 pt-0.5 text-[13px] text-slate-400">
+                <span>เลขที่บิล</span>
+                <span className="tabular-nums">{o.orderNumber}</span>
               </div>
               {o.voidReason && <p className="mt-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[15px] text-rose-700">เหตุผลที่ยกเลิก: {o.voidReason}</p>}
               {o.note && <p className="mt-1 text-[15px] text-slate-600">หมายเหตุ: {o.note}</p>}

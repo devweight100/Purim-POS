@@ -68,13 +68,13 @@ export function OrdersTable({
           <TableHeader >
             <TableRow className="hover:bg-transparent">
               <TableHead data-mid="hide" className="hidden xl:table-cell text-center w-12">#</TableHead>
-              <TableHead className="text-left">เลขออเดอร์</TableHead>
-              <TableHead>วันที่</TableHead>
-              <TableHead >ลูกค้า / ผู้ซื้อ</TableHead>
-              <TableHead data-narrow="hide" className="text-right">รายการ</TableHead>
-              <TableHead className="text-right">ยอดสุทธิ</TableHead>
+              <TableHead data-testid="orders-th-customer">ลูกค้า / ผู้ซื้อ</TableHead>
+              <TableHead className="text-right" data-testid="orders-th-total">ยอดสุทธิ</TableHead>
+              <TableHead data-testid="orders-th-datetime">วันที่ / เวลา</TableHead>
               <TableHead>ชำระโดย</TableHead>
+              <TableHead data-narrow="hide" className="text-right">รายการ</TableHead>
               <TableHead className="text-center">สถานะ</TableHead>
+              <TableHead data-testid="orders-th-number">เลขที่บิล</TableHead>
               <TableHead className="text-center">
                 พิมพ์ / จัดการ
               </TableHead>
@@ -111,6 +111,7 @@ export function OrdersTable({
                 const isCreditFullySettled = isCreditOrderFullyPaid(order);
                 const itemsCount = order.items?.length || order.itemCount || 0;
                 const total = order.totalAmount || order.total || 0;
+                const resolvedCustomer = orderCustomerName(order);
 
                 return (
                   <TableRow
@@ -123,42 +124,32 @@ export function OrdersTable({
                       {(currentPage - 1) * pageSize + idx + 1}
                     </TableCell>
 
-                    {/* 2. Order Number */}
-                    <TableCell className="doc-no">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="doc-no whitespace-nowrap">{order.orderNumber}</span>
-                        {order.hasClaims && (
-                          <StatusChip tone="warning">เคลมแล้ว</StatusChip>
-                        )}
+                    {/* 2. Customer Name (Primary leading column) */}
+                    <TableCell data-testid="orders-col-customer">
+                      <div className="flex items-center gap-1.5 min-w-32 xl:min-w-44">
+                        <User className={`w-3.5 h-3.5 shrink-0 ${resolvedCustomer ? "text-indigo-500" : "text-subtle"}`} />
+                        <span className={`line-clamp-2 break-words ${resolvedCustomer ? "font-semibold text-slate-900" : "text-slate-600"}`}>
+                          {resolvedCustomer || "ลูกค้าทั่วไป"}
+                        </span>
                       </div>
                     </TableCell>
 
-                    {/* 3. Date (แยก col. วันที่) */}
-                    <TableCell data-narrow="wrap" className="tabular-nums whitespace-nowrap text-fg">
-                      {formatListDateTime(order.createdAt)}
+                    {/* 3. Total Amount (Prominent second column) */}
+                    <TableCell className="text-right whitespace-nowrap" data-testid="orders-col-total">
+                      <span className={isVoid ? "line-through text-slate-400 tabular-nums" : "font-bold text-slate-900 tabular-nums"}>
+                        {formatCurrency(total)}
+                      </span>
                     </TableCell>
 
-                    {/* 4. Customer Name */}
-                    <TableCell >
-                      <div className="font-medium text-fg flex items-center gap-1.5 min-w-32 xl:min-w-40">
-                        <User className="w-3.5 h-3.5 shrink-0 text-subtle" />
-                        <span className="line-clamp-2 break-words">{orderCustomerName(order) || "ลูกค้าทั่วไป"}</span>
-                      </div>
-                    </TableCell>
-
-                    {/* 5. Items Count */}
-                    <TableCell data-narrow="hide" className="text-right text-fg tabular-nums whitespace-nowrap">
-                      {itemsCount} รายการ
-                    </TableCell>
-
-                    {/* 6. Total Amount */}
-                    <TableCell className="text-right font-medium text-fg tabular-nums whitespace-nowrap">
-                      {formatCurrency(total)}
+                    {/* 4. Date & Time (Prominent third column) */}
+                    <TableCell data-narrow="wrap" className="whitespace-nowrap" data-testid="orders-col-datetime">
+                      <span className="font-medium text-slate-800 tabular-nums">
+                        {formatListDateTime(order.createdAt)}
+                      </span>
                     </TableCell>
 
                     {/* 5. Payment Channel */}
                     <TableCell>
-                      {/* payment method = a plain value (style pass): text, no chip */}
                       <span className="whitespace-nowrap text-fg">
                         {order.payments && order.payments.length > 0
                           ? Array.from(new Set(order.payments.map((p) => paymentLabel(p.method)))).join(' + ')
@@ -166,34 +157,49 @@ export function OrdersTable({
                       </span>
                     </TableCell>
 
-                    {/* 6. Status Badge (Credit bills that are fully settled show 'สำเร็จ' in green!) */}
+                    {/* 6. Items Count */}
+                    <TableCell data-narrow="hide" className="text-right text-fg tabular-nums whitespace-nowrap">
+                      {itemsCount} รายการ
+                    </TableCell>
+
+                    {/* 7. Status Badge */}
                     <TableCell className="text-center">
-                      {isVoid ? (
-                        <StatusChip tone="danger" className="line-through">
-                          ยกเลิกแล้ว
-                        </StatusChip>
-                      ) : isCredit ? (
-                        isCreditFullySettled ? (
+                      <div className="inline-flex flex-wrap items-center justify-center gap-1">
+                        {isVoid ? (
+                          <StatusChip tone="danger" className="line-through">
+                            ยกเลิกแล้ว
+                          </StatusChip>
+                        ) : isCredit ? (
+                          isCreditFullySettled ? (
+                            <StatusChip tone="success">
+                              สำเร็จ
+                            </StatusChip>
+                          ) : (
+                            <StatusChip tone="warning">
+                              เงินเชื่อ
+                            </StatusChip>
+                          )
+                        ) : order.isSynced === false ? (
+                          <StatusChip tone="warning">
+                            ออฟไลน์
+                          </StatusChip>
+                        ) : (
                           <StatusChip tone="success">
                             สำเร็จ
                           </StatusChip>
-                        ) : (
-                          <StatusChip tone="warning">
-                            เงินเชื่อ
-                          </StatusChip>
-                        )
-                      ) : order.isSynced === false ? (
-                        <StatusChip tone="warning">
-                          ออฟไลน์
-                        </StatusChip>
-                      ) : (
-                        <StatusChip tone="success">
-                          สำเร็จ
-                        </StatusChip>
-                      )}
+                        )}
+                        {order.hasClaims && (
+                          <StatusChip tone="warning">เคลมแล้ว</StatusChip>
+                        )}
+                      </div>
                     </TableCell>
 
-                    {/* 7. Action & Print Buttons */}
+                    {/* 8. De-emphasized Bill Number (trailing before actions) */}
+                    <TableCell className="whitespace-nowrap" data-testid="orders-col-number">
+                      <span className="doc-no text-xs text-slate-400 whitespace-nowrap">{order.orderNumber}</span>
+                    </TableCell>
+
+                    {/* 9. Action & Print Buttons */}
                     <TableCell className="text-center w-px whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                       <div className="flex flex-nowrap items-center justify-center gap-btn">
                         {/* If Credit Bill -> Always show the Payment History button */}
