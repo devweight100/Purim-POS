@@ -19,7 +19,7 @@ export function SalesTab({ range, onRange, url }: { range: MobileRange; onRange:
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-4 gap-2" role="group" aria-label="ช่วงเวลา">
+      <div className="grid grid-cols-4 gap-2 max-w-2xl" role="group" aria-label="ช่วงเวลา">
         {MOBILE_RANGES.map((r) => (
           <Chip key={r.key} active={range === r.key} onClick={() => onRange(r.key)} testId={`range-${r.key}`}>
             {r.label}
@@ -47,7 +47,7 @@ function SalesSkeleton() {
         <Skeleton className="h-10 w-48" />
         <Skeleton className="h-4 w-40" />
       </Card>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[0, 1, 2, 3].map((i) => (
           <Card key={i} className="space-y-2">
             <Skeleton className="h-3 w-16" />
@@ -69,18 +69,18 @@ function Change({ current, previous, label, onDark }: { current: number; previou
   const down = pct !== null && pct < 0;
   const Icon = up ? TrendingUp : down ? TrendingDown : Minus;
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px]">
       <span
         data-testid="sales-change"
         className={cn(
-          'inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-bold',
+          'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-bold',
           up ? 'bg-emerald-100 text-emerald-800' : down ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-700',
         )}
       >
         {pct !== null && <Icon className="h-4 w-4" aria-hidden />}
         {pct === null ? (current > 0 ? 'ใหม่' : '0%') : `${pct > 0 ? '+' : ''}${pct.toLocaleString('th-TH')}%`}
       </span>
-      <span className={onDark ? 'text-indigo-100' : 'text-slate-500'}>
+      <span className={onDark ? 'text-indigo-100' : 'text-slate-600'}>
         {label} ({baht(previous)})
       </span>
     </div>
@@ -102,58 +102,62 @@ function SalesBody({ d, compareLabel, range }: { d: MobileDashboard; compareLabe
 
   return (
     <>
-      <Card className="bg-gradient-to-br from-indigo-600 to-indigo-700 text-white border-indigo-700">
-        <p className="text-sm font-medium text-indigo-100">ยอดขายสุทธิ</p>
-        <p className="mt-1 text-[34px] leading-tight font-black tracking-tight" data-testid="net-sales">
-          {baht(net)}
-        </p>
-        <Change current={net} previous={d.previous?.netSales} label={compareLabel} onDark />
-      </Card>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
+        <Card className="lg:col-span-5 flex flex-col justify-center bg-gradient-to-br from-indigo-600 to-indigo-700 text-white border-indigo-700 p-5">
+          <p className="text-[15px] font-semibold text-indigo-100">ยอดขายสุทธิ</p>
+          <p className="mt-1 text-[38px] sm:text-[42px] leading-tight font-black tracking-tight tabular-nums" data-testid="net-sales">
+            {baht(net)}
+          </p>
+          <Change current={net} previous={d.previous?.netSales} label={compareLabel} onDark />
+        </Card>
 
-      <div className="grid grid-cols-2 gap-3">
-        <Stat label="จำนวนบิล" value={n(s.completedCount).toLocaleString('th-TH')} sub={d.previous ? `ก่อนหน้า ${d.previous.completedCount.toLocaleString('th-TH')}` : undefined} testId="bill-count" />
-        <Stat label="เฉลี่ยต่อบิล" value={baht(s.averageBasket)} sub={d.previous ? `ก่อนหน้า ${baht(d.previous.averageBasket)}` : undefined} />
-        <Stat label="คืนสินค้า" value={baht(s.returnsAmount)} sub={`${n(s.returnCount).toLocaleString('th-TH')} ครั้ง`} tone={n(s.returnsAmount) > 0 ? 'warn' : undefined} />
-        <Stat label="บิลยกเลิก" value={`${n(s.voidedCount).toLocaleString('th-TH')} บิล`} sub={baht(s.voidedAmount)} tone={n(s.voidedCount) > 0 ? 'warn' : undefined} />
+        <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-3">
+          <Stat label="จำนวนบิล" value={n(s.completedCount).toLocaleString('th-TH')} sub={d.previous ? `ก่อนหน้า ${d.previous.completedCount.toLocaleString('th-TH')}` : undefined} testId="bill-count" />
+          <Stat label="เฉลี่ยต่อบิล" value={baht(s.averageBasket)} sub={d.previous ? `ก่อนหน้า ${baht(d.previous.averageBasket)}` : undefined} />
+          <Stat label="คืนสินค้า" value={baht(s.returnsAmount)} sub={`${n(s.returnCount).toLocaleString('th-TH')} ครั้ง`} tone={n(s.returnsAmount) > 0 ? 'warn' : undefined} />
+          <Stat label="บิลยกเลิก" value={`${n(s.voidedCount).toLocaleString('th-TH')} บิล`} sub={baht(s.voidedAmount)} tone={n(s.voidedCount) > 0 ? 'warn' : undefined} />
+        </div>
       </div>
 
-      <Card>
-        <SectionTitle>ช่องทางชำระเงิน</SectionTitle>
-        <ul className="space-y-3">
-          {payRows.map((r) => (
-            <li key={r.key}>
-              <div className="flex items-baseline justify-between text-[15px]">
-                <span className="text-slate-700">{r.label}</span>
-                <span className="font-bold text-slate-900 tabular-nums" data-testid={`pay-${r.key}`}>
-                  {baht(r.value)}
-                </span>
-              </div>
-              <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
-                <div className={cn('h-full rounded-full', r.color)} style={{ width: `${payTotal > 0 ? Math.max(0, (r.value / payTotal) * 100) : 0}%` }} />
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Card>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start">
+        <Card>
+          <SectionTitle>ช่องทางชำระเงิน</SectionTitle>
+          <ul className="space-y-3.5">
+            {payRows.map((r) => (
+              <li key={r.key}>
+                <div className="flex items-baseline justify-between text-[16px]">
+                  <span className="font-semibold text-slate-800">{r.label}</span>
+                  <span className="text-[17px] font-extrabold text-slate-900 tabular-nums" data-testid={`pay-${r.key}`}>
+                    {baht(r.value)}
+                  </span>
+                </div>
+                <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-slate-100">
+                  <div className={cn('h-full rounded-full', r.color)} style={{ width: `${payTotal > 0 ? Math.max(0, (r.value / payTotal) * 100) : 0}%` }} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
 
-      <SalesChart d={d} range={range} />
+        <SalesChart d={d} range={range} />
+      </div>
 
       <Card>
         <SectionTitle>สินค้าขายดี 10 อันดับ</SectionTitle>
         {(d.topProducts || []).length === 0 ? (
-          <p className="py-4 text-center text-[15px] text-slate-500">ยังไม่มียอดขายในช่วงนี้</p>
+          <p className="py-4 text-center text-[16px] text-slate-500">ยังไม่มียอดขายในช่วงนี้</p>
         ) : (
-          <ol className="divide-y divide-slate-100" data-testid="top-products">
+          <ol className="divide-y divide-slate-100 lg:grid lg:grid-cols-2 lg:gap-x-6 lg:divide-y-0" data-testid="top-products">
             {(d.topProducts || []).map((p, i) => (
-              <li key={p.productId || p.sku || i} className="flex items-center gap-3 py-2.5">
-                <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold', i < 3 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600')}>
+              <li key={p.productId || p.sku || i} className="flex items-center gap-3 py-3 lg:border-b lg:border-slate-100">
+                <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[15px] font-bold', i < 3 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700')}>
                   {i + 1}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[15px] font-semibold text-slate-800">{p.name}</p>
-                  <p className="text-[13px] text-slate-500">จำนวน {formatQty(p.quantity, { grouping: true })}</p>
+                  <p className="truncate text-[16px] font-bold text-slate-900">{p.name}</p>
+                  <p className="text-[14px] text-slate-600">จำนวน {formatQty(p.quantity, { grouping: true })}</p>
                 </div>
-                <span className="shrink-0 text-[15px] font-bold tabular-nums text-slate-900">{baht(p.revenue)}</span>
+                <span className="shrink-0 text-[16px] font-extrabold tabular-nums text-slate-900">{baht(p.revenue)}</span>
               </li>
             ))}
           </ol>
@@ -165,12 +169,12 @@ function SalesBody({ d, compareLabel, range }: { d: MobileDashboard; compareLabe
 
 function Stat({ label, value, sub, tone, testId }: { label: string; value: string; sub?: string; tone?: 'warn'; testId?: string }) {
   return (
-    <Card className="p-3.5">
-      <p className="text-[13px] font-medium text-slate-500">{label}</p>
-      <p className={cn('mt-0.5 text-xl font-extrabold tabular-nums', tone === 'warn' ? 'text-amber-700' : 'text-slate-900')} data-testid={testId}>
+    <Card className="p-4 flex flex-col justify-between">
+      <p className="text-[14px] font-semibold text-slate-600">{label}</p>
+      <p className={cn('mt-0.5 text-[23px] sm:text-2xl font-black tabular-nums leading-snug', tone === 'warn' ? 'text-amber-700' : 'text-slate-900')} data-testid={testId}>
         {value}
       </p>
-      {sub && <p className="text-[13px] text-slate-500">{sub}</p>}
+      {sub && <p className="mt-0.5 text-[14px] text-slate-500">{sub}</p>}
     </Card>
   );
 }
@@ -209,17 +213,17 @@ function SalesChart({ d, range }: { d: MobileDashboard; range: MobileRange }) {
 
   return (
     <Card>
-      <SectionTitle right={<span className="text-[13px] text-slate-500">แตะแท่งเพื่อดูยอด</span>}>{title}</SectionTitle>
-      <p className="mb-2 min-h-5 text-sm text-slate-700" aria-live="polite">
+      <SectionTitle right={<span className="text-[14px] font-normal text-slate-500">แตะแท่งเพื่อดูยอด</span>}>{title}</SectionTitle>
+      <p className="mb-2.5 min-h-6 text-[15px] text-slate-800" aria-live="polite">
         {sel ? (
           <>
-            <b>{sel.full}</b> · {baht(sel.value)} · {sel.orders.toLocaleString('th-TH')} บิล
+            <b>{sel.full}</b> · <b className="tabular-nums">{baht(sel.value)}</b> · {sel.orders.toLocaleString('th-TH')} บิล
           </>
         ) : (
-          <span className="text-slate-400">สูงสุด {baht(Math.max(0, ...bars.map((b) => b.value)))}</span>
+          <span className="text-slate-500">สูงสุด {baht(Math.max(0, ...bars.map((b) => b.value)))}</span>
         )}
       </p>
-      <div className="flex h-36 items-end gap-[3px] sm:gap-btn" data-testid="sales-chart">
+      <div className="flex h-38 items-end gap-[3px] sm:gap-btn" data-testid="sales-chart">
         {bars.map((b, i) => (
           <button
             key={i}
@@ -229,13 +233,13 @@ function SalesChart({ d, range }: { d: MobileDashboard; range: MobileRange }) {
             className="flex h-full min-w-0 flex-1 items-end"
           >
             <span
-              className={cn('block w-full rounded-t-[3px]', i === picked ? 'bg-amber-500' : b.value > 0 ? 'bg-indigo-500' : 'bg-slate-200')}
+              className={cn('block w-full rounded-t-[4px]', i === picked ? 'bg-amber-500' : b.value > 0 ? 'bg-indigo-500' : 'bg-slate-200')}
               style={{ height: `${b.value > 0 ? Math.max(3, (b.value / max) * 100) : 2}%` }}
             />
           </button>
         ))}
       </div>
-      <div className="mt-1 flex gap-[3px] text-[11px] text-slate-500">
+      <div className="mt-1.5 flex gap-[3px] text-[12px] font-medium text-slate-600">
         {bars.map((b, i) => (
           <span key={i} className="min-w-0 flex-1 text-center">
             {i % every === 0 ? b.label : ''}

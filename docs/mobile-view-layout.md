@@ -1,0 +1,47 @@
+# Mobile View Layout & Readability Overhaul (`/m`, `/login`, and Mobile Back-Office)
+
+Date: 2026-12-01
+
+## Owner Request
+
+> "ช่วยแก้ไขมุมมองบนหน้าจอมือถือให้หน่อย ตอนนี้มันไม่พอดีกับจอ ที่ตั้งเยอะแต่เนื้อหาตัวหนังสือเล็กนิดเดียว ปรับให้เหมาะสมกว่านี้"
+
+Scope confirmed with owner:
+- **`/m` (`มุมมองมือถือ`)** — owner's phone/tablet summary view (`ยอดขาย`, `สต็อก/ราคา`, `บิล`, `เพิ่มเติม`).
+- **`/login` & back-office pages opened on a mobile browser** (e.g. tapping `"เปิดหน้าจัดการเต็ม"` from `/m`).
+- Online customer shop (`/shop`) intentionally left untouched.
+
+## Root Causes
+
+1. **`/m` constrained to `max-w-xl` (`576px`) single-column everywhere (`frontend/src/app/(backoffice)/m/page.tsx`)**:
+   - On tablets, foldables, landscape phones, and desktop browsers, 55–70% of the screen sat completely blank while cards stacked in a narrow single column.
+   - Inside cards, Thai Sarabun text at `12px–14px` had a noticeably small x-height on high-DPI mobile screens relative to card padding and whitespace.
+2. **Root viewport & `/login` input sizing (`frontend/src/app/layout.tsx`, `frontend/src/app/(backoffice)/login/page.tsx`)**:
+   - Root `app/layout.tsx` lacked an explicit `export const viewport: Viewport` (`width=device-width, initialScale=1, viewportFit='cover'`), relying on sub-layouts.
+   - `/login` inputs used `text-sm` (`14px`), triggering iOS Safari auto-zoom on focus and distorting page framing.
+3. **Back-office mobile navigation (`frontend/src/components/layout/Sidebar.tsx`, `frontend/src/app/globals.css`)**:
+   - On `< 1024px`, `MainLayout` reserved `pt-14` (`56px`) at the top with only a lone floating hamburger button (`top-3 left-3`), giving no store bar and no quick way back to `/m` after tapping `"เปิดหน้าจัดการเต็ม"`.
+   - Mobile drawer items shared the dense desktop `12px–13px` spacing, and phone `< 640px` back-office tables/subtitles used desktop `12.5px–14px` sizes.
+
+## Changes Made
+
+1. **Root Viewport & Login (`layout.tsx`, `login/page.tsx`)**:
+   - Exported explicit `viewport: Viewport` (`width: "device-width"`, `initialScale: 1`, `viewportFit: "cover"`, `themeColor: "#4f46e5"`) from `app/layout.tsx`.
+   - Upgraded `/login` inputs to `h-12 text-base` (`16px`, preventing mobile browser focus zoom), labels to `text-sm`, and submit button to `h-13`.
+2. **Owner Mobile View (`/m` — `m/page.tsx`, `ui.tsx`, `SalesTab.tsx`, `StockTab.tsx`, `BillsTab.tsx`, `MoreTab.tsx`)**:
+   - Expanded `<header>` and `<main>` container from `max-w-xl` (`576px`) to `max-w-6xl` (`1152px`) and responsive grids:
+     - `SalesTab`: `lg:grid-cols-12` hero + stat tiles (`sm:grid-cols-4 lg:grid-cols-2`), `lg:grid-cols-2` payment breakdown + sales chart, `lg:grid-cols-2` top-10 products.
+     - `StockTab`: sticky search + filter row (`md:flex-row`) and `grid-cols-1 md:grid-cols-2 xl:grid-cols-3` product cards.
+     - `BillsTab`: sticky search + date row (`md:flex-row`, `min-w-0` safe at `360px`) and `md:grid-cols-2` bill cards.
+     - `MoreTab`: `lg:grid-cols-2` pairing `กะการขาย` on the left with `ลูกหนี้ค้างชำระ` + action buttons on the right.
+   - Scaled Thai typography across all `/m` tabs: store header `19px–21px`, section titles `17px`, chips `15px–16px` (`min-h-11.5`, `px-2 sm:px-4` so 4-across chips fit `360px` with zero horizontal scroll), net sales hero `38px–42px`, stat values `23px–24px`, product names `18px`, stock quantities `20px`, price rows `16px–17px`, bill numbers `17px`, bill totals `18px`, bottom tab bar `h-17 text-[14px] font-bold`.
+3. **Mobile Back-Office Top Bar, Drawer & Phone Typography (`Sidebar.tsx`, `globals.css`)**:
+   - Replaced the floating `< 1024px` button with a sticky `h-14` mobile top bar (`[data-testid="mobile-backoffice-bar"]`, `lg:hidden`) containing `Toggle Menu`, `ร้านปุริม POS`, and a 1-tap **`มุมมองมือถือ`** pill link (`href="/m"`, shown whenever `canAccessRoute(user, '/m')`).
+   - Enlarged mobile drawer (`isMobile === true`) items to `py-2 / py-2.5` and `14px–15px` with an explicit `ปิดเมนู` button, while keeping desktop (`!isMobile`, `>= 1024px`) sidebar markup and metrics 100% unchanged.
+   - Added a strictly scoped `@media (max-width: 639.98px)` variable override in `globals.css` boosting `--text-title`, `--text-section`, `--text-body` (`15px`), `--text-th` (`14px`), and `--text-sub` (`13.5px`) on phones without affecting `1093×614`, `1366×768`, or `1920×1080`.
+
+## What Was Not Done
+
+- No database schema changes or migrations.
+- No changes under `desktop/` (no desktop client update required on shop PCs).
+- Online shop (`/shop`) untouched per owner's selection.

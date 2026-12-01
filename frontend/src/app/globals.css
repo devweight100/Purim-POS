@@ -119,6 +119,18 @@
   --sidebar-ring: #4f46e5;
 }
 
+/* Phone browsers (< 640 px): boost Sarabun Thai sizes in back-office tables, cards and subtitles so tapping
+   "เปิดหน้าจัดการเต็ม" on a phone is easy to read, without altering any desktop (>= 1024 px) layout or metric. */
+@media (max-width: 639.98px) {
+  :root {
+    --text-title: 1.4375rem;
+    --text-section: 1.0625rem;
+    --text-body: 0.9375rem;
+    --text-th: 0.875rem;
+    --text-sub: 0.84375rem;
+  }
+}
+
 * {
   border-color: var(--border);
   scrollbar-width: thin;

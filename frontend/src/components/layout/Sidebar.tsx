@@ -256,10 +256,19 @@ export function Sidebar() {
           <span className="font-semibold text-white text-base leading-none">P</span>
         </div>
         <div className="ml-3 min-w-0 flex-1 overflow-hidden">
-          <span className="font-bold text-sm text-slate-900 block leading-tight">ร้านปุริม POS</span>
-          <span className="text-[10px] text-slate-400 font-medium">ระบบบริหารการขาย & สต็อก</span>
+          <span className={cn('font-bold text-slate-900 block leading-tight', isMobile ? 'text-base' : 'text-sm')}>ร้านปุริม POS</span>
+          <span className={cn('text-slate-400 font-medium', isMobile ? 'text-xs' : 'text-[10px]')}>ระบบบริหารการขาย & สต็อก</span>
         </div>
-        {!isMobile && (
+        {isMobile ? (
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            aria-label="ปิดเมนู"
+            className="ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 active:bg-slate-100"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        ) : (
           <button
             type="button"
             onClick={toggleCollapsed}
@@ -286,7 +295,8 @@ export function Sidebar() {
             scroll={false}
             onClick={saveCurrentScroll}
             className={cn(
-              'flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl font-bold transition-all shadow-xs group',
+              'flex items-center justify-between gap-2 px-2.5 rounded-xl font-bold transition-all shadow-xs group',
+              isMobile ? 'py-2.5' : 'py-1.5',
               pathname === '/pos'
                 ? 'bg-sky-500 text-white shadow-sky-200 ring-2 ring-sky-300'
                 : 'bg-sky-50 text-sky-950 border border-sky-200/90 hover:bg-sky-100/90'
@@ -300,8 +310,8 @@ export function Sidebar() {
                 <ShoppingCart className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <span className="text-[13px] font-semibold block whitespace-nowrap leading-tight">หน้าขายหน้าร้าน (POS)</span>
-                <span className={cn('text-[10px] block font-normal leading-tight', pathname === '/pos' ? 'text-white/90' : 'text-sky-700')}>สลับไปหน้าจอแคชเชียร์</span>
+                <span className={cn('font-semibold block whitespace-nowrap leading-tight', isMobile ? 'text-[15px]' : 'text-[13px]')}>หน้าขายหน้าร้าน (POS)</span>
+                <span className={cn('block font-normal leading-tight', isMobile ? 'text-xs' : 'text-[10px]', pathname === '/pos' ? 'text-white/90' : 'text-sky-700')}>สลับไปหน้าจอแคชเชียร์</span>
               </div>
             </div>
           </Link>
@@ -311,8 +321,14 @@ export function Sidebar() {
         <div className="px-1 pb-1">
           <button
             type="button"
-            onClick={() => useDocumentSearchStore.getState().openSearch()}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-bold bg-indigo-50/80 hover:bg-indigo-100 text-indigo-950 border border-indigo-200/80 transition-all shadow-xs cursor-pointer group"
+            onClick={() => {
+              if (isMobile) setMobileOpen(false);
+              useDocumentSearchStore.getState().openSearch();
+            }}
+            className={cn(
+              'w-full flex items-center justify-between px-2.5 rounded-xl font-bold bg-indigo-50/80 hover:bg-indigo-100 text-indigo-950 border border-indigo-200/80 transition-all shadow-xs cursor-pointer group',
+              isMobile ? 'py-2.5 text-sm' : 'py-1.5 text-xs',
+            )}
           >
             <div className="flex items-center gap-2">
               <div className="w-6 h-6 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
@@ -345,7 +361,8 @@ export function Sidebar() {
                   aria-expanded={isOpen}
                   aria-controls={`nav-group-${group.id}${isMobile ? '-m' : ''}`}
                   className={cn(
-                    'w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-sm font-bold transition-colors group outline-none focus-visible:ring-2 focus-visible:ring-indigo-400',
+                    'w-full flex items-center justify-between px-2.5 rounded-xl font-bold transition-colors group outline-none focus-visible:ring-2 focus-visible:ring-indigo-400',
+                    isMobile ? 'py-2.5 text-[15px]' : 'py-1.5 text-sm',
                     isGroupActive
                       ? 'text-indigo-950 bg-indigo-50/70'
                       : 'text-slate-800 hover:text-slate-950 hover:bg-slate-100/70'
@@ -353,7 +370,7 @@ export function Sidebar() {
                 >
                   <div className="flex items-center gap-2.5">
                     <GroupIcon className={cn('w-4.5 h-4.5 shrink-0', isGroupActive ? 'text-indigo-600' : 'text-slate-500')} />
-                    <span className="tracking-tight text-sm font-bold">{group.title}</span>
+                    <span className={cn('tracking-tight font-bold', isMobile ? 'text-[15px]' : 'text-sm')}>{group.title}</span>
                   </div>
                   <ChevronDown
                     className={cn(
@@ -379,7 +396,8 @@ export function Sidebar() {
                             <div
                               onClick={() => toggleSubMenu(item.href, isSubOpen)}
                               className={cn(
-                                'flex items-center justify-between px-2.5 py-1 rounded-lg text-[13px] transition-all duration-150 group cursor-pointer',
+                                'flex items-center justify-between px-2.5 rounded-lg transition-all duration-150 group cursor-pointer',
+                                isMobile ? 'py-2 text-[15px]' : 'py-1 text-[13px]',
                                 isSelfActive || isChildActive
                                   ? 'bg-indigo-50/80 text-indigo-950 font-bold'
                                   : 'text-slate-700 hover:text-slate-950 hover:bg-slate-100 font-bold'
@@ -433,7 +451,8 @@ export function Sidebar() {
                                       aria-current={isSubActive ? 'page' : undefined}
                                       onClick={saveCurrentScroll}
                                       className={cn(
-                                        'flex items-center px-2 py-1 rounded-lg text-xs transition-all duration-150 whitespace-nowrap',
+                                        'flex items-center px-2 rounded-lg transition-all duration-150 whitespace-nowrap',
+                                        isMobile ? 'py-2 text-sm' : 'py-1 text-xs',
                                         isSubActive
                                           ? 'bg-indigo-600 text-white font-bold shadow-2xs'
                                           : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100 font-medium'
@@ -458,7 +477,8 @@ export function Sidebar() {
                           aria-current={isSelfActive ? 'page' : undefined}
                           onClick={saveCurrentScroll}
                           className={cn(
-                            'flex items-center px-2.5 py-1 rounded-lg text-[13px] transition-all duration-150 whitespace-nowrap',
+                            'flex items-center px-2.5 rounded-lg transition-all duration-150 whitespace-nowrap',
+                            isMobile ? 'py-2 text-[15px]' : 'py-1 text-[13px]',
                             isSelfActive
                               ? 'bg-indigo-600 text-white font-bold shadow-xs'
                               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 font-medium'
@@ -489,8 +509,8 @@ export function Sidebar() {
             <span className="text-indigo-700 text-xs font-bold">{user?.name?.charAt(0)?.toUpperCase() || 'P'}</span>
           </div>
           <div className="min-w-0 flex-1 overflow-hidden">
-            <p className="text-xs font-bold text-slate-900 truncate">{user?.name || 'Admin'}</p>
-            <p className="text-[10px] text-slate-400 truncate">{user?.role || 'เจ้าของร้าน'}</p>
+            <p className={cn('font-bold text-slate-900 truncate', isMobile ? 'text-sm' : 'text-xs')}>{user?.name || 'Admin'}</p>
+            <p className={cn('text-slate-400 truncate', isMobile ? 'text-xs' : 'text-[10px]')}>{user?.role || 'เจ้าของร้าน'}</p>
           </div>
         </div>
         <VersionBadge className="px-1 mt-1" />
@@ -498,7 +518,10 @@ export function Sidebar() {
           <button
             type="button"
             onClick={handleLogout}
-            className="mt-1 w-full flex items-center px-2 py-1 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition-colors text-xs font-medium cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+            className={cn(
+              'mt-1 w-full flex items-center px-2 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition-colors font-medium cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-rose-300',
+              isMobile ? 'py-2 text-sm' : 'py-1 text-xs',
+            )}
           >
             <LogOut className="w-3.5 h-3.5 shrink-0 mr-2" />
             <span>ออกจากระบบ</span>
@@ -516,17 +539,38 @@ export function Sidebar() {
     </>
   );
 
+  const showMobileSummaryLink = canAccessRoute(user, '/m');
+
   return (
     <>
-      {/* Mobile hamburger button */}
-      <button
-        className="lg:hidden fixed top-3 left-3 z-50 p-2.5 rounded-xl bg-white text-slate-900 shadow-md border border-slate-200"
-        onClick={() => setMobileOpen(!mobileOpen)}
-        aria-label="Toggle Menu"
-        aria-expanded={mobileOpen}
+      {/* Mobile sticky top bar (< 1024px) */}
+      <header
+        data-testid="mobile-backoffice-bar"
+        className="lg:hidden fixed inset-x-0 top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur"
       >
-        {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-      </button>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-900 shadow-2xs active:bg-slate-100"
+            onClick={() => setMobileOpen(!mobileOpen)}
+            aria-label="Toggle Menu"
+            aria-expanded={mobileOpen}
+          >
+            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+          <span className="truncate text-[16px] font-extrabold text-slate-900">ร้านปุริม POS</span>
+        </div>
+        {showMobileSummaryLink && (
+          <Link
+            href="/m"
+            data-testid="mobile-backoffice-to-m"
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-indigo-50 border border-indigo-200 px-3 text-[14px] font-bold text-indigo-700 active:bg-indigo-100"
+          >
+            <Smartphone className="h-4 w-4 shrink-0" />
+            <span>มุมมองมือถือ</span>
+          </Link>
+        )}
+      </header>
 
       {/* Mobile overlay */}
       {mobileOpen && (
@@ -539,7 +583,7 @@ export function Sidebar() {
       {/* Mobile drawer */}
       {/* closed drawer is inert: its links must not take the keyboard focus while off screen */}
       <div data-slot="sidebar" inert={!mobileOpen} className={cn(
-        'lg:hidden fixed top-0 left-0 h-full w-64 bg-sidebar z-50 flex flex-col transition-transform duration-300 shadow-2xl border-r border-sidebar-border',
+        'lg:hidden fixed top-0 left-0 h-full w-72 max-w-[85vw] bg-sidebar z-50 flex flex-col transition-transform duration-300 shadow-2xl border-r border-sidebar-border',
         mobileOpen ? 'translate-x-0' : '-translate-x-full'
       )}>
         {renderNavContent(mobileScrollRef, true)}

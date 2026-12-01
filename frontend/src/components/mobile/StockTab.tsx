@@ -57,43 +57,45 @@ export function StockTab({ onActiveUrl }: { onActiveUrl: (url: string) => void }
   ];
 
   return (
-    <div className="space-y-3">
-      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-10 -mx-4 space-y-2 bg-slate-50/95 px-4 pt-1 pb-2 backdrop-blur">
-        <label className="relative block">
-          <span className="sr-only">ค้นหาสินค้า</span>
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-slate-400" aria-hidden />
-          <input
-            type="search"
-            inputMode="search"
-            enterKeyHint="search"
-            autoComplete="off"
-            value={text}
-            onChange={(e) => onType(e.target.value)}
-            placeholder="ชื่อสินค้า / รหัส / บาร์โค้ด"
-            data-testid="stock-search"
-            className="h-12 w-full rounded-xl border border-slate-300 bg-white pr-12 pl-10 text-base text-slate-900 outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 [&::-webkit-search-cancel-button]:hidden"
-          />
-          {text && (
-            <button type="button" onClick={clear} aria-label="ล้างคำค้นหา" className="absolute top-0 right-0 flex h-12 w-12 items-center justify-center text-slate-400">
-              <X className="h-5 w-5" />
-            </button>
-          )}
-        </label>
-        <div className="flex gap-2" role="group" aria-label="กรองตามสต็อก">
-          {filters.map((f) => (
-            <Chip
-              key={f.key}
-              active={filter === f.key}
-              onClick={() => {
-                setFilter(f.key);
-                setPages(1);
-              }}
-              testId={`stock-filter-${f.key}`}
-            >
-              {f.label}
-              {counts ? <span className="ml-1 opacity-80">{counts[f.key].toLocaleString('th-TH')}</span> : null}
-            </Chip>
-          ))}
+    <div className="space-y-3.5">
+      <div className="sticky top-[calc(3.75rem+env(safe-area-inset-top))] z-10 -mx-4 sm:-mx-6 space-y-2.5 bg-slate-50/95 px-4 sm:px-6 pt-1 pb-2.5 backdrop-blur">
+        <div className="flex flex-col md:flex-row md:items-center gap-2.5">
+          <label className="relative block flex-1">
+            <span className="sr-only">ค้นหาสินค้า</span>
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-slate-400" aria-hidden />
+            <input
+              type="search"
+              inputMode="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              value={text}
+              onChange={(e) => onType(e.target.value)}
+              placeholder="ชื่อสินค้า / รหัส / บาร์โค้ด"
+              data-testid="stock-search"
+              className="h-12.5 w-full rounded-xl border border-slate-300 bg-white pr-12 pl-11 text-[17px] font-medium text-slate-900 outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 [&::-webkit-search-cancel-button]:hidden"
+            />
+            {text && (
+              <button type="button" onClick={clear} aria-label="ล้างคำค้นหา" className="absolute top-0 right-0 flex h-12.5 w-12 items-center justify-center text-slate-400">
+                <X className="h-5 w-5" />
+              </button>
+            )}
+          </label>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="กรองตามสต็อก">
+            {filters.map((f) => (
+              <Chip
+                key={f.key}
+                active={filter === f.key}
+                onClick={() => {
+                  setFilter(f.key);
+                  setPages(1);
+                }}
+                testId={`stock-filter-${f.key}`}
+              >
+                {f.label}
+                {counts ? <span className="ml-1 opacity-85">{counts[f.key].toLocaleString('th-TH')}</span> : null}
+              </Chip>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -105,7 +107,7 @@ export function StockTab({ onActiveUrl }: { onActiveUrl: (url: string) => void }
         <EmptyState>{query ? `ไม่พบสินค้าที่ตรงกับ “${query}”` : filter === 'all' ? 'ยังไม่มีสินค้า' : filter === 'low' ? 'ไม่มีสินค้าใกล้หมด' : 'ไม่มีสินค้าที่หมด'}</EmptyState>
       ) : (
         <>
-          <p className="px-1 text-[13px] text-slate-500">
+          <p className="px-1 text-[14px] font-medium text-slate-600">
             พบ {first.data.meta.total.toLocaleString('th-TH')} รายการ · ใกล้หมด = คงเหลือไม่เกิน {formatQty(first.data.meta.lowStockThreshold)} (หน่วยฐาน)
           </p>
           {Array.from({ length: pages }, (_, i) => (
@@ -129,9 +131,9 @@ function ResultPage({ url, query, isLast, onMore }: { url: string; query: string
   if (!data) return <ListSkeleton rows={2} />;
   return (
     <>
-      <ul className="space-y-3">
+      <ul className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
         {data.data.map((p) => (
-          <li key={p.id}>
+          <li key={p.id} className="flex">
             <ProductCard p={p} canViewCost={data.canViewCost} query={query} />
           </li>
         ))}
@@ -140,7 +142,7 @@ function ResultPage({ url, query, isLast, onMore }: { url: string; query: string
         <button
           type="button"
           onClick={onMore}
-          className="min-h-12 w-full rounded-xl border border-slate-300 bg-white text-[15px] font-semibold text-indigo-700 active:bg-slate-100"
+          className="min-h-12.5 w-full rounded-xl border border-slate-300 bg-white text-[16px] font-bold text-indigo-700 active:bg-slate-100"
         >
           โหลดเพิ่ม ({(data.meta.total - data.meta.page * data.meta.limit).toLocaleString('th-TH')} รายการ)
         </button>
@@ -161,35 +163,35 @@ function ProductCard({ p, canViewCost, query }: { p: LookupProduct; canViewCost:
   const level = p.stockLevel;
 
   return (
-    <Card className="p-3.5" data-testid="stock-card">
+    <Card className="w-full p-4 flex flex-col" data-testid="stock-card">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h3 className="text-[16px] leading-snug font-bold text-slate-900">{p.name}</h3>
-          <SearchMatchHint product={p} query={query} className="text-[13px]" />
-          <p className="mt-0.5 truncate text-[13px] text-slate-500">
+          <h3 className="text-[18px] leading-snug font-extrabold text-slate-900">{p.name}</h3>
+          <SearchMatchHint product={p} query={query} className="text-[14px]" />
+          <p className="mt-0.5 truncate text-[14px] text-slate-600">
             {p.sku}
             {p.category ? ` · ${p.category}` : ''}
             {p.barcodes[0] && p.barcodes[0] !== p.sku ? ` · ${p.barcodes[0]}` : ''}
           </p>
         </div>
-        {level === 'out' && <span className="shrink-0 rounded-full bg-rose-100 px-2.5 py-1 text-[13px] font-bold text-rose-700">หมด</span>}
-        {level === 'low' && <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-[13px] font-bold text-amber-800">ใกล้หมด</span>}
-        {p.isBundle && <span className="shrink-0 rounded-full bg-violet-100 px-2.5 py-1 text-[13px] font-bold text-violet-700">ชุด</span>}
+        {level === 'out' && <span className="shrink-0 rounded-full bg-rose-100 px-3 py-1 text-[14px] font-bold text-rose-700">หมด</span>}
+        {level === 'low' && <span className="shrink-0 rounded-full bg-amber-100 px-3 py-1 text-[14px] font-bold text-amber-800">ใกล้หมด</span>}
+        {p.isBundle && <span className="shrink-0 rounded-full bg-violet-100 px-3 py-1 text-[14px] font-bold text-violet-700">ชุด</span>}
       </div>
 
-      <div className={cn('mt-2 rounded-xl px-3 py-2', level === 'out' ? 'bg-rose-50' : level === 'low' ? 'bg-amber-50' : 'bg-slate-50')}>
-        <p className="text-[12px] font-medium text-slate-500">คงเหลือ{p.isBundle ? ' (จัดชุดได้)' : ''}</p>
-        <p className="text-[17px] font-extrabold text-slate-900 tabular-nums" data-testid="stock-text">
+      <div className={cn('mt-2.5 rounded-xl px-3.5 py-2.5', level === 'out' ? 'bg-rose-50' : level === 'low' ? 'bg-amber-50' : 'bg-slate-50')}>
+        <p className="text-[13px] font-semibold text-slate-600">คงเหลือ{p.isBundle ? ' (จัดชุดได้)' : ''}</p>
+        <p className="text-[20px] font-black text-slate-900 tabular-nums" data-testid="stock-text">
           {stockText(p.stock, p.unit, p.packs)}
         </p>
       </div>
 
-      <table className="mt-2 w-full table-fixed text-[14px]">
+      <table className="mt-2.5 w-full table-fixed text-[16px]">
         <thead>
-          <tr className="text-[12px] text-slate-500">
-            <th className="w-[30%] py-1 text-left font-medium">หน่วย</th>
+          <tr className="text-[13px] text-slate-600">
+            <th className="w-[30%] py-1 text-left font-semibold">หน่วย</th>
             {levels.map((i) => (
-              <th key={i} className="py-1 text-right font-medium">
+              <th key={i} className="py-1 text-right font-semibold">
                 {levels.length === 1 ? 'ราคาขาย' : `ราคา ${i + 1}`}
               </th>
             ))}
@@ -198,12 +200,12 @@ function ProductCard({ p, canViewCost, query }: { p: LookupProduct; canViewCost:
         <tbody>
           {units.map((u) => (
             <tr key={u.name + u.size} className="border-t border-slate-100">
-              <td className="py-1.5 pr-1 text-slate-700">
-                <span className="font-semibold">{u.name}</span>
-                {u.size > 1 && <span className="block text-[12px] text-slate-500">= {formatQty(u.size, { grouping: true })} {p.unit}</span>}
+              <td className="py-1.5 pr-1 text-slate-800">
+                <span className="font-bold">{u.name}</span>
+                {u.size > 1 && <span className="block text-[13px] text-slate-500">= {formatQty(u.size, { grouping: true })} {p.unit}</span>}
               </td>
               {levels.map((i) => (
-                <td key={i} className={cn('py-1.5 text-right tabular-nums', i === 0 ? 'font-bold text-slate-900' : 'text-slate-700')}>
+                <td key={i} className={cn('py-1.5 text-right tabular-nums', i === 0 ? 'text-[17px] font-extrabold text-slate-900' : 'font-semibold text-slate-700')}>
                   {price(u.prices[i])}
                 </td>
               ))}
@@ -213,13 +215,13 @@ function ProductCard({ p, canViewCost, query }: { p: LookupProduct; canViewCost:
       </table>
 
       {p.wholesalePrices.length > 0 && (
-        <p className="mt-1.5 text-[13px] text-slate-600">
+        <p className="mt-2 text-[14px] text-slate-700">
           ราคาส่ง:{' '}
           {p.wholesalePrices.map((w) => `ตั้งแต่ ${formatQty(w.minQuantity)} ${p.unit} ${baht(w.unitPrice)}`).join(' · ')}
         </p>
       )}
       {canViewCost && p.costPrice !== undefined && (
-        <p className="mt-1.5 text-[13px] text-slate-600" data-testid="stock-cost">
+        <p className="mt-2 text-[14px] font-medium text-slate-600" data-testid="stock-cost">
           ทุน {baht(p.costPrice)} / {p.unit}
         </p>
       )}

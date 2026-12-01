@@ -41,14 +41,14 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-dvh flex items-center justify-center bg-slate-100 px-4 py-8">
-      <Card className="relative z-10 w-full max-w-md border-slate-200 bg-white shadow-2xl rounded-3xl overflow-hidden">
-        <CardHeader className="space-y-2 items-center pt-8 pb-4 border-b border-slate-100 bg-slate-50/70 text-center">
+    <div className="min-h-dvh flex items-center justify-center bg-slate-100 px-4 py-6 sm:py-8">
+      <Card className="relative z-10 w-full max-w-md border-slate-200 bg-white shadow-xl sm:shadow-2xl rounded-3xl overflow-hidden">
+        <CardHeader className="flex flex-col items-center space-y-2 pt-7 pb-5 px-5 border-b border-slate-100 bg-slate-50/70 text-center">
           <div className="w-16 h-16 rounded-2xl bg-indigo-600 flex items-center justify-center mb-1 text-white shadow-md">
             <ShoppingBag className="w-8 h-8" />
           </div>
-          <CardTitle className="text-2xl font-black text-slate-900">ร้านปุริม POS</CardTitle>
-          <CardDescription className="text-slate-500 text-xs font-medium">
+          <CardTitle className="text-2xl sm:text-[26px] font-black text-slate-900">ร้านปุริม POS</CardTitle>
+          <CardDescription className="text-slate-600 text-sm font-medium">
             ระบบจัดการหน้าร้านและการขาย (Purim Point of Sale)
           </CardDescription>
         </CardHeader>
@@ -56,32 +56,34 @@ export default function LoginPage() {
         <CardContent className="p-6 sm:p-8 space-y-5">
           <form onSubmit={handleLogin} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="username" className="text-xs font-bold text-slate-700">
+              <label htmlFor="username" className="text-sm font-bold text-slate-700">
                 ชื่อผู้ใช้งาน
               </label>
               <Input
                 id="username"
                 type="text"
+                autoComplete="username"
                 placeholder="กรอกชื่อผู้ใช้"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="h-11 border-slate-300 bg-white text-sm font-semibold rounded-xl focus:border-indigo-500 shadow-inner"
+                className="h-12 border-slate-300 bg-white text-base font-semibold rounded-xl focus:border-indigo-500 shadow-inner"
                 required
                 disabled={isLoading}
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="password" className="text-xs font-bold text-slate-700">
+              <label htmlFor="password" className="text-sm font-bold text-slate-700">
                 รหัสผ่าน
               </label>
               <Input
                 id="password"
                 type="password"
+                autoComplete="current-password"
                 placeholder="กรอกรหัสผ่าน"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="h-11 border-slate-300 bg-white text-sm font-semibold rounded-xl focus:border-indigo-500 shadow-inner"
+                className="h-12 border-slate-300 bg-white text-base font-semibold rounded-xl focus:border-indigo-500 shadow-inner"
                 required
                 disabled={isLoading}
               />
@@ -90,7 +92,7 @@ export default function LoginPage() {
             <Button
               type="submit"
               disabled={isLoading}
-              className="w-full h-12 text-base font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md transition-all mt-2 flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full h-13 text-base sm:text-lg font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md transition-all mt-2 flex items-center justify-center gap-2 cursor-pointer"
             >
               {isLoading ? (
                 <>
@@ -106,7 +108,7 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <div className="pt-4 border-t border-slate-100 text-center text-xs text-slate-500">
+          <div className="pt-4 border-t border-slate-100 text-center text-[13px] text-slate-500">
             <p>ลืมรหัสผ่าน? ติดต่อผู้ดูแลร้าน (Admin) เพื่อตั้งรหัสใหม่</p>
             <VersionBadge className="mx-auto mt-2" />
           </div>

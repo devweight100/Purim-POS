@@ -69,63 +69,65 @@ export function BillsTab({ onActiveUrl }: { onActiveUrl: (url: string) => void }
   };
 
   return (
-    <div className="space-y-3">
-      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-10 -mx-4 space-y-2 bg-slate-50/95 px-4 pt-1 pb-2 backdrop-blur">
-        <label className="relative block">
-          <span className="sr-only">ค้นหาบิล</span>
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-slate-400" aria-hidden />
-          <input
-            type="search"
-            enterKeyHint="search"
-            autoComplete="off"
-            value={text}
-            onChange={(e) => onType(e.target.value)}
-            placeholder="เลขที่บิล / ชื่อหรือเบอร์ลูกค้า"
-            data-testid="bill-search"
-            className="h-12 w-full rounded-xl border border-slate-300 bg-white pr-12 pl-10 text-base outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 [&::-webkit-search-cancel-button]:hidden"
-          />
-          {text && (
-            <button
-              type="button"
-              aria-label="ล้างคำค้นหา"
-              onClick={() => {
-                if (timer.current) clearTimeout(timer.current);
-                setText('');
-                setSearch('');
-                setPages(1);
-              }}
-              className="absolute top-0 right-0 flex h-12 w-12 items-center justify-center text-slate-400"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          )}
-        </label>
-        <div className="flex items-center gap-2">
-          <label className="flex min-h-11 flex-1 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3">
-            <span className="shrink-0 text-[14px] text-slate-500">วันที่</span>
+    <div className="space-y-3.5">
+      <div className="sticky top-[calc(3.75rem+env(safe-area-inset-top))] z-10 -mx-4 sm:-mx-6 space-y-2.5 bg-slate-50/95 px-4 sm:px-6 pt-1 pb-2.5 backdrop-blur">
+        <div className="flex flex-col md:flex-row md:items-center gap-2.5">
+          <label className="relative block flex-1">
+            <span className="sr-only">ค้นหาบิล</span>
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-slate-400" aria-hidden />
             <input
-              type="date"
-              value={day}
-              onChange={(e) => {
-                setDay(e.target.value);
-                setPages(1);
-              }}
-              data-testid="bill-date"
-              className="min-w-0 flex-1 bg-transparent text-base text-slate-900 outline-none"
+              type="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              value={text}
+              onChange={(e) => onType(e.target.value)}
+              placeholder="เลขที่บิล / ชื่อหรือเบอร์ลูกค้า"
+              data-testid="bill-search"
+              className="h-12.5 w-full rounded-xl border border-slate-300 bg-white pr-12 pl-11 text-[17px] font-medium outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 [&::-webkit-search-cancel-button]:hidden"
             />
+            {text && (
+              <button
+                type="button"
+                aria-label="ล้างคำค้นหา"
+                onClick={() => {
+                  if (timer.current) clearTimeout(timer.current);
+                  setText('');
+                  setSearch('');
+                  setPages(1);
+                }}
+                className="absolute top-0 right-0 flex h-12.5 w-12 items-center justify-center text-slate-400"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            )}
           </label>
-          {day && (
-            <button
-              type="button"
-              onClick={() => {
-                setDay('');
-                setPages(1);
-              }}
-              className="min-h-11 shrink-0 rounded-xl border border-slate-300 bg-white px-3 text-[14px] font-semibold text-slate-700"
-            >
-              ทุกวัน
-            </button>
-          )}
+          <div className="flex min-w-0 items-center gap-2 md:w-auto">
+            <label className="flex min-h-12.5 min-w-0 flex-1 md:w-64 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3">
+              <span className="shrink-0 text-[15px] font-medium text-slate-600">วันที่</span>
+              <input
+                type="date"
+                value={day}
+                onChange={(e) => {
+                  setDay(e.target.value);
+                  setPages(1);
+                }}
+                data-testid="bill-date"
+                className="min-w-0 flex-1 bg-transparent text-[16px] font-semibold text-slate-900 outline-none"
+              />
+            </label>
+            {day && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDay('');
+                  setPages(1);
+                }}
+                className="min-h-12.5 shrink-0 rounded-xl border border-slate-300 bg-white px-4 text-[15px] font-bold text-slate-700"
+              >
+                ทุกวัน
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -137,7 +139,7 @@ export function BillsTab({ onActiveUrl }: { onActiveUrl: (url: string) => void }
         <EmptyState>{search || day ? 'ไม่พบบิลตามเงื่อนไข' : 'ยังไม่มีบิล'}</EmptyState>
       ) : (
         <>
-          <p className="px-1 text-[13px] text-slate-500">ทั้งหมด {first.data.meta.total.toLocaleString('th-TH')} บิล (ล่าสุดอยู่บน)</p>
+          <p className="px-1 text-[14px] font-medium text-slate-600">ทั้งหมด {first.data.meta.total.toLocaleString('th-TH')} บิล (ล่าสุดอยู่บน)</p>
           {Array.from({ length: pages }, (_, i) => (
             <BillPage key={i} url={i === 0 ? firstUrl : ordersUrl(search, day, i + 1)} isLast={i === pages - 1} onMore={() => setPages(pages + 1)} onOpen={openBill} />
           ))}
@@ -163,33 +165,33 @@ function BillPage({ url, isLast, onMore, onOpen }: { url: string; isLast: boolea
   if (!data) return <ListSkeleton rows={2} />;
   return (
     <>
-      <ul className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <ul className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:grid md:grid-cols-2 md:gap-3 md:border-0 md:bg-transparent md:shadow-none">
         {data.data.map((o, i) => {
           const st = statusOf(o);
           const methods = [...new Set((o.payments || []).map((p) => PAYMENT_LABELS[p.method] || p.method))];
           return (
-            <li key={o.id} className={cn(i > 0 && 'border-t border-slate-100')}>
-              <button type="button" onClick={() => onOpen(o.id)} className="flex min-h-16 w-full items-center gap-3 px-3.5 py-3 text-left active:bg-slate-50" data-testid="bill-row">
+            <li key={o.id} className={cn(i > 0 && 'border-t border-slate-100', 'md:rounded-2xl md:border md:border-slate-200 md:bg-white md:shadow-sm')}>
+              <button type="button" onClick={() => onOpen(o.id)} className="flex min-h-17 w-full items-center gap-3 px-4 py-3.5 text-left active:bg-slate-50 hover:bg-slate-50/70 md:rounded-2xl" data-testid="bill-row">
                 <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-x-2 text-[15px] font-bold text-slate-900">
+                  <p className="flex flex-wrap items-center gap-x-2 text-[17px] font-extrabold text-slate-900">
                     <span className="truncate">{o.orderNumber}</span>
-                    {st && <span className={cn('rounded-full px-2 py-0.5 text-[12px] font-bold', st.cls)}>{st.label}</span>}
+                    {st && <span className={cn('rounded-full px-2.5 py-0.5 text-[13px] font-bold', st.cls)}>{st.label}</span>}
                   </p>
-                  <p className="truncate text-[13px] text-slate-500">
+                  <p className="mt-0.5 truncate text-[14px] text-slate-600">
                     {fmtDateTime(o.createdAt)}
                     {o.customer?.name ? ` · ${o.customer.name}` : ''}
                     {methods.length ? ` · ${methods.join(', ')}` : ''}
                   </p>
                 </div>
-                <span className={cn('shrink-0 text-[16px] font-extrabold tabular-nums', o.status === 'VOIDED' ? 'text-slate-400 line-through' : 'text-slate-900')}>{baht(o.totalAmount)}</span>
-                <ChevronRight className="h-5 w-5 shrink-0 text-slate-300" aria-hidden />
+                <span className={cn('shrink-0 text-[18px] font-black tabular-nums', o.status === 'VOIDED' ? 'text-slate-400 line-through' : 'text-slate-900')}>{baht(o.totalAmount)}</span>
+                <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
               </button>
             </li>
           );
         })}
       </ul>
       {isLast && data.meta.page < data.meta.totalPages && (
-        <button type="button" onClick={onMore} className="min-h-12 w-full rounded-xl border border-slate-300 bg-white text-[15px] font-semibold text-indigo-700 active:bg-slate-100">
+        <button type="button" onClick={onMore} className="min-h-12.5 w-full rounded-xl border border-slate-300 bg-white text-[16px] font-bold text-indigo-700 active:bg-slate-100">
           โหลดเพิ่ม
         </button>
       )}
@@ -207,12 +209,12 @@ function BillDetail({ id, onClose }: { id: string; onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-50" role="dialog" aria-modal="true" aria-label="รายละเอียดบิล" data-testid="bill-detail">
-      <header className="flex h-14 shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-1">
-        <button type="button" onClick={onClose} className="flex h-11 min-w-11 items-center gap-1 rounded-xl px-2 text-[15px] font-semibold text-indigo-700" aria-label="กลับ">
+      <header className="flex h-15 shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-2 pt-[env(safe-area-inset-top)]">
+        <button type="button" onClick={onClose} className="flex h-11 min-w-11 items-center gap-1 rounded-xl px-2.5 text-[16px] font-bold text-indigo-700" aria-label="กลับ">
           <ChevronLeft className="h-6 w-6" /> กลับ
         </button>
-        <h2 className="min-w-0 flex-1 truncate text-center text-[16px] font-bold text-slate-900">{o?.orderNumber || 'รายละเอียดบิล'}</h2>
-        <span className="w-[72px]" />
+        <h2 className="min-w-0 flex-1 truncate text-center text-[18px] font-extrabold text-slate-900">{o?.orderNumber || 'รายละเอียดบิล'}</h2>
+        <span className="w-[76px]" />
       </header>
       <div className="flex-1 overflow-y-auto px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+16px)]">
         {error && !o ? (
@@ -220,47 +222,47 @@ function BillDetail({ id, onClose }: { id: string; onClose: () => void }) {
         ) : !o ? (
           <ListSkeleton rows={3} />
         ) : (
-          <div className="mx-auto max-w-lg space-y-3">
-            <Card className="space-y-1 text-[15px]">
+          <div className="mx-auto max-w-xl space-y-3.5">
+            <Card className="space-y-1.5 text-[16px]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500">วันที่</span>
-                <span className="font-semibold text-slate-900">{fmtDateTime(o.createdAt)}</span>
+                <span className="text-slate-600">วันที่</span>
+                <span className="font-bold text-slate-900">{fmtDateTime(o.createdAt)}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500">สถานะ</span>
-                <span className={cn('rounded-full px-2 py-0.5 text-[13px] font-bold', st ? st.cls : 'bg-emerald-100 text-emerald-700')} data-testid="bill-status">
+                <span className="text-slate-600">สถานะ</span>
+                <span className={cn('rounded-full px-2.5 py-0.5 text-[14px] font-bold', st ? st.cls : 'bg-emerald-100 text-emerald-700')} data-testid="bill-status">
                   {st ? st.label : 'สำเร็จ'}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500">พนักงานขาย</span>
-                <span className="truncate text-slate-900">{o.user?.fullName || o.user?.username || '-'}</span>
+                <span className="text-slate-600">พนักงานขาย</span>
+                <span className="truncate font-semibold text-slate-900">{o.user?.fullName || o.user?.username || '-'}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500">ลูกค้า</span>
-                <span className="truncate text-slate-900">{o.customer?.name ? `${o.customer.name}${o.customer.phone ? ` (${o.customer.phone})` : ''}` : 'ลูกค้าทั่วไป'}</span>
+                <span className="text-slate-600">ลูกค้า</span>
+                <span className="truncate font-semibold text-slate-900">{o.customer?.name ? `${o.customer.name}${o.customer.phone ? ` (${o.customer.phone})` : ''}` : 'ลูกค้าทั่วไป'}</span>
               </div>
-              {o.voidReason && <p className="mt-1 rounded-lg bg-rose-50 px-2 py-1 text-[14px] text-rose-700">เหตุผลที่ยกเลิก: {o.voidReason}</p>}
-              {o.note && <p className="mt-1 text-[14px] text-slate-600">หมายเหตุ: {o.note}</p>}
+              {o.voidReason && <p className="mt-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[15px] text-rose-700">เหตุผลที่ยกเลิก: {o.voidReason}</p>}
+              {o.note && <p className="mt-1 text-[15px] text-slate-600">หมายเหตุ: {o.note}</p>}
             </Card>
 
             <Card>
               <SectionTitle>รายการสินค้า ({(o.items || []).length})</SectionTitle>
               <ul className="divide-y divide-slate-100" data-testid="bill-items">
                 {(o.items || []).map((it) => (
-                  <li key={it.id} className="py-2">
+                  <li key={it.id} className="py-2.5">
                     <div className="flex items-start justify-between gap-3">
-                      <p className="min-w-0 flex-1 text-[15px] font-semibold text-slate-800">{it.product?.name || '-'}</p>
-                      <span className="shrink-0 text-[15px] font-bold tabular-nums text-slate-900">{baht(it.total)}</span>
+                      <p className="min-w-0 flex-1 text-[16px] font-bold text-slate-900">{it.product?.name || '-'}</p>
+                      <span className="shrink-0 text-[16px] font-extrabold tabular-nums text-slate-900">{baht(it.total)}</span>
                     </div>
-                    <p className="text-[13px] text-slate-500">
+                    <p className="mt-0.5 text-[14px] text-slate-600">
                       {formatQty(it.quantity, { grouping: true })} {it.unitName || it.product?.unit || ''} × {baht(it.unitPrice)}
                       {n(it.discountAmount) > 0 && <span className="text-rose-600"> · ส่วนลด {baht(it.discountAmount)}</span>}
                     </p>
                   </li>
                 ))}
               </ul>
-              <dl className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-[15px]">
+              <dl className="mt-2.5 space-y-1.5 border-t border-slate-200 pt-2.5 text-[16px]">
                 <Row label="รวมเป็นเงิน" value={baht(o.subtotal)} />
                 {n(o.discountAmount) > 0 && <Row label="ส่วนลดท้ายบิล" value={`-${baht(o.discountAmount)}`} tone="text-rose-600" />}
                 {n(o.vatAmount) > 0 && <Row label={`VAT ${formatQty(o.vatRate)}% (รวมในราคา)`} value={baht(o.vatAmount)} />}
@@ -271,7 +273,7 @@ function BillDetail({ id, onClose }: { id: string; onClose: () => void }) {
 
             <Card>
               <SectionTitle>การชำระเงิน</SectionTitle>
-              <dl className="space-y-1 text-[15px]" data-testid="bill-payments">
+              <dl className="space-y-1.5 text-[16px]" data-testid="bill-payments">
                 {(o.payments || []).map((p, i) => (
                   <Row key={p.id || i} label={`${PAYMENT_LABELS[p.method] || p.method}${p.referenceNo ? ` (${p.referenceNo})` : ''}`} value={baht(p.amount)} />
                 ))}
@@ -282,14 +284,14 @@ function BillDetail({ id, onClose }: { id: string; onClose: () => void }) {
             {(o.returns || []).length > 0 && (
               <Card>
                 <SectionTitle>การคืนสินค้า</SectionTitle>
-                <ul className="space-y-2 text-[14px]">
+                <ul className="space-y-2 text-[15px]">
                   {(o.returns || []).map((r) => (
-                    <li key={r.returnNumber} className="rounded-xl bg-amber-50 px-3 py-2">
-                      <div className="flex justify-between gap-2 font-semibold text-slate-800">
+                    <li key={r.returnNumber} className="rounded-xl bg-amber-50 px-3.5 py-2.5">
+                      <div className="flex justify-between gap-2 font-bold text-slate-900">
                         <span>{r.returnNumber}</span>
                         <span className="tabular-nums">{baht(r.refundAmount)}</span>
                       </div>
-                      <p className="text-[13px] text-slate-600">
+                      <p className="text-[14px] text-slate-600">
                         {fmtDateTime(r.createdAt)} · {REFUND_LABELS[r.refundMethod] || r.refundMethod}
                         {r.reason ? ` · ${r.reason}` : ''}
                       </p>
@@ -298,7 +300,7 @@ function BillDetail({ id, onClose }: { id: string; onClose: () => void }) {
                 </ul>
               </Card>
             )}
-            <p className="pb-2 text-center text-[13px] text-slate-400">ดูอย่างเดียว · ยกเลิก/คืนสินค้าทำได้ที่เครื่องขาย</p>
+            <p className="pb-2 text-center text-[14px] text-slate-500">ดูอย่างเดียว · ยกเลิก/คืนสินค้าทำได้ที่เครื่องขาย</p>
           </div>
         )}
       </div>
@@ -308,9 +310,9 @@ function BillDetail({ id, onClose }: { id: string; onClose: () => void }) {
 
 function Row({ label, value, bold, tone }: { label: string; value: string; bold?: boolean; tone?: string }) {
   return (
-    <div className={cn('flex items-baseline justify-between gap-3', bold && 'text-[17px] font-extrabold text-slate-900', tone)}>
+    <div className={cn('flex items-baseline justify-between gap-3', bold && 'text-[18px] font-black text-slate-900', tone)}>
       <dt className={cn(!bold && !tone && 'text-slate-600')}>{label}</dt>
-      <dd className="tabular-nums">{value}</dd>
+      <dd className="tabular-nums font-semibold">{value}</dd>
     </div>
   );
 }

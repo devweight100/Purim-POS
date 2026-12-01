@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Sarabun } from "next/font/google";
 import "./globals.css";
 
@@ -12,6 +12,13 @@ const sarabun = Sarabun({
   subsets: ["thai", "latin"],
   variable: "--font-sarabun",
 });
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#4f46e5",
+};
 
 export const metadata: Metadata = {
   title: "ระบบขายหน้าร้าน ร้านปุริม (Purim POS)",

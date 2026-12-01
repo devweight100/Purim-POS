@@ -248,18 +248,7 @@ export async function planSupplierImport(
       isNewSupplier = true;
     }
 
-    // 3. Duplicate (product, supplier) check in same file
-    if (prod && sKey) {
-      const pairKey = `${prod.id}::${sKey}`;
-      const prevRow = seenPairInFile.get(pairKey);
-      if (prevRow !== undefined) {
-        errors.push(`สินค้านี้กับผู้จำหน่าย "${sName}" ซ้ำกับแถวที่ ${prevRow} ในไฟล์เดียวกัน`);
-      } else {
-        seenPairInFile.set(pairKey, p.rowNo);
-      }
-    }
-
-    // 4. Barcode uniqueness checks (only on upsert when supplierBarcodes given)
+    // 3. Barcode uniqueness checks (only on upsert when supplierBarcodes given)
     if (prod && d.command === 'upsert' && d.supplierBarcodes?.length) {
       for (const code of d.supplierBarcodes) {
         // Check against product SKUs (case-sensitive exact + lower match against own SKU)
@@ -299,11 +288,119 @@ export async function planSupplierImport(
     const curLink = prod && existingSupplier ? linkByPair.get(`${prod.id}::${existingSupplier.id}`) : undefined;
     const prevCost = curLink && curLink.unitCost !== null && curLink.unitCost !== undefined ? Number(curLink.unitCost) : null;
     const prevBarcodes: string[] = curLink && Array.isArray(curLink.barcodes) ? curLink.barcodes : [];
+
+    const buildUpsertDiff = (rowData: ParsedSupplierImportRow) => {
+      const rowBarcodes = rowData.supplierBarcodes !== undefined ? rowData.supplierBarcodes : prevBarcodes;
+      const rowCost = rowData.unitCost !== undefined ? rowData.unitCost : prevCost;
+      const rowChanges: string[] = [];
+      let rowAction: SupplierPlanAction = 'unchanged';
+      if (!curLink) {
+        rowAction = 'create';
+        if (isNewSupplier) {
+          rowChanges.push('สร้างผู้จำหน่ายใหม่ในระบบ');
+          if (!newSupplierMap.has(sKey)) newSupplierMap.set(sKey, sName);
+        }
+        if (rowCost !== null) rowChanges.push(`ต้นทุน ${fmtMoney(rowCost)}`);
+        if (rowBarcodes.length) rowChanges.push(`บาร์โค้ด: ${rowBarcodes.join(', ')}`);
+        if (rowData.supplierProductName) rowChanges.push(`ชื่อผู้ขาย: ${rowData.supplierProductName}`);
+        if (rowData.supplierSku) rowChanges.push(`รหัสผู้ขาย: ${rowData.supplierSku}`);
+        if (rowData.isPreferred) rowChanges.push('ตั้งเป็นผู้จำหน่ายหลัก');
+        if (rowChanges.length === 0) rowChanges.push('ผูกผู้จำหน่ายเข้ากับสินค้า');
+      } else {
+        if (rowData.unitCost !== undefined && rowData.unitCost !== prevCost) {
+          rowChanges.push(`ต้นทุน ${fmtMoney(prevCost)} → ${fmtMoney(rowData.unitCost)}`);
+        }
+        if (rowData.supplierBarcodes !== undefined && !sameArray(rowData.supplierBarcodes, prevBarcodes)) {
+          rowChanges.push(`บาร์โค้ด ${prevBarcodes.length ? prevBarcodes.join(', ') : 'ไม่มี'} → ${rowData.supplierBarcodes.join(', ')}`);
+        }
+        if (rowData.supplierProductName !== undefined && rowData.supplierProductName !== (curLink.supplierProductName || '')) {
+          rowChanges.push(`ชื่อผู้ขาย "${rowData.supplierProductName}"`);
+        }
+        if (rowData.supplierSku !== undefined && rowData.supplierSku !== (curLink.supplierSku || '')) {
+          rowChanges.push(`รหัสผู้ขาย "${rowData.supplierSku}"`);
+        }
+        if (rowData.isPreferred !== undefined && rowData.isPreferred !== Boolean(curLink.isPreferred)) {
+          rowChanges.push(rowData.isPreferred ? 'ตั้งเป็นผู้จำหน่ายหลัก' : 'ยกเลิกผู้จำหน่ายหลัก');
+        }
+        rowAction = rowChanges.length > 0 ? 'update' : 'unchanged';
+      }
+      return { rowAction, rowChanges, rowBarcodes, rowCost };
+    };
+
+    // 4. Duplicate (product, supplier) check in same file:
+    // Exported files output separate rows when a product had multiple unassigned barcodes. If the user assigns the
+    // SAME supplier to those rows (without conflicting cost / names / command), merge their barcodes into the first row!
+    if (prod && sKey) {
+      const pairKey = `${prod.id}::${sKey}`;
+      const firstIdx = seenPairInFile.get(pairKey);
+      if (firstIdx !== undefined) {
+        const firstRow = out[firstIdx];
+        const fd = firstRow.data;
+        const compatible =
+          firstRow.action !== 'error' &&
+          fd.command === 'upsert' &&
+          d.command === 'upsert' &&
+          (fd.unitCost === undefined || d.unitCost === undefined || fd.unitCost === d.unitCost) &&
+          (fd.supplierProductName === undefined || d.supplierProductName === undefined || fd.supplierProductName === d.supplierProductName) &&
+          (fd.supplierSku === undefined || d.supplierSku === undefined || fd.supplierSku === d.supplierSku) &&
+          (fd.isPreferred === undefined || d.isPreferred === undefined || fd.isPreferred === d.isPreferred);
+
+        if (!compatible) {
+          errors.push(`สินค้านี้กับผู้จำหน่าย "${sName}" ซ้ำกับแถวที่ ${firstRow.rowNo} ในไฟล์เดียวกันและข้อมูลไม่ตรงกัน`);
+        } else if (errors.length === 0) {
+          const baseCodes = fd.supplierBarcodes !== undefined ? fd.supplierBarcodes : prevBarcodes;
+          const extraCodes = d.supplierBarcodes ?? [];
+          const mergedCodes =
+            fd.supplierBarcodes !== undefined || d.supplierBarcodes !== undefined
+              ? [...new Set([...baseCodes, ...extraCodes])]
+              : undefined;
+          const mergedData: ParsedSupplierImportRow = {
+            ...fd,
+            ...(mergedCodes !== undefined ? { supplierBarcodes: mergedCodes } : {}),
+            ...(fd.unitCost === undefined && d.unitCost !== undefined ? { unitCost: d.unitCost } : {}),
+            ...(fd.supplierProductName === undefined && d.supplierProductName !== undefined
+              ? { supplierProductName: d.supplierProductName }
+              : {}),
+            ...(fd.supplierSku === undefined && d.supplierSku !== undefined ? { supplierSku: d.supplierSku } : {}),
+            ...(fd.isPreferred === undefined && d.isPreferred !== undefined ? { isPreferred: d.isPreferred } : {}),
+          };
+          const diff = buildUpsertDiff(mergedData);
+          firstRow.data = mergedData;
+          firstRow.action = diff.rowAction;
+          firstRow.changes = diff.rowChanges;
+          firstRow.barcodes = diff.rowBarcodes;
+          firstRow.unitCost = allowCost ? diff.rowCost : null;
+          firstRow.isNewSupplier = isNewSupplier;
+
+          out.push({
+            rowNo: p.rowNo,
+            action: 'unchanged',
+            errors: [],
+            productId: prod.id,
+            sku: prod.sku || d.sku || '',
+            productName: prod.name || d.productName || '-',
+            matchedBy,
+            supplierId: existingSupplier?.id,
+            supplierName: existingSupplier?.name || sName,
+            isNewSupplier: false,
+            barcodes: d.supplierBarcodes || [],
+            unitCost: allowCost ? (d.unitCost ?? null) : null,
+            costBefore: allowCost ? prevCost : null,
+            changes: [`รวมบาร์โค้ดเข้ากับแถวที่ ${firstRow.rowNo} แล้ว`],
+            data: d,
+          });
+          continue;
+        }
+      } else {
+        seenPairInFile.set(pairKey, out.length);
+      }
+    }
+
     const nextBarcodes = d.supplierBarcodes !== undefined ? d.supplierBarcodes : prevBarcodes;
     const nextCost = d.unitCost !== undefined ? d.unitCost : prevCost;
 
     let action: SupplierPlanAction = 'unchanged';
-    const changes: string[] = [];
+    let changes: string[] = [];
 
     if (errors.length > 0) {
       action = 'error';
@@ -316,36 +413,10 @@ export async function planSupplierImport(
         changes.push('ถอดผู้จำหน่ายออกจากสินค้า');
         if (prevBarcodes.length) changes.push(`ถอดบาร์โค้ด: ${prevBarcodes.join(', ')}`);
       }
-    } else if (!curLink) {
-      action = 'create';
-      if (isNewSupplier) {
-        changes.push('สร้างผู้จำหน่ายใหม่ในระบบ');
-        if (!newSupplierMap.has(sKey)) newSupplierMap.set(sKey, sName);
-      }
-      if (nextCost !== null) changes.push(`ต้นทุน ${fmtMoney(nextCost)}`);
-      if (nextBarcodes.length) changes.push(`บาร์โค้ด: ${nextBarcodes.join(', ')}`);
-      if (d.supplierProductName) changes.push(`ชื่อผู้ขาย: ${d.supplierProductName}`);
-      if (d.supplierSku) changes.push(`รหัสผู้ขาย: ${d.supplierSku}`);
-      if (d.isPreferred) changes.push('ตั้งเป็นผู้จำหน่ายหลัก');
-      if (changes.length === 0) changes.push('ผูกผู้จำหน่ายเข้ากับสินค้า');
     } else {
-      // Compare fields explicitly given in the file
-      if (d.unitCost !== undefined && d.unitCost !== prevCost) {
-        changes.push(`ต้นทุน ${fmtMoney(prevCost)} → ${fmtMoney(d.unitCost)}`);
-      }
-      if (d.supplierBarcodes !== undefined && !sameArray(d.supplierBarcodes, prevBarcodes)) {
-        changes.push(`บาร์โค้ด ${prevBarcodes.length ? prevBarcodes.join(', ') : 'ไม่มี'} → ${d.supplierBarcodes.join(', ')}`);
-      }
-      if (d.supplierProductName !== undefined && d.supplierProductName !== (curLink.supplierProductName || '')) {
-        changes.push(`ชื่อผู้ขาย "${d.supplierProductName}"`);
-      }
-      if (d.supplierSku !== undefined && d.supplierSku !== (curLink.supplierSku || '')) {
-        changes.push(`รหัสผู้ขาย "${d.supplierSku}"`);
-      }
-      if (d.isPreferred !== undefined && d.isPreferred !== Boolean(curLink.isPreferred)) {
-        changes.push(d.isPreferred ? 'ตั้งเป็นผู้จำหน่ายหลัก' : 'ยกเลิกผู้จำหน่ายหลัก');
-      }
-      action = changes.length > 0 ? 'update' : 'unchanged';
+      const diff = buildUpsertDiff(d);
+      action = diff.rowAction;
+      changes = diff.rowChanges;
     }
 
     out.push({

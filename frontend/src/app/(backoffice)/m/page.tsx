@@ -71,28 +71,30 @@ export default function MobileSummaryPage() {
 
   return (
     <>
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-btn border-b border-slate-200 bg-white/95 px-edge backdrop-blur pt-[env(safe-area-inset-top)] box-content">
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[17px] leading-tight font-extrabold text-slate-900" data-testid="mobile-store-name">
-            {storeName}
-          </h1>
-          <p className="truncate text-[12px] text-slate-500">
-            {TABS.find((t) => t.key === tab)?.label}
-            {updatedAt ? ` · อัปเดต ${new Date(updatedAt).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' })}` : ''}
-          </p>
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex h-15 w-full max-w-6xl items-center gap-btn px-edge sm:px-6">
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-[19px] sm:text-[21px] leading-tight font-extrabold text-slate-900" data-testid="mobile-store-name">
+              {storeName}
+            </h1>
+            <p className="truncate text-[13px] sm:text-[14px] text-slate-600">
+              {TABS.find((t) => t.key === tab)?.label}
+              {updatedAt ? ` · อัปเดต ${new Date(updatedAt).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' })}` : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={refresh}
+            aria-label="รีเฟรช"
+            data-testid="mobile-refresh"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-600 active:bg-slate-100 hover:bg-slate-100"
+          >
+            <RefreshCw className={cn('h-5 w-5', loading && 'animate-spin')} />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={refresh}
-          aria-label="รีเฟรช"
-          data-testid="mobile-refresh"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-600 active:bg-slate-100"
-        >
-          <RefreshCw className={cn('h-5 w-5', loading && 'animate-spin')} />
-        </button>
       </header>
 
-      <main className="mx-auto w-full max-w-xl flex-1 px-4 pt-3 pb-[calc(84px+env(safe-area-inset-bottom))]">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 pt-3.5 pb-[calc(88px+env(safe-area-inset-bottom))]">
         {tab === 'sales' && <SalesTab range={range} onRange={setRange} url={salesUrl} />}
         {tab === 'stock' && <StockTab onActiveUrl={onActiveUrl} />}
         {tab === 'bills' && <BillsTab onActiveUrl={onActiveUrl} />}
@@ -113,7 +115,7 @@ export default function MobileSummaryPage() {
         aria-label="เมนูมุมมองมือถือ"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_8px_rgba(15,23,42,0.06)]"
       >
-        <ul className="mx-auto grid max-w-xl grid-cols-4 gap-btn px-edge">
+        <ul className="mx-auto grid max-w-2xl grid-cols-4 gap-btn px-edge">
           {TABS.map(({ key, label, icon: Icon }) => {
             const active = tab === key;
             return (
@@ -123,7 +125,7 @@ export default function MobileSummaryPage() {
                   onClick={() => switchTab(key)}
                   aria-current={active ? 'page' : undefined}
                   data-testid={`tab-${key}`}
-                  className={cn('flex h-16 w-full flex-col items-center justify-center gap-0.5 text-[13px] font-semibold', active ? 'text-indigo-700' : 'text-slate-500')}
+                  className={cn('flex h-17 w-full flex-col items-center justify-center gap-0.5 text-[14px] font-bold', active ? 'text-indigo-700' : 'text-slate-600')}
                 >
                   <span className={cn('flex h-8 w-14 items-center justify-center rounded-full', active && 'bg-indigo-100')}>
                     <Icon className="h-[22px] w-[22px]" aria-hidden />

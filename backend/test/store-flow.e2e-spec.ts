@@ -4552,6 +4552,30 @@ d('store flow (e2e)', () => {
       const p1Final = (await api('get', `/products/${sb.p1.id}`, A).expect(200)).body;
       expect(p1Final.supplierEntries.map((e: any) => e.supplierId)).toEqual([sb.s1.id]);
       await api('get', '/products/barcode/8858880002222', A).expect(404); // exclusive barcode of deleted s2 removed
+
+      // Multi-barcode rows of the SAME (product, supplier) from an unassigned-barcodes export merge cleanly,
+      // while conflicting unitCost values on the same (product, supplier) are flagged as error!
+      const conflictPlan = (await api('post', '/products/supplier-import/preview', A, {
+        rows: [
+          { rowNo: 2, values: { systemId: sb.p1.id, supplierName: sb.s2.name, supplierBarcodes: '8859990001111', unitCost: '25' } },
+          { rowNo: 3, values: { systemId: sb.p1.id, supplierName: sb.s2.name, supplierBarcodes: '8859990002222', unitCost: '28' } },
+        ],
+        costMode: 'none',
+      }).expect(201)).body;
+      expect(conflictPlan.counts.error).toBe(1);
+
+      const mergedRes = (await api('post', '/products/supplier-import', A, {
+        rows: [
+          { rowNo: 2, values: { systemId: sb.p1.id, supplierName: sb.s2.name, supplierBarcodes: '8859990001111', unitCost: '26' } },
+          { rowNo: 3, values: { systemId: sb.p1.id, supplierName: sb.s2.name, supplierBarcodes: '8859990002222' } },
+        ],
+        costMode: 'none',
+      }).expect(201)).body;
+      expect(mergedRes).toMatchObject({ created: 1, unchanged: 1 });
+      const p1Merged = (await api('get', `/products/${sb.p1.id}`, A).expect(200)).body;
+      const s2Merged = p1Merged.supplierEntries.find((e: any) => e.supplierId === sb.s2.id);
+      expect(s2Merged.barcodes).toEqual(['8859990001111', '8859990002222']);
+      expect((await api('get', '/products/barcode/8859990002222', A).expect(200)).body.id).toBe(sb.p1.id);
     });
 
     it('POST /exports/product-suppliers requires manager PIN approval and logs DATA_EXPORT', async () => {

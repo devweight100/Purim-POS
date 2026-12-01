@@ -22,14 +22,14 @@ export function Card({ children, className, ...rest }: { children: ReactNode; cl
 
 export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
-    <div className="mb-2 flex items-center justify-between gap-2">
-      <h2 className="text-[15px] font-bold text-slate-800">{children}</h2>
+    <div className="mb-2.5 flex items-center justify-between gap-2">
+      <h2 className="text-[17px] font-extrabold text-slate-900">{children}</h2>
       {right}
     </div>
   );
 }
 
-/** Thumb-sized toggle chip (>= 44 px high). */
+/** Thumb-sized toggle chip (>= 46 px high). */
 export function Chip({ active, onClick, children, testId }: { active: boolean; onClick: () => void; children: ReactNode; testId?: string }) {
   return (
     <button
@@ -38,7 +38,7 @@ export function Chip({ active, onClick, children, testId }: { active: boolean; o
       data-testid={testId}
       onClick={onClick}
       className={cn(
-        'min-h-11 rounded-full border px-3 text-[15px] font-semibold whitespace-nowrap transition-colors',
+        'min-h-11.5 rounded-full border px-2 sm:px-4 text-[15px] sm:text-[16px] font-bold whitespace-nowrap transition-colors',
         active ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm' : 'border-slate-300 bg-white text-slate-700 active:bg-slate-100',
       )}
     >
@@ -67,7 +67,7 @@ export function ListSkeleton({ rows = 4 }: { rows?: number }) {
 }
 
 export function EmptyState({ children }: { children: ReactNode }) {
-  return <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center text-[15px] text-slate-500">{children}</div>;
+  return <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center text-[16px] font-medium text-slate-600">{children}</div>;
 }
 
 const timeFmt = new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
