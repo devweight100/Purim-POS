@@ -135,6 +135,7 @@ Next.js 16 differs from older versions: read `frontend/AGENTS.md` and `frontend/
 
 ## 7. Where to find things
 
+- `docs/architecture-map.md` — fast structural map of every folder, module, Prisma model, route, store, and recent rounds (read right after `AGENTS.md` to orient quickly).
 - `PROJECT_STATUS.md` — history of every round, rules for future agents, verification log.
 - `docs/ui-style.md` — UI standard. `docs/pos-keyboard-scan.md`, `docs/pos-keys-refresh.md` — POS keys and scanner.
 - `docs/online-shop.md`, `docs/online-orders-flow.md` — LINE shop and back-office online orders.

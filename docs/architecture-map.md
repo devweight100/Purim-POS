@@ -1,0 +1,239 @@
+# Purim POS — Current Architecture & Codebase Map (Fast Onboarding for AI Agents)
+
+> **สำหรับเจ้าของร้าน:** ไฟล์นี้คือแผนผังโครงสร้างโปรแกรมฉบับสมบูรณ์และกระชับ เพื่อให้ Claude หรือ AI ตัวถัดไปเข้าใจโครงสร้างไฟล์ ฐานข้อมูล หน้าจอ และกติกาทั้งหมดได้ในไม่กี่วินาทีโดยไม่ต้องไล่อ่านโค้ดใหม่ทุกไฟล์
+>
+> **For Claude / AI Agents:** Read [AGENTS.md](../AGENTS.md) first (non-negotiable shop rules), then read this file to orient yourself instantly, and read only the specific `docs/<feature>.md` for the area you touch. You do **not** need to read all 190+ KB of `PROJECT_STATUS.md` — section 8 below summarizes the latest state up to **2026-12-02**.
+
+---
+
+## 1. System Topology & Pinned Tech Stack
+
+Purim POS is a **LIVE production** retail POS, inventory, purchasing, accounting, and LINE online-shop system running daily in a Thai shop (toys, construction & general goods).
+
+```
+[Shop LAN]
+  ├── Server PC (Windows Service)
+  │     ├── PostgreSQL 16 (single source of truth)
+  │     ├── NestJS Backend API (:3001, /api/*)
+  │     └── Next.js 16 Web App (:3000, App Router; rewrites /api/* -> :3001)
+  │
+  ├── Client PCs (1..N cashier / back-office terminals)
+  │     └── Electron Desktop Shell (desktop/) -> loads http://<server-ip>:3000
+  │           (bridges terminalId, silent ESC/POS 80mm raster printing, Windows/ES-9920 driver printing, cash drawer kick)
+  │
+  └── Mobile / Tablet (Owner & Staff over Wi-Fi / Tailscale)
+        └── Browser PWA (/m mobile summary + responsive back-office)
+
+[Internet — Strictly Isolated]
+  └── Cloudflare Tunnel -> ONLY /shop/* and /api/public/shop/* (+ /api/public/line/webhook)
+        3-layer isolation: Tunnel config + Next.js proxy.ts + Backend middleware (shared/src/public-exposure.ts)
+```
+
+| Layer | Folder | Stack & Pinned Versions |
+|---|---|---|
+| Shared Business Rules | `shared/src/` | Pure TypeScript imported by **both** `backend/` and `frontend/` (`@shared/*`) |
+| Backend API & DB | `backend/` | NestJS + **Prisma `6.19.3` (PINNED — DO NOT UPGRADE)** + PostgreSQL 16 + Jest |
+| Frontend Web App | `frontend/` | **Next.js `16.3.0`** (App Router, Turbopack), React 19, Zustand, Base UI, Tailwind CSS v4, Vitest, Playwright |
+| Desktop Client | `desktop/` | Electron (`main.js`, `preload.js`) — **avoid modifying unless required**, because changes require reinstalling on every client PC |
+| Windows Installers | `Installer/`, `.github/workflows/release.yml` | GitHub Actions builds 5 release assets when tag `vX.Y.Z` (no dot after `v`) is pushed on `main` |
+
+---
+
+## 2. `shared/src/` — Single Source of Business Logic ("One Rule, One Place")
+
+Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always import from `shared/src/` (`@shared/<file>` in frontend, relative `../../../shared/src/<file>` in backend):
+
+| File | Responsibility |
+|---|---|
+| `money.ts` | Satang-accurate money rounding (`roundSatang` / `round2`) |
+| `qty.ts` | Quantity math in hundredths (`toHund`, `fromHund`, `roundQty`, `addQty`, `subQty`, `mulQty`, max 2 decimals, `DECIMAL_QTY_DISABLED`) |
+| `bangkok-date.ts` | `Asia/Bangkok` (`UTC+7`) day keys (`bangkokDayKey`, `bangkokDayStart`, `DAY_MS`) — never use UTC or local machine midnight |
+| `thai-date.ts` | Thai Buddhist Era (`พ.ศ.`) date/time formatting |
+| `price-level.ts` | Selling price resolution for Levels 1–5 (`ราคา 1..5`), walk-in vs member level, and packaging-unit level pricing |
+| `pricing.ts` | Line discounts, bill discounts, wholesale quantity-step tier pricing, VAT (inclusive/exclusive) |
+| `po-calc.ts` | Purchase Order line totals, unit factors (`qty × unit_factor`), bill discounts, and purchase VAT |
+| `loyalty.ts` | Customer point earning (`member rate > 0 ? member rate : shop rate`) and point redemption math |
+| `doc-number.ts` | Document number formats (`IN`, `SH`, `PO`, `PV`, `SR`, `CL`, `OR`, `DN`, `BN`, `DP`, …) |
+| `product-names.ts` | Store name (`name`), manufacturer name (`manufacturerName`), supplier product name/SKU limits & search matching |
+| `product-supplier-import.ts` | Supplier + cost + multi-barcode Excel import diffing, barcode splitting (`splitBarcodeList`), and duplicate `(product, supplier)` barcode row merging |
+| `product-delete.ts` | Safe product deletion vs disable vs delete-with-replacement rules |
+| `member-import.ts` | Customer/member Excel/CSV import normalization & validation |
+| `online-shop.ts` | LINE LIFF online shop cart/order rules and public price visibility |
+| `public-exposure.ts` | Allowlist of paths permitted through Cloudflare Tunnel (`/shop`, `/api/public/shop/*`, `/api/public/line/webhook`) |
+| `promptpay.ts` | EMVCo PromptPay QR payload + CRC16 generation with locked amount |
+| `receipt-options.ts` | Receipt & slip header/footer/visibility settings normalization |
+| `thai-banks.ts` | Thai bank codes, colours, and bank logo validation |
+
+---
+
+## 3. `backend/` — NestJS Modules, Cross-Cutting Infrastructure & SQL Hot Paths
+
+### 3.1 Cross-Cutting Backend Infrastructure
+- **Entry & Guards (`src/main.ts`, `src/auth/`)**:
+  - Global `/api` prefix, `ValidationPipe({ whitelist: true, transform: true })` (**every new request field MUST be decorated on its DTO or `whitelist: true` strips it!**), `JwtAuthGuard`, `RolesGuard` (`@Roles(...)`, `@RequirePermissions(...)`).
+  - Public-tunnel isolation middleware blocks any non-allowlisted route when `cf-ray` / tunnel headers are present.
+- **Quantity Serialization (`src/common/qty.ts`)**:
+  - Global `QtyResponseInterceptor` walks JSON responses: any Prisma `Decimal` under keys in `QTY_KEYS` (`quantity`, `stock`, `minQuantity`, `lowStockThreshold`, `minStockAlert`, etc.) is converted to a JS `number`; also applies `snapshotName` / `snapshotSku` on historical document lines whose product was replaced (`applyLineSnapshot`).
+- **Transactions (`src/prisma/business-transaction.ts`)**:
+  - Wraps multi-step writes in `businessTransaction(this.prisma, async (tx) => ...)` with retry/timeout safety.
+- **Document Sequences (`src/common/doc-number.ts` + `DocumentCounter` table)**:
+  - Atomic `YYMM` server sequences (`IN2612-0001`, `SH2612-0001`, `PO2612-0001`, …). Picking slips / delivery notes NEVER consume a receipt number or deduct stock.
+- **Realtime SSE (`src/events/`)**:
+  - Broadcasts lightweight invalidation events (`products`, `customers`, `settings`, `online_orders`, `shifts`) to connected POS / back-office clients.
+
+### 3.2 Backend Modules (`backend/src/*`)
+
+| Module | Prefix | Key Files & Notes |
+|---|---|---|
+| `auth` | `/api/auth` | Login (throttled), forced default-password change, staff CRUD, PIN hashing, `tokenVersion` revocation |
+| `approvals` | `/api/approvals` | Manager PIN single-use signed approval tickets (below-cost/floor override, high discount, cash drawer limit, data export) |
+| `products` | `/api/products` | `products.service.ts`: `catalogRows` single-SQL JSON builder (`product-catalog.ts`), `sync` (`pg_current_snapshot` + `product_changes` xid delta sync), `page` (server-paged table + stock filters using `COALESCE(min_stock_alert, lowStockThreshold)`), `lookup` (`/m` stock search), `bulkUpsert` (Excel product import), `previewSupplierImport` / `importSuppliers` (`product-supplier-import.ts`), `replaceAndDelete` (`product-replace.ts`), `cost-visibility.ts` (strips cost fields unless `ADMIN` or `VIEW_COST`) |
+| `categories` | `/api/categories` | Product categories CRUD |
+| `inventory` | `/api/inventory` | `deductFIFO` (allows negative overdraft batch at product/last cost, never selling price), `adjustStock` (audited `STOCK_ADJUST_*`), `getMovementsPage`, `low-stock` |
+| `shifts` | `/api/shifts` | Open/close shift (max 1 open shift per user & per terminal), drawer `cash-movements` (`IN`/`OUT` integrated with `finance/ledger`), `getShiftSummary` & `getShiftHistory` (includes per-bank `transferAccounts` combining POS QR/transfer sales + shift debt collections, plus chronological `cashMovements`) |
+| `orders` | `/api/orders` | `checkout` (idempotent via `clientOrderId`, server recomputes price floor/wholesale/discounts/VAT/points, FIFO stock deduction, ledger posting), bill `edit`, `void`, partial `returns` (`OrderReturn`), server-paged `/orders/page` |
+| `customers` | `/api/customers` | Member CRUD, `customer_changes` delta sync, audited manual point adjustments, member Excel import |
+| `debts` | `/api/debts` | Credit bills (`CustomerDebt`), idempotent debt receipts (`/debts/:id/pay` with `clientPaymentId`, optional `shiftId` assignment so cash/transfer receipts attach to a cashier's shift), receipt cancellation |
+| `claims` | `/api/claims` | Customer claims (`CustomerClaim`), replacement stock / cash refund / credit note, `ClaimInventory` |
+| `suppliers` | `/api/suppliers` | Suppliers CRUD (`ProductSupplier` holds per-supplier `unitCost`, `supplierProductName`, `supplierSku`, and `barcodes: String[]`) |
+| `purchase-orders` | `/api/purchase-orders` | PO CRUD, pack-unit lines (`unitName`, `unitFactor`), receiving into FIFO `StockBatch`, cost updates |
+| `payables` | `/api/payables` | Accounts payable (`PaymentVoucher`) grouping supplier PO bills + debit notes |
+| `supplier-returns` | `/api/supplier-returns` | Returns/claims sent back to suppliers (`SupplierReturnNote`) & supplier credit deductions |
+| `finance` | `/api/finance` | `ledger.ts` (`MoneyAccount`: `CASH_DRAWER`, `CASH_SAFE`, `BANK`, `CARD_CLEARING`; `MoneyTransaction`), `Expense`, `RecurringExpense`, P&L, `BankReconciliation` |
+| `bank-accounts` | `/api/bank-accounts` | Receiving bank accounts, PromptPay IDs, bank logos |
+| `reports` | `/api/reports` | **100% SQL-aggregated in PostgreSQL** (`report-sql.ts`: `sales`, `bestsellers`, `inventory`, `payments`, `customers`, `purchases`, `dashboard`). `report-tabs.ts` is the reference spec — **backend E2E parity tests assert `report-sql.ts` === `report-tabs.ts`!** |
+| `exports` | `/api/exports` | Server-gated Excel/CSV data exports requiring a fresh single-use manager PIN token (`x-export-approval`), logged to `AuditLog` |
+| `documents` | `/api/documents` | Global document search (`F3`) across receipts, shifts, POs, claims, returns, debt payments, online orders |
+| `online-shop` | `/api/online-shop`, `/api/public/shop`, `/api/public/line/webhook` | LINE LIFF customer storefront, member linking (`LineLinkRequest`), staff claim-lock for picking, 1-to-1 POS checkout handoff, LINE Messaging API push notifications & staff group reminders |
+| `settings` | `/api/settings` | `StoreSettings` (store profile, VAT, price-level names, loyalty rates, `lowStockThreshold`, receipt options, POS flow flags) |
+| `server-control` & `version` | `/api/server-control`, `/api/version` | Terminal heartbeats (`/monitor`), database backup (`pg_dump`), client version check |
+
+---
+
+## 4. Database Schema Overview (`backend/prisma/schema.prisma`)
+
+- **40 applied migrations** in `backend/prisma/migrations/` (latest: `20261215000000_product_min_stock_alert`).
+- **Standing DB Rule**: Never edit an existing migration. New migrations must be **additive and safe for live rows** (`NULL` or safe `DEFAULT`). Run `npx prisma generate` and verify `prisma migrate diff` is empty against a freshly migrated DB. `backend/scripts/prepare-database.js` runs `prisma migrate deploy` automatically during server updates.
+- **Core Model Groups (53 models)**:
+  1. **Auth & Audit**: `User`, `ApprovalRequest`, `AuditLog`, `DocumentCounter`
+  2. **Shifts & Drawer**: `Shift`, `CashMovement`
+  3. **Catalog & FIFO Stock**: `Category`, `Product` (includes `priceLevel1..5`, `costPrice`, `minStockAlert`, `isBundle`, `isService`, `isActive`), `ProductBarcode`, `ProductPackagingUnit`, `ProductWholesalePrice`, `ProductImage`, `ProductBundleItem`, `ProductSupplier` (`barcodes String[]`, `unitCost`), `ProductReplacement`, `StockBatch`, `ProductChange` (trigger-populated for delta sync)
+  4. **Sales & AR**: `Order`, `OrderItem` (keeps `snapshotName`/`snapshotSku`), `Payment`, `OrderReturn`, `OrderReturnItem`, `Customer`, `CustomerChange`, `CustomerDebt`, `DebtPayment`
+  5. **Claims**: `CustomerClaim`, `ClaimInventory`, `ClaimFact`, `ReplacementWarranty`
+  6. **Purchasing & AP**: `Supplier`, `PurchaseOrder`, `PurchaseOrderItem`, `PurchaseOrderItemTotal`, `PaymentVoucher`, `PaymentVoucherItem`, `PaymentVoucherDebit`, `SupplierReturnNote`, `SupplierReturnNoteItem`, `SupplierReturnNoteDeduction`
+  7. **Finance**: `BankAccount`, `MoneyAccount`, `MoneyTransaction`, `ExpenseCategory`, `Expense`, `RecurringExpense`, `BankReconciliation`
+  8. **LINE Online Shop**: `OnlineShopConfig`, `LineGroup`, `ShopVisitor`, `LineLinkRequest`, `OnlineOrder`, `OnlineOrderItem`, `OnlineOrderLineLog`
+
+---
+
+## 5. `frontend/` — Next.js 16 App Router, Screens & State
+
+### 5.1 Route Map (`frontend/src/app/`)
+
+1. **Auth & Launcher (`(backoffice)/`)**:
+   - `/login`, `/change-password` — authentication
+   - `/start` — role-aware launcher screen (`หน้าขาย POS` vs `ระบบหลังบ้าน`)
+   - `/pos` — main cashier POS screen (`Touch Screen` card grid + `แบบรายการ` list layout)
+   - `/m` — owner/manager mobile summary (`ยอดขาย`, `สต็อก`, `บิล`, `เพิ่มเติม`)
+   - `/monitor` — live store terminal monitor
+
+2. **Back-Office Main Shell (`(backoffice)/(main)/` with `Sidebar.tsx`, group order fixed by owner)**:
+   - **ภาพรวม & รายงาน**: `/dashboard`, `/reports` (`/sales`, `/bestsellers`, `/inventory`, `/payments`, `/customers`, `/purchases`), `/m`
+   - **สินค้า & คลังสินค้า**:
+     - `/products` — server-paged product & price-level table, `ProductFormDialog` (collapsible sections, 5-step wholesale, per-supplier barcodes & costs), Product Excel import/export, Supplier/Cost/Barcode Excel import/export (`SupplierExcelDialog`)
+     - `/barcode-labels` — **Thermal Barcode Label Studio** for `ES-9920` (`StickerCard.tsx`, `barcode-label-config.ts`: `BARCODE` vs `SKU`, retail + wholesale from `ราคา 2–5` / `ราคาส่งตามจำนวน` / both, font sizes, block ordering, live WYSIWYG preview, `@page` zero-margin print & PDF)
+     - `/inventory` — stock levels, manual adjustments, paged stock-card movements
+     - `/categories`, `/claim-inventory`
+   - **งานขาย & ลูกค้า**:
+     - `/online-orders` — full-screen step workflow for LINE orders (claim, picking slip, handoff to POS)
+     - `/orders` — server-paged sales bill history (**visual priority**: `ลูกค้า` → `ยอดสุทธิ` → `วันที่/เวลา`, with `เลขที่บิล` de-emphasized), A4 Receipt/Tax Invoice & 80mm slip reprint, returns & void
+     - `/customers` — members, price levels, loyalty points, member Excel import
+     - `/debts` — AR ledger, multi-bill A4 Billing Note (`ใบวางบิล`), itemized A4 Statement, debt payment into shift
+     - `/claims` — customer product claims
+     - `/shifts` — **`กะการขาย`** (open + closed shifts, active-shifts banner, `ShiftDetailDialog` with opening/closing cash, payment channels, bank transfers & `cashMovements`, and redesigned `ShiftSummaryPdfModal` 80mm slip)
+   - *Divider*
+   - **จัดซื้อ & ผู้จำหน่าย**: `/purchase-orders` (keyboard PO grid + pack units + multi-page A4 PO PDF), `/payables`, `/supplier-returns`, `/suppliers`
+   - **การเงิน**: `/finance`, `/accounts`, `/approvals`
+   - **ตั้งค่า & ระบบ**: `/settings`, `/users`, `/monitor`
+
+3. **Public LINE Storefront (`app/shop/`, isolated for Cloudflare Tunnel)**:
+   - `/shop`, `/shop/products`, `/shop/cart`, `/shop/checkout`, `/shop/orders`, `/shop/orders/[id]`, `/shop/link`
+
+### 5.2 Key Frontend Subsystems (`frontend/src/lib/` & `components/`)
+- **POS Controller & Scanner (`src/lib/pos/`)**:
+  - `use-pos-controller.ts` orchestrates cart, shift gate, customer price level, keyboard shortcuts (`use-pos-keyboard.ts`), and scanner (`use-pos-scanner.ts`).
+  - `scan-burst.ts` + `use-pos-scan-burst.ts`: global scanner detector (`>= 4` chars `<= 35 ms` apart + `Enter`/`Tab`) routes scans from *anywhere* on `/pos` into add-to-cart without polluting focused inputs or numpads (**Playwright tests typing human input must type slower than 35ms/char or use `.fill()`**).
+  - `PosUnknownScanAlert.tsx` + `unknown-scan-store.ts`: centered `role="alert"` (`pointer-events-none` backdrop, **never** `role="dialog"`) + Web Audio buzzer so missed scans stay visible on screen while subsequent valid scans keep adding to the cart.
+- **Keyboard-First Helpers (`src/lib/keyboard/`, `src/lib/use-row-nav.ts`)**:
+  - `pad-field.ts`, `pad-keys.ts`, `PinPad.tsx`: physical-key digit mapping (works even when Windows is set to Thai Kedmanee layout!).
+  - `enter-submit.ts`: safe `Enter` submission in dialogs (ignores IME composition & key repeat).
+  - `use-row-nav.ts`: `↑/↓` + `Enter` keyboard navigation across back-office `.tbl` tables.
+- **Data Storage Policy**:
+  - **PostgreSQL** is the single source of truth.
+  - **IndexedDB (`offline-db.ts`)**: ONLY offline POS product catalogue cache + offline sales outbox (flushed only when the shift's owner is logged in).
+  - **`localStorage`**: ONLY UI preferences (sidebar state, POS view mode, thermal barcode label layout config `purim_barcode_label_config_v1`, terminal ID fallback).
+
+---
+
+## 6. `desktop/` — Electron Client Bridge
+
+- `main.js` + `preload.js` expose `window.electronAPI` (`getTerminalId`, `setTerminalId`, `getPrinters`, `printSilent`, `kickDrawer`, `getAppVersion`, etc.).
+- **Printing routing (`desktop/print-route.js`)**:
+  - **80mm Slips** (receipts, debt slips, shift summary slips — rendered inside `SlipPaper` at `288px` = `576 dots`): routed through `escpos-raster.js` (1-bit raster image + ESC/POS cut) so Thai fonts never garble on thermal receipt printers.
+  - **A4 Documents & Thermal Barcode Stickers** (`format: 'a4'`): routed through `printViaDriver` in Chromium with `margins: { marginType: 'none' }`, respecting CSS `@page { size: ... }` (used by A4 receipts/POs/billing notes AND `/barcode-labels` custom millimeter `ES-9920` sticker rows!).
+- **Important**: Any edit inside `desktop/` requires the shop owner to reinstall the client setup on every POS PC. Prefer solving features in `frontend/` / `backend/` whenever possible.
+
+---
+
+## 7. UI, Layout & Testing Invariants (Checked by Automated Suites!)
+
+1. **Three Mandatory Viewport Sizes** (zero horizontal scroll & `>= 8px` button gap / `>= 16px` window-edge gap, checked by `e2e/layout.ts` in `13-keyboard-layout.spec.ts`):
+   - `1366×768` (standard POS screen)
+   - `1920×1080` (Full HD)
+   - `1093×614` (`1366×768` at 125% Windows display scaling — watch table column widths here!)
+2. **Unified Table Style (`docs/ui-style.md` & `e2e/28-style-pass.spec.ts`)**:
+   - Back-office tables use `<table className="tbl">` inside `<div className="tbl-wrap">`. Do **not** override `.tbl` header/cell font-size or padding on desktop (`28-style-pass.spec.ts` asserts exact computed styles across sampled pages).
+   - Sidebar group order and `#nav-group-sales` items are asserted in `e2e/13-keyboard-layout.spec.ts`.
+3. **Before/After Screenshots**:
+   - Whenever any UI changes, take **BEFORE** screenshots on old code first, then **AFTER** screenshots at `1366×768`, `1920×1080`, `1093×614` (`deviceScaleFactor: 2`). Never commit `.png` screenshots or build artifacts to Git.
+
+---
+
+## 8. Recent Rounds Snapshot (Up to `2026-12-02`)
+
+- **Latest Git tag on `origin`**: `v1.5.17` → **Next release tag**: `v1.5.18` (no `desktop/` changes pending; server update only, includes additive migration `20261215000000_product_min_stock_alert`).
+- **Completed in recent rounds (`2026-11-28` → `2026-12-02`)**:
+  - Unified product supplier + per-supplier barcodes + cost in `ProductFormDialog` & Supplier Excel import/export (`docs/product-supplier-excel.md`), including automatic barcode merging when duplicate rows in Excel map to the same supplier.
+  - POS `Ctrl+M` member shortcut fix, live debtor & held-bill count badges, A4 Receipt / Billing Note (`ใบวางบิล`) printing, and multi-page PO A4 preview (`docs/pos-debt-a4-po-preview.md`).
+  - Shift multi-bank transfer breakdown + shift-assigned debt collection transfers (`docs/shift-transfer-breakdown.md`).
+  - Mobile `/m` & phone viewport readability overhaul + sticky mobile back-office bar (`docs/mobile-view-layout.md`).
+  - Sales bill history visual priority (`ลูกค้า · ยอดเงิน · วันที่/เวลา` first, `เลขที่บิล` muted) across `/m`, `/orders`, and POS `Ctrl+H` (`docs/bill-history-priority.md`).
+  - **Round 6 (`docs/round6-pos-stock-barcode-shifts.md`)**:
+    1. POS unknown-barcode centered sticky alert + Web Audio buzzer (`PosUnknownScanAlert.tsx`) without blocking subsequent valid scans.
+    2. Per-product `minStockAlert` (`products.min_stock_alert`) persisted and applied across `/products`, `/m`, `/inventory/low-stock`, and SQL/spec reports.
+    3. `WholesaleSection` always renders all 5 step slots even when fewer steps were saved.
+    4. `/barcode-labels` Thermal Barcode Label Studio for `ES-9920` (`BARCODE` vs `SKU`, retail + wholesale price levels/steps, font sizes, block ordering, live preview, `@page` print & PDF).
+    5. `/shifts` upgraded to **`กะการขาย`** (open vs closed status, active-shifts banner, `ShiftDetailDialog` with `cashMovements`).
+    6. `ShiftSummaryPdfModal` 80mm slip redesigned: single unified transfer section (`เงินโอนเข้าบัญชีรวม`), shows `accountName` (**never** `accountNumber`), larger `13px–15px` typography.
+
+---
+
+## 9. Fast Verification Cheat Sheet
+
+```bash
+# 1. Backend (from backend/)
+npx tsc --noEmit -p tsconfig.json
+npx jest
+# Verify schema vs migrations on an empty test DB, then run full backend E2E (165 tests):
+DATABASE_URL=postgresql://postgres@localhost:5432/pos_e2e_test npm run test:e2e
+
+# 2. Frontend (from frontend/)
+npx tsc --noEmit
+npm run lint                                              # must stay at 0 errors
+npx vitest run
+API_INTERNAL_URL=http://127.0.0.1:3001 npx next build
+DATABASE_URL=postgresql://postgres@localhost:5432/pos_pw_test npm run test:e2e
+
+# 3. Desktop (from desktop/)
+npm test
+```
