@@ -352,6 +352,19 @@ export class ShiftsService {
     });
   }
 
+  private formatShiftCashMovements(shift: any) {
+    return [...(shift.cashMovements || [])]
+      .sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+      .map((m: any) => ({
+        id: m.id,
+        type: String(m.type || 'IN'),
+        category: String(m.category || 'GENERAL'),
+        amount: round2(Number(m.amount) || 0),
+        reason: String(m.reason || ''),
+        createdAt: m.createdAt instanceof Date ? m.createdAt.toISOString() : String(m.createdAt || ''),
+      }));
+  }
+
   async getShiftSummary(shiftId: string, db: any = this.prisma) {
     const shift = await db.shift.findUnique({
       where: { id: shiftId },
@@ -369,6 +382,8 @@ export class ShiftsService {
     return {
       shift,
       shiftCode: shift.shiftNumber,
+      terminalId: shift.terminalId || null,
+      cashMovements: this.formatShiftCashMovements(shift),
       ...f,
     };
   }
@@ -661,6 +676,7 @@ export class ShiftsService {
         shiftCode: shift.shiftNumber,
         shiftId: shift.shiftNumber || shift.id,
         userId: shift.userId,
+        terminalId: shift.terminalId || null,
         openedAt: shift.openedAt.toISOString(),
         closedAt: shift.closedAt ? shift.closedAt.toISOString() : null,
         isOpen,
@@ -676,6 +692,7 @@ export class ShiftsService {
         cashInAmount: f.cashIn,
         cashOutAmount: f.cashOut,
         cashRefundAmount: f.cashRefunds,
+        cashMovements: this.formatShiftCashMovements(shift),
         status: isOpen ? 'OPEN' : difference === 0 || difference === null ? 'BALANCED' : difference < 0 ? 'SHORT' : 'OVER',
         note: shift.note || '',
       };

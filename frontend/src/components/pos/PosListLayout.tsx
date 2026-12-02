@@ -22,6 +22,7 @@ import { SelectUnitModal } from './SelectUnitModal';
 import { RedeemPointsModal } from './RedeemPointsModal';
 import { Customer, useCustomerById, calculateEarnedPoints } from '@/lib/customer-service';
 import { convertThaiToEnBarcode } from '@/lib/thai-barcode-converter';
+import { reportUnknownBarcodeScan } from '@/lib/store/unknown-scan-store';
 import { toast } from 'sonner';
 import { PosLogoutButton } from '@/components/pos/PosLogoutButton';
 import { PosRefreshButton } from '@/components/pos/PosRefreshButton';
@@ -172,8 +173,7 @@ export function PosListLayout({
       setIsSearchOpen(false);
       resetSearchSelection();
     } else {
-      const thaiHint = convertedCode !== raw ? ` (ลองแปลงจากแป้นไทยเป็น "${convertedCode}" แล้ว)` : '';
-      toast.error(`❌ ไม่พบสินค้าบาร์โค้ด: "${raw}"${thaiHint}`);
+      reportUnknownBarcodeScan(raw, convertedCode);
     }
 
     setScannerInputValue('');
@@ -277,6 +277,11 @@ export function PosListLayout({
         const availableUnits = getProductAvailableUnits(p);
         const targetUnit = availableUnits[unitIndex] || getDefaultSelectedUnit(p, availableUnits, searchQuery);
         handleSelectProduct(p, targetUnit);
+      } else if (!/\s/.test(raw) && raw.length >= 4) {
+        reportUnknownBarcodeScan(raw, convertThaiToEnBarcode(raw));
+        setSearchQuery('');
+        setIsSearchOpen(false);
+        resetSearchSelection();
       } else {
         toast.error(`ไม่พบสินค้า: ${raw}`);
       }

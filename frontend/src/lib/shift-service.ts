@@ -30,10 +30,13 @@ export function mapServerShiftToSummary(s: ApiShiftLike): ShiftSummaryData {
       : expectedCash;
 
   return {
+    id: s.id,
     shiftId: s.shiftCode || s.shiftNumber || s.shiftId || s.id,
     shiftCode: s.shiftCode || s.code || s.shiftNumber || undefined,
     status: s.status,
     isOpen: !!isOpen,
+    terminalId: s.terminalId || null,
+    note: s.note || '',
     cashInExcludesDebt: s.otherCashIn !== undefined,
     userId: s.userId,
     userName: s.userName || s.user?.fullName || 'พนักงานขาย',
@@ -79,6 +82,16 @@ export function mapServerShiftToSummary(s: ApiShiftLike): ShiftSummaryData {
     cashOut,
     cashRefunds,
     claimRefundCount,
+    cashMovements: Array.isArray(s.cashMovements)
+      ? s.cashMovements.map((m) => ({
+          id: m.id,
+          type: m.type,
+          category: m.category || 'GENERAL',
+          amount: Number(m.amount) || 0,
+          reason: m.reason || '',
+          createdAt: m.createdAt,
+        }))
+      : undefined,
     orderCount: Number(s.orderCount ?? s.ordersCount) || 0,
     voidCount: Number(s.voidCount) || 0,
     expectedCash,

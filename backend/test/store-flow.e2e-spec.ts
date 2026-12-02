@@ -4709,5 +4709,104 @@ d('store flow (e2e)', () => {
     });
   });
 
+  describe('Round 6: per-product minStockAlert & shift cashMovements', () => {
+    it('persists per-product minStockAlert and applies it across /products/page, /products/lookup, /inventory/low-stock, and /reports', async () => {
+      const tag = `R6M${Date.now().toString().slice(-6)}`;
+      // Store global threshold defaults to 5; create product with stock = 12 and minStockAlert = 15 -> must be low stock!
+      const pHigh = (
+        await api('post', '/products', A, {
+          name: `สินค้าเตือนสูง ${tag}`,
+          sku: `${tag}-HI`,
+          basePrice: 100,
+          priceLevel1: 100,
+          costPrice: 50,
+          stockQuantity: 12,
+          minStockAlert: 15,
+        }).expect(201)
+      ).body;
+      expect(pHigh.minStockAlert).toBe(15);
+
+      // Product with stock = 3 and minStockAlert = 1 -> NOT low stock (even though 3 <= global 5)!
+      const pLowAlert = (
+        await api('post', '/products', A, {
+          name: `สินค้าเตือนต่ำ ${tag}`,
+          sku: `${tag}-LO`,
+          basePrice: 80,
+          priceLevel1: 80,
+          costPrice: 40,
+          stockQuantity: 3,
+          minStockAlert: 1,
+        }).expect(201)
+      ).body;
+      expect(pLowAlert.minStockAlert).toBe(1);
+
+      // Catalogue row (GET /products) matches GET /products/:id
+      const catList = (await api('get', `/products?search=${encodeURIComponent(tag)}`, A).expect(200)).body;
+      expect(catList.find((x: any) => x.id === pHigh.id)?.minStockAlert).toBe(15);
+      expect(catList.find((x: any) => x.id === pLowAlert.id)?.minStockAlert).toBe(1);
+
+      // /products/page?stock=low includes pHigh (12 <= 15) and excludes pLowAlert (3 > 1)
+      const lowPage = (await api('get', `/products/page?stock=low&q=${encodeURIComponent(tag)}`, A).expect(200)).body;
+      const lowIds = lowPage.data.map((r: any) => r.id);
+      expect(lowIds).toContain(pHigh.id);
+      expect(lowIds).not.toContain(pLowAlert.id);
+
+      // /products/lookup?filter=low includes pHigh and excludes pLowAlert
+      const lookupLow = (await api('get', `/products/lookup?filter=low&q=${encodeURIComponent(tag)}`, A).expect(200)).body;
+      const lookupIds = lookupLow.data.map((r: any) => r.id);
+      expect(lookupIds).toContain(pHigh.id);
+      expect(lookupIds).not.toContain(pLowAlert.id);
+
+      // /inventory/low-stock includes pHigh and excludes pLowAlert
+      const invLow = (await api('get', '/inventory/low-stock', A).expect(200)).body;
+      expect(invLow.some((r: any) => r.id === pHigh.id)).toBe(true);
+      expect(invLow.some((r: any) => r.id === pLowAlert.id)).toBe(false);
+
+      // /reports/tabs?tab=inventory&list=lowstock includes pHigh and excludes pLowAlert
+      const repInv = (
+        await api('get', `/reports/tabs?tab=inventory&list=lowstock&q=${encodeURIComponent(tag)}`, A).expect(200)
+      ).body.inventory;
+      expect(repInv.items.some((r: any) => r.id === pHigh.id)).toBe(true);
+      expect(repInv.items.some((r: any) => r.id === pLowAlert.id)).toBe(false);
+
+      // Clearing minStockAlert with null falls back to store global threshold (stock 12 > 5 -> no longer low)
+      const cleared = (await api('patch', `/products/${pHigh.id}`, A, { minStockAlert: null }).expect(200)).body;
+      expect(cleared.minStockAlert).toBeNull();
+      const lowAfterClear = (await api('get', `/products/page?stock=low&q=${encodeURIComponent(tag)}`, A).expect(200)).body;
+      expect(lowAfterClear.data.some((r: any) => r.id === pHigh.id)).toBe(false);
+    });
+
+    it('returns chronological cashMovements in /shifts/:id/summary and /shifts/history', async () => {
+      const term = `r6-cm-${Date.now()}`;
+      const sh = (await api('post', '/shifts/open', A, { startingCash: 1000, terminalId: term }).expect(201)).body.shift;
+      await api('post', `/shifts/${sh.id}/cash-movements`, A, {
+        type: 'in',
+        amount: 250,
+        purpose: 'OTHER',
+        reason: 'เติมเหรียญทอน',
+        clientMovementId: randomUUID(),
+      }).expect(201);
+      await api('post', `/shifts/${sh.id}/cash-movements`, A, {
+        type: 'out',
+        amount: 80,
+        purpose: 'OTHER',
+        reason: 'ซื้อน้ำดื่ม',
+        clientMovementId: randomUUID(),
+      }).expect(201);
+
+      const summary = (await api('get', `/shifts/${sh.id}/summary`, A).expect(200)).body;
+      expect(summary.cashMovements).toHaveLength(2);
+      expect(summary.cashMovements[0]).toMatchObject({ type: 'IN', amount: 250, reason: 'เติมเหรียญทอน' });
+      expect(summary.cashMovements[1]).toMatchObject({ type: 'OUT', amount: 80, reason: 'ซื้อน้ำดื่ม' });
+
+      const hist = (await api('get', `/shifts/history?search=${encodeURIComponent(sh.shiftNumber)}`, A).expect(200)).body;
+      const row = hist.data.find((r: any) => r.id === sh.id);
+      expect(row.isOpen).toBe(true);
+      expect(row.cashMovements).toHaveLength(2);
+      await api('post', `/shifts/${sh.id}/close`, A, { actualCash: summary.expectedCash }).expect(201);
+    });
+  });
+
 });
+
 

@@ -80,8 +80,8 @@ export function CloseShiftModal({ open, onOpenChange }: CloseShiftModalProps) {
 
     const availableBanks = loadBankAccounts();
     const defaultBankLabel = availableBanks.length > 0
-      ? `${availableBanks[0].bankName} (${availableBanks[0].accountNumber})`
-      : 'บัญชีโอนเงิน / QR (หลัก)';
+      ? (availableBanks[0].accountName?.trim() || availableBanks[0].bankName)
+      : 'บัญชีรับโอนหลัก';
 
     const totalQrTransferSales = (currentShift.qrSales || 0) + (currentShift.transferSales || 0);
     const offlineBreakdown: BankAccountBreakdownItem[] = totalQrTransferSales > 0

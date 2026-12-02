@@ -8,6 +8,7 @@ export interface ElectronAPI {
   getAppVersion?: () => Promise<string>;
   saveConfig?: (config: { printerName?: string; kickMethod?: string }) => Promise<unknown>;
   kickDrawer?: (options: { printerName?: string; method?: string }) => Promise<{ success?: boolean; printer?: string; output?: string; error?: string } | null>;
+  getPrinters?: () => Promise<Array<{ name: string; displayName?: string; isDefault?: boolean }>>;
   printSilent?: (options: { html: string; printerName?: string; showDialog?: boolean; format?: string }) => Promise<unknown>;
 }
 

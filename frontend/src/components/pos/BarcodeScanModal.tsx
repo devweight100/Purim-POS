@@ -6,6 +6,7 @@ import { ScanLine } from 'lucide-react';
 import { sellableProducts, useProductStore } from '@/lib/store/product-store';
 import { getProductPackagingUnits } from '@/lib/cart-pricing';
 import { convertThaiToEnBarcode } from '@/lib/thai-barcode-converter';
+import { reportUnknownBarcodeScan } from '@/lib/store/unknown-scan-store';
 import { toast } from 'sonner';
 import { useHasChanged } from '@/lib/pos/use-has-changed';
 import { addToCart } from '@/lib/pos/pos-add';
@@ -63,7 +64,7 @@ export function BarcodeScanModal({ open, onOpenChange }: BarcodeScanModalProps) 
       addToCart(product, u, { onAdded: () => toast.success(`เพิ่ม ${product.name} (${u.unitName}) ลงตะกร้าแล้ว`) });
       setBarcode('');
     } else {
-      toast.error('ไม่พบสินค้าจากบาร์โค้ดนี้');
+      reportUnknownBarcodeScan(raw, convertThaiToEnBarcode(raw));
       setBarcode('');
     }
   };

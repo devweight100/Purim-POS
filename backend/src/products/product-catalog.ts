@@ -29,6 +29,7 @@ export const catalogSelect = {
   priceLevel3: true,
   priceLevel4: true,
   priceLevel5: true,
+  minStockAlert: true,
   unit: true,
   imageUrl: true,
   isBundle: true,

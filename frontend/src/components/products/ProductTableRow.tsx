@@ -2,8 +2,9 @@
 
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import { Fragment, type HTMLAttributes } from "react";
+import { useRouter } from "next/navigation";
 import { ROW_NAV_CLASS } from "@/lib/use-row-nav";
-import { ChevronRight, ClipboardList, Copy, Pencil, Power, PowerOff, SlidersHorizontal, Trash2 } from "lucide-react";
+import { ChevronRight, ClipboardList, Copy, Pencil, Power, PowerOff, SlidersHorizontal, Trash2, Barcode } from "lucide-react";
 import { RowActionsMenu } from "@/components/common/RowActionsMenu";
 import type { ProductActions } from "./useProductActions";
 import { TableCell, TableRow } from "@/components/ui/table";
@@ -53,6 +54,7 @@ export function ProductTableRow({
   /** keyboard / click handlers of the shared row pattern (useRowNav) */
   rowNav: HTMLAttributes<HTMLTableRowElement>;
 }) {
+  const router = useRouter();
   const stock = p.stock ?? 0;
   // the cost typed in the product form, else the cost of the stock on hand - never the selling price (BUG-05)
   const unitCostOf = displayUnitCost(p);
@@ -164,6 +166,7 @@ export function ProductTableRow({
               testId="product-actions"
               actions={[
                 { label: "แก้ไข", icon: Pencil, onSelect: onEdit, testId: "product-action-edit" },
+                { label: "พิมพ์สติ๊กเกอร์บาร์โค้ด", icon: Barcode, onSelect: () => router.push(`/barcode-labels?productId=${encodeURIComponent(p.id)}`), testId: "product-action-barcode" },
                 { label: "สต็อกการ์ด / ประวัติความเคลื่อนไหว", icon: ClipboardList, onSelect: () => actions.stockCard(p), hidden: p.isBundle, testId: "product-action-card" },
                 { label: "ปรับสต็อก", icon: SlidersHorizontal, onSelect: () => actions.adjustStock(p), hidden: p.isBundle, testId: "product-action-adjust" },
                 { label: "สร้างสินค้าคล้ายกัน", icon: Copy, onSelect: () => actions.duplicate(p), testId: "product-action-duplicate" },

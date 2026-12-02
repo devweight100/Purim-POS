@@ -13,7 +13,7 @@ import { deleteCheck, inUseMessage, stockWarning, type DeleteBlocker, type Delet
 import { cleanNameField, type NameField } from '../../../shared/src/product-names';
 import { MAX_BARCODE_LENGTH, splitBarcodeList } from '../../../shared/src/product-supplier-import';
 import { LOOKUP_FILTERS, type LookupFilter, packChain, priceLevels, rankCandidates, searchTokens, stockLevel } from './product-lookup';
-import { addQty, assertQtyAllowed, decimalQtyAllowed, fromHund, hasMax2Decimals, qn, roundQty, toHund } from '../common/qty';
+import { addQty, assertQtyAllowed, decimalQtyAllowed, fromHund, hasMax2Decimals, MAX_QTY, qn, roundQty, toHund } from '../common/qty';
 import {
   CHANGE_LOG_KEEP_MS, cleanThumb, cursorUsable, decodeCursor, decodeImageDataUrl, encodeCursor, toCatalogRow,
   type CatalogProduct, type CatalogRow,
@@ -112,6 +112,17 @@ export class ProductsService {
       if (data[key] === null && key.startsWith('priceLevel')) continue;
       if (data[key] === null && key === 'costPrice') { data[key] = 0; continue; }
       data[key] = parsePrice(data[key], PRICE_LABELS[key]);
+    }
+    if (data.minStockAlert !== undefined) {
+      if (data.minStockAlert === null || data.minStockAlert === '') {
+        data.minStockAlert = null;
+      } else {
+        const n = Number(data.minStockAlert);
+        if (!Number.isFinite(n) || n < 0 || !hasMax2Decimals(n) || n > MAX_QTY) {
+          throw new BadRequestException('จำนวนสต็อกเตือนใกล้หมดต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป');
+        }
+        data.minStockAlert = roundQty(n);
+      }
     }
     if (data.categoryId === '') data.categoryId = null;
     if (typeof data.categoryId === 'string') data.categoryId = data.categoryId.trim() || null;
@@ -714,10 +725,10 @@ export class ProductsService {
     // service lines (ค่าส่ง) hold no stock: never in a stock filter
     if (stock !== 'all') conds.push(Prisma.sql`NOT x.is_service`);
     if (stock === 'out') conds.push(Prisma.sql`x.stock = 0`);
-    if (stock === 'low') conds.push(Prisma.sql`x.stock > 0 AND x.stock <= ${threshold}`);
-    if (stock === 'normal') conds.push(Prisma.sql`x.stock > ${threshold}`);
+    if (stock === 'low') conds.push(Prisma.sql`x.stock > 0 AND x.stock <= COALESCE(x.min_stock_alert, ${threshold})`);
+    if (stock === 'normal') conds.push(Prisma.sql`x.stock > COALESCE(x.min_stock_alert, ${threshold})`);
     if (stock === 'negative') conds.push(Prisma.sql`x.stock < 0`);
-    if (stock === 'reorder') conds.push(Prisma.sql`x.stock <= ${threshold}`);
+    if (stock === 'reorder') conds.push(Prisma.sql`x.stock <= COALESCE(x.min_stock_alert, ${threshold})`);
     if (stock === 'instock') conds.push(Prisma.sql`x.stock > 0`);
     if (stock === 'nostock') conds.push(Prisma.sql`x.stock <= 0`);
     const where = conds.length ? Prisma.sql`WHERE ${Prisma.join(conds, ' AND ')}` : Prisma.empty;
@@ -733,7 +744,7 @@ export class ProductsService {
                MIN(floor(COALESCE(s.q, 0) / COALESCE(NULLIF(bi.quantity, 0), 1) + 0.000000001)) AS q
              FROM product_bundle_items bi LEFT JOIN s ON s.product_id = bi.child_product_id GROUP BY bi.bundle_product_id),
       x AS (SELECT p.id, p.name, p.sku, p.manufacturer_name, p.category_id, p.base_price, p.cost_price, p.price_level_1, p.price_level_2, p.price_level_3,
-              p.price_level_4, p.price_level_5, p.created_at AS pos, p.is_bundle, p.is_service, p.is_active, NULLIF(s.avg_cost, 0) AS avg_cost,
+              p.price_level_4, p.price_level_5, p.min_stock_alert, p.created_at AS pos, p.is_bundle, p.is_service, p.is_active, NULLIF(s.avg_cost, 0) AS avg_cost,
               CASE WHEN p.is_bundle AND bs.pid IS NOT NULL THEN bs.q ELSE COALESCE(s.q, 0) END AS stock
             FROM products p LEFT JOIN s ON s.product_id = p.id LEFT JOIN bs ON bs.pid = p.id)`;
     const rows = await this.prisma.$queryRaw<{ id: string; total: number; unit_cost: string | null }[]>`${withX}
@@ -748,7 +759,7 @@ export class ProductsService {
         SELECT count(*)::text AS "totalItems", COALESCE(sum(x.stock), 0)::text AS "totalBaseUnits",
           COALESCE(sum(CASE WHEN ${!!opts.canViewCost} AND NOT x.is_bundle AND x.stock > 0
             THEN x.stock * COALESCE(x.avg_cost, x.cost_price, 0) ELSE 0 END), 0)::text AS "totalValuation",
-          count(*) FILTER (WHERE NOT x.is_service AND x.stock > 0 AND x.stock <= ${threshold})::text AS "lowStockCount",
+          count(*) FILTER (WHERE NOT x.is_service AND x.stock > 0 AND x.stock <= COALESCE(x.min_stock_alert, ${threshold}))::text AS "lowStockCount",
           count(*) FILTER (WHERE NOT x.is_service AND x.stock = 0)::text AS "outOfStockCount",
           count(*) FILTER (WHERE NOT x.is_service AND x.stock < 0)::text AS "negativeStockCount"
         FROM x`;
@@ -838,6 +849,7 @@ export class ProductsService {
         p.base_price AS "basePrice", p.cost_price AS "costPrice",
         p.price_level_1 AS "priceLevel1", p.price_level_2 AS "priceLevel2", p.price_level_3 AS "priceLevel3",
         p.price_level_4 AS "priceLevel4", p.price_level_5 AS "priceLevel5",
+        p.min_stock_alert AS "minStockAlert",
         p.unit, p.image_url AS "imageUrl", p.is_bundle AS "isBundle", p.is_service AS "isService", p.is_active AS "isActive",
         p.created_at AS "createdAt", p.updated_at AS "updatedAt",
         COALESCE(bc.j, '[]'::json) AS barcodes, COALESCE(pu.j, '[]'::json) AS "packagingUnits",
@@ -969,8 +981,9 @@ export class ProductsService {
     const whereSql = Prisma.join([Prisma.sql`p.is_active`, ...tokenConds], ' AND ');
     const [settings, rawRows, sums] = await Promise.all([
       this.prisma.storeSettings.findFirst({ select: { lowStockThreshold: true } }),
-      this.prisma.$queryRaw<{ id: string; name: string; sku: string; isBundle: boolean; barcodes: string[] | null; bundleItems: { childProductId: string; quantity: string }[] | null }[]>`
+      this.prisma.$queryRaw<{ id: string; name: string; sku: string; isBundle: boolean; minStockAlert: string | null; barcodes: string[] | null; bundleItems: { childProductId: string; quantity: string }[] | null }[]>`
         SELECT p.id, p.name, p.sku, (p.is_bundle OR p.is_service) AS "isBundle", -- no stock of its own
+          p.min_stock_alert::text AS "minStockAlert",
           (SELECT array_agg(b.barcode ORDER BY b.created_at, b.id) FROM product_barcodes b WHERE b.product_id = p.id) AS barcodes,
           (SELECT json_agg(json_build_object('childProductId', bi.child_product_id, 'quantity', bi.quantity::text))
              FROM product_bundle_items bi WHERE bi.bundle_product_id = p.id) AS "bundleItems"
@@ -981,26 +994,30 @@ export class ProductsService {
     const rows = rawRows.map((r) => ({ ...r, barcodes: r.barcodes || [], bundleItems: r.bundleItems || [] }));
     const thresholdRaw = Number(settings?.lowStockThreshold);
     const threshold = Number.isFinite(thresholdRaw) && thresholdRaw >= 0 ? thresholdRaw : 5;
+    const effThreshold = (r: { minStockAlert?: string | number | null }) =>
+      r.minStockAlert !== null && r.minStockAlert !== undefined && r.minStockAlert !== '' && Number.isFinite(Number(r.minStockAlert))
+        ? Number(r.minStockAlert)
+        : threshold;
     const stockOf = new Map(sums.map((s) => [s.product_id, roundQty(Number(s.qty || 0))]));
     const stockFor = (r: (typeof rows)[number]): number => {
       if (!r.isBundle || r.bundleItems.length === 0) return stockOf.get(r.id) || 0;
       return Math.max(0, Math.min(...r.bundleItems.map((bi) => Math.floor((stockOf.get(bi.childProductId) || 0) / (qn(bi.quantity) || 1) + 1e-9))));
     };
-    const candidates = rows.map((r) => ({ ...r, stock: stockFor(r) }));
+    const candidates = rows.map((r) => ({ ...r, stock: stockFor(r), itemThreshold: effThreshold(r) }));
     const counts = { all: candidates.length, low: 0, out: 0 };
     for (const c of candidates) {
       if (c.isBundle) continue;
-      const lv = stockLevel(c.stock, threshold);
+      const lv = stockLevel(c.stock, c.itemThreshold);
       if (lv === 'low') counts.low++;
       else if (lv === 'out') counts.out++;
     }
-    const filtered = filter === 'all' ? candidates : candidates.filter((c) => !c.isBundle && stockLevel(c.stock, threshold) === filter);
+    const filtered = filter === 'all' ? candidates : candidates.filter((c) => !c.isBundle && stockLevel(c.stock, c.itemThreshold) === filter);
     const ranked = rankCandidates(filtered, opts.q || '');
     const pageRows = ranked.slice((page - 1) * limit, page * limit);
     const details = await this.prisma.product.findMany({
       where: { id: { in: pageRows.map((r) => r.id) } },
       select: {
-        id: true, name: true, sku: true, manufacturerName: true, unit: true, isBundle: true, basePrice: true, costPrice: true,
+        id: true, name: true, sku: true, manufacturerName: true, unit: true, isBundle: true, basePrice: true, costPrice: true, minStockAlert: true,
         suppliers: { select: { supplierId: true, supplierProductName: true, supplierSku: true }, orderBy: [{ isPreferred: 'desc' }, { createdAt: 'asc' }] },
         priceLevel1: true, priceLevel2: true, priceLevel3: true, priceLevel4: true, priceLevel5: true,
         category: { select: { name: true } },
@@ -1024,7 +1041,8 @@ export class ProductsService {
         isBundle: d.isBundle,
         barcodes: r.barcodes,
         stock: r.stock,
-        stockLevel: d.isBundle ? null : stockLevel(r.stock, threshold),
+        minStockAlert: d.minStockAlert !== null && d.minStockAlert !== undefined ? Number(d.minStockAlert) : null,
+        stockLevel: d.isBundle ? null : stockLevel(r.stock, r.itemThreshold),
         prices: priceLevels(d as unknown as Record<string, unknown>, d.basePrice),
         packs: packChain(d.packagingUnits as unknown as { name: string; qtyPerPrev: number; barcode: string | null }[]),
         wholesalePrices: d.wholesalePrices.map((w) => ({ minQuantity: Number(w.minQuantity), unitPrice: Number(w.unitPrice) })),

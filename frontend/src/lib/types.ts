@@ -721,12 +721,23 @@ export interface ApiShiftFigures {
   expectedCash?: number;
   orderCount?: number;
   voidCount?: number;
+  cashMovements?: ShiftCashMovementItem[];
+}
+
+export interface ShiftCashMovementItem {
+  id: string;
+  type: 'IN' | 'OUT' | string;
+  category: string;
+  amount: number;
+  reason: string;
+  createdAt: string;
 }
 
 /** GET /shifts/current, POST /shifts/open, GET /shifts/:id/summary */
 export interface ApiShiftSummary extends ApiShiftFigures {
   shift: ApiShiftRecord;
   shiftCode?: string | null;
+  terminalId?: string | null;
   status?: string;
 }
 
@@ -743,6 +754,8 @@ export interface ApiShiftLike extends ApiShiftFigures {
   userId?: string;
   userName?: string;
   user?: { id?: string; fullName?: string } | null;
+  terminalId?: string | null;
+  note?: string | null;
   status?: string;
   shiftStatus?: string;
   isOpen?: boolean;

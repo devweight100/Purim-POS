@@ -13,6 +13,7 @@ import type { PosVariant } from './pos-variant';
 import { usePosStart } from './pos-add';
 import { pendingAsks } from '@/lib/ask-dialog';
 import { addToCart } from '@/lib/pos/pos-add';
+import { reportUnknownBarcodeScan } from '@/lib/store/unknown-scan-store';
 
 interface PosScannerOptions {
   variant: PosVariant;
@@ -73,8 +74,7 @@ export function usePosScanner({ variant, products, blocked, onProductAdded }: Po
         toast.info(`🔍 ตรวจพบบาร์โค้ดเอกสาร: ${docCode.toUpperCase()} เปิดหน้าค้นหาทันที...`);
         useDocumentSearchStore.getState().openSearch(docCode.toUpperCase());
       } else {
-        const thaiHint = convertedCode !== raw ? ` (ลองแปลงจากแป้นไทยเป็น "${convertedCode}" แล้ว)` : '';
-        toast.error(`❌ ไม่พบสินค้าบาร์โค้ด: "${raw}"${thaiHint}`);
+        reportUnknownBarcodeScan(raw, convertedCode);
       }
     }
 

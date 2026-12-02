@@ -517,7 +517,11 @@ export function calculateInventoryValuationReport(
     const lastReceived = options.lastReceivedAtByProduct?.[p.id] ? new Date(options.lastReceivedAtByProduct[p.id] as string).getTime() : 0;
     const daysSinceLastReceipt = lastReceived > 0 ? Math.floor((nowTime - lastReceived) / 86400000) : 999;
     const isDeadstock = stock > 0 && daysSinceLastSale >= deadDays && daysSinceLastReceipt >= deadDays;
-    const isLowStock = stock <= threshold;
+    const itemThreshold =
+      p.minStockAlert !== null && p.minStockAlert !== undefined && p.minStockAlert !== '' && Number.isFinite(Number(p.minStockAlert))
+        ? Number(p.minStockAlert)
+        : threshold;
+    const isLowStock = stock <= itemThreshold;
 
     totalProducts += 1;
     totalStockPieces += stock;

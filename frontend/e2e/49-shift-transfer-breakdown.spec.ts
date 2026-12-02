@@ -158,21 +158,15 @@ test('mid-shift summary on /shifts and POS close-shift flow show per-bank transf
   const midSlip = page.getByRole('dialog').filter({ hasText: 'ใบสรุปปิดกะ' });
   await expect(midSlip).toBeVisible();
   const midText = (await midSlip.innerText()).replace(/\s+/g, ' ');
-  // Sales breakdown per bank: KBANK 450.00, SCB 750.00
-  expect(midText).toContain(`ธนาคารกสิกรไทย (KBANK) (${BANK_A_NO}) 450.00`);
-  expect(midText).toContain(`ธนาคารไทยพาณิชย์ (SCB) (${BANK_B_NO}) 750.00`);
-  // Debt transfer breakdown per bank: KBANK 200.00, SCB 500.00
-  expect(midText).toContain(`ธนาคารกสิกรไทย (KBANK) (${BANK_A_NO}) 200.00`);
-  expect(midText).toContain(`ธนาคารไทยพาณิชย์ (SCB) (${BANK_B_NO}) 500.00`);
-  // Combined transfer summary section: 1,200.00 sales + 700.00 debt = 1,900.00 grand total (KBANK 650.00 + SCB 1,250.00)
-  expect(midText).toContain('สรุปเงินโอนเข้าบัญชีในกะนี้');
-  expect(midText).toContain('โอนจากการขายหน้าร้าน 1,200.00');
-  expect(midText).toContain('โอนรับชำระลูกหนี้เข้ากะนี้ 700.00');
-  expect(midText).toContain(`ธนาคารกสิกรไทย (KBANK) (${BANK_A_NO}) 650.00`);
-  expect(midText).toContain('(ขาย 450.00 + รับหนี้ 200.00)');
-  expect(midText).toContain(`ธนาคารไทยพาณิชย์ (SCB) (${BANK_B_NO}) 1,250.00`);
-  expect(midText).toContain('(ขาย 750.00 + รับหนี้ 500.00)');
-  expect(midText).toContain('รวมเงินโอนเข้ากะนี้ทั้งหมด 1,900.00');
+  // Round 6 owner rule: transfers unified into ONE section, displaying accountName (never accountNumber!)
+  expect(midText).toContain('เงินโอนเข้าบัญชีรวม');
+  expect(midText).toContain('จากขายหน้าร้าน 1,200.00');
+  expect(midText).toContain('จากรับชำระลูกหนี้ 700.00');
+  expect(midText).toContain(`ร้านปุริมวัสดุ บัญชีหลัก ${TAG} 650.00`);
+  expect(midText).toContain(`นายปุริม ใจดี บัญชีสอง ${TAG} 1,250.00`);
+  expect(midText).toContain('รวมเงินโอนทั้งหมด 1,900.00');
+  expect(midText).not.toContain(BANK_A_NO);
+  expect(midText).not.toContain(BANK_B_NO);
   // Cash drawer section on /shifts also cleanly separates + รับชำระหนี้เงินสด 100.00
   expect(midText).toContain('+ รับชำระหนี้เงินสด 100.00');
   expect(midText).toContain('เงินสดที่ควรมี 1,400.00');
@@ -226,11 +220,11 @@ test('mid-shift summary on /shifts and POS close-shift flow show per-bank transf
   const closedSlip = page.getByRole('dialog').filter({ hasText: 'ใบสรุปปิดกะ' });
   await expect(closedSlip).toBeVisible();
   const closedText = (await closedSlip.innerText()).replace(/\s+/g, ' ');
-  expect(closedText).toContain(`ธนาคารกสิกรไทย (KBANK) (${BANK_A_NO}) 450.00`);
-  expect(closedText).toContain(`ธนาคารไทยพาณิชย์ (SCB) (${BANK_B_NO}) 750.00`);
-  expect(closedText).toContain(`ธนาคารกสิกรไทย (KBANK) (${BANK_A_NO}) 650.00`);
-  expect(closedText).toContain(`ธนาคารไทยพาณิชย์ (SCB) (${BANK_B_NO}) 1,250.00`);
-  expect(closedText).toContain('รวมเงินโอนเข้ากะนี้ทั้งหมด 1,900.00');
+  expect(closedText).toContain(`ร้านปุริมวัสดุ บัญชีหลัก ${TAG} 650.00`);
+  expect(closedText).toContain(`นายปุริม ใจดี บัญชีสอง ${TAG} 1,250.00`);
+  expect(closedText).toContain('รวมเงินโอนทั้งหมด 1,900.00');
+  expect(closedText).not.toContain(BANK_A_NO);
+  expect(closedText).not.toContain(BANK_B_NO);
   expect(closedText).toContain('ผลต่าง (ครบพอดี) 0.00');
 
   for (const s of SIZES) {

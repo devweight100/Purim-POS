@@ -1,4 +1,3 @@
-import { getLowStockThreshold } from '@/lib/store-settings-storage';
 import { parseProductCSV } from '@/lib/csv-parser';
 import { isUnitsFormat, packChainText, parseUnitsRows, UNITS_SHEET, type ImportPackUnit } from '@/lib/product-import';
 import * as XLSX from 'xlsx';
@@ -130,7 +129,7 @@ export function buildImportPreview(rawJson: RawImportRow[], products: ProductRec
       const priceLevel4 = optionalNumberCell(row["ราคาขาย 4 (Price Level 4)"] ?? row["ราคาขาย 4 (Price 4)"] ?? row["ระดับราคา 4 (Price Level 4)"] ?? row["ระดับราคา 4"] ?? row["ราคาขาย 4"] ?? row["ราคา 4"] ?? row["priceLevel4"]);
       const priceLevel5 = optionalNumberCell(row["ราคาขาย 5 (Price Level 5)"] ?? row["ราคาขาย 5 (Price 5)"] ?? row["ระดับราคา 5 (Price Level 5)"] ?? row["ระดับราคา 5"] ?? row["ราคาขาย 5"] ?? row["ราคา 5"] ?? row["priceLevel5"]);
       const stock = optionalNumberCell(row["จำนวนสต็อก (Stock)"] ?? row["จำนวนสต็อก"] ?? row["สต็อก"] ?? row["Stock"] ?? row["stock"]);
-      const minStockAlert = Number(row["จุดแจ้งเตือนสต็อกต่ำ (Min Stock)"] ?? row["จุดแจ้งเตือน"] ?? row["minStockAlert"] ?? getLowStockThreshold());
+      const minStockAlert = optionalNumberCell(row["จุดแจ้งเตือนสต็อกต่ำ (Min Stock)"] ?? row["จุดแจ้งเตือน"] ?? row["minStockAlert"]);
       const description = String(row["รายละเอียดสินค้า (Description)"] ?? row["รายละเอียด"] ?? row["Description"] ?? row["description"] ?? "").trim();
       const packs = Array.isArray(row.__packagingUnits) && row.__packagingUnits.length > 0 ? row.__packagingUnits : null;
 

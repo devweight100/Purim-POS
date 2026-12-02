@@ -5,26 +5,46 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button';
 import { Printer, Download, ExternalLink, FileText, CheckCircle2 } from 'lucide-react';
 import { formatDocDate } from '@/lib/utils';
-import { SlipPaper, SlipRow, SlipRule, SlipShopHeader, slipMoney } from '@/components/pos/slip-parts';
+import { SlipPaper, SlipRow, SlipShopHeader, slipMoney } from '@/components/pos/slip-parts';
 import { capturePrintable as html2canvas } from '@/lib/pdf-print-service';
 import jsPDF from 'jspdf';
 import { toast } from 'sonner';
 import { printDocumentIframe, exportElementToPdf } from '@/lib/pdf-print-service';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
 
-import type { ShiftTransferAccount } from '@/lib/types';
+import type { ShiftCashMovementItem, ShiftTransferAccount } from '@/lib/types';
 
 export interface BankAccountBreakdownItem {
   accountLabel: string;
   amount: number;
 }
 
-function formatTransferAccountLabel(a: ShiftTransferAccount): string {
-  const name = a.bankName || 'ไม่ระบุบัญชี';
-  return a.accountNumber ? `${name} (${a.accountNumber})` : name;
+/**
+ * Displays the receiving bank account on the shift slip by its account holder name (`accountName`)
+ * without ever exposing `accountNumber` (owner rule, Round 6). When two accounts share the exact
+ * same `accountName`, appends the bank name (never the account number) so they stay distinguishable.
+ */
+export function formatSlipTransferAccountName(
+  a: ShiftTransferAccount,
+  allAccounts?: ShiftTransferAccount[],
+): string {
+  const holder = (a.accountName || '').trim();
+  const bank = (a.bankName || '').trim();
+  if (!holder) return bank || 'บัญชีรับโอน';
+  const duplicateHolder =
+    Array.isArray(allAccounts) &&
+    allAccounts.filter((x) => (x.accountName || '').trim() === holder).length > 1;
+  if (duplicateHolder && bank && !holder.includes(bank)) {
+    return `${holder} (${bank})`;
+  }
+  return holder;
 }
 
+const SlipSectionRule = () => <div className="border-t border-dashed border-black my-2.5" />;
+
 export interface ShiftSummaryData {
+  /** Database UUID of the shift when known */
+  id?: string;
   /** UUID or shift number; prefer shiftCode/code for display */
   shiftId: string;
   /** readable shift number, e.g. SH2611-0003 (older SHF-261100003) */
@@ -33,6 +53,8 @@ export interface ShiftSummaryData {
   shiftNumber?: string;
   /** OPEN / CLOSED - an open shift is printed as "ยังไม่ปิดกะ" */
   status?: string;
+  terminalId?: string | null;
+  note?: string;
   userId?: string;
   userName: string;
   openedAt: string;
@@ -55,6 +77,7 @@ export interface ShiftSummaryData {
   cashOut: number;
   cashRefunds?: number;
   claimRefundCount?: number;
+  cashMovements?: ShiftCashMovementItem[];
   orderCount: number;
   voidCount: number;
   expectedCash: number;
@@ -96,20 +119,24 @@ export function ShiftSummaryPdfModal({ open, onOpenChange, data }: ShiftSummaryP
   const debtTransferTotal = data.debtCollectionQrTransfer || 0;
   const transferGrandTotal = data.transferGrandTotal ?? transferSalesTotal + debtTransferTotal;
   const hasServerTransferAccounts = Array.isArray(data.transferAccounts) && data.transferAccounts.length > 0;
-  const showTransferSummarySection =
+  const showTransferSection =
     hasServerTransferAccounts || transferGrandTotal > 0 || (data.bankAccountBreakdown?.length || 0) > 0;
+  const totalCashRefunds =
+    data.returnRefundAmount !== undefined
+      ? (data.returnRefundAmount || 0) + (data.voidRefundAmount || 0) + (data.claimRefundAmount || 0)
+      : data.cashRefunds || 0;
 
   const generatePdfBlob = async () => {
     if (!summaryRef.current) return null;
     try {
       const canvas = await html2canvas(summaryRef.current, {
-        scale: 3, // High DPI for clear slip printing
+        scale: 3,
         useCORS: true,
         backgroundColor: '#ffffff',
       });
       const imgData = canvas.toDataURL('image/png');
 
-      const imgWidth = 80; // 80mm thermal paper width
+      const imgWidth = 80;
       const pageHeight = (canvas.height * imgWidth) / canvas.width;
 
       const pdf = new jsPDF({
@@ -216,162 +243,133 @@ export function ShiftSummaryPdfModal({ open, onOpenChange, data }: ShiftSummaryP
           </div>
         </div>
 
-        {/* Slip preview: exactly what prints (288 px = 72 mm printable width) */}
+        {/* Slip preview: 288 px = 72 mm printable width, larger font & clean breathing room */}
         <div className="flex-1 overflow-y-auto overflow-x-auto p-3 sm:p-4 flex justify-center bg-slate-300/60 rounded-2xl border border-slate-300/80 min-h-[420px] max-h-[72vh]">
           <div className="bg-white shadow-md ring-1 ring-slate-300 self-start">
-            <SlipPaper ref={summaryRef}>
+            <SlipPaper ref={summaryRef} className="!text-[13px] !leading-relaxed !p-2">
               <SlipShopHeader
                 settings={storeSettings}
                 showTaxId={false}
-                title={isOpenShift ? 'สรุปยอดระหว่างกะ (ยังไม่ปิดกะ)' : 'ใบสรุปปิดกะ'}
+                title={isOpenShift ? 'สรุปยอดระหว่างกะ' : 'ใบสรุปปิดกะ'}
               />
 
-              <SlipRule />
-              <div className="space-y-0.5">
+              <SlipSectionRule />
+              <div className="space-y-1">
                 <SlipRow label="กะ" value={<span className="font-bold">{shiftLabel}</span>} />
                 <SlipRow label="พนักงาน" value={data.userName} />
                 <SlipRow label="เปิดกะ" value={formatDocDate(data.openedAt, { time: true })} />
                 <SlipRow label="ปิดกะ" value={isOpenShift ? 'ยังไม่ปิดกะ' : formatDocDate(data.closedAt, { time: true })} />
-                <SlipRow label="บิลขาย / ยกเลิก" value={`${data.orderCount} / ${data.voidCount}`} />
+                <SlipRow
+                  label="จำนวนบิล"
+                  value={`${data.orderCount} บิล${data.voidCount > 0 ? ` (ยกเลิก ${data.voidCount})` : ''}`}
+                />
               </div>
 
-              <SlipRule />
-              <div className="font-bold">ยอดขายตามช่องทาง</div>
-              <div className="space-y-0.5">
-                <SlipRow label="เงินสด" value={slipMoney(data.cashSales)} />
-                <SlipRow label="QR พร้อมเพย์" value={slipMoney(data.qrSales)} />
-                <SlipRow label="โอนเงิน" value={slipMoney(data.transferSales)} />
-                {hasServerTransferAccounts
-                  ? data.transferAccounts!
-                      .filter((a) => a.salesAmount > 0)
-                      .map((a, idx) => (
-                        <SlipRow
-                          key={a.bankAccountId || `unassigned-${idx}`}
-                          className="pl-2 text-[11px]"
-                          label={`- ${formatTransferAccountLabel(a)}`}
-                          value={slipMoney(a.salesAmount)}
-                        />
-                      ))
-                  : data.bankAccountBreakdown?.map((item, idx) => (
-                      <SlipRow key={idx} className="pl-2 text-[11px]" label={`- ${item.accountLabel}`} value={slipMoney(item.amount)} />
-                    ))}
-                <SlipRow label="บัตรเครดิต" value={slipMoney(data.cardSales)} />
-                <SlipRow label="เงินเชื่อ (ลูกหนี้)" value={slipMoney(data.creditSales || 0)} />
-                <SlipRow className="text-[14px] font-bold pt-0.5" label="รวมยอดขาย" value={slipMoney(data.totalSales)} />
+              {/* 1. ยอดขายในกะ (concise, no duplicated per-bank lines here) */}
+              <SlipSectionRule />
+              <div className="text-[14px] font-bold mb-1">สรุปยอดขายในกะ</div>
+              <div className="space-y-1">
+                <SlipRow label="ขายเงินสด" value={slipMoney(data.cashSales)} />
+                <SlipRow label="ขายโอน / QR" value={slipMoney(transferSalesTotal)} />
+                {data.cardSales > 0 && <SlipRow label="บัตรเครดิต" value={slipMoney(data.cardSales)} />}
+                {(data.creditSales || 0) > 0 && <SlipRow label="เงินเชื่อ (ลูกหนี้)" value={slipMoney(data.creditSales || 0)} />}
+                <SlipRow
+                  className="text-[15px] font-bold pt-1 border-t border-dotted border-black mt-1"
+                  label="รวมยอดขาย"
+                  value={slipMoney(data.totalSales)}
+                />
                 {!!data.returnsTotal && (
                   <>
-                    <SlipRow label={`คืนสินค้า (${data.returnCount || 0} ครั้ง)`} value={`-${slipMoney(data.returnsTotal)}`} />
-                    <SlipRow className="text-[14px] font-bold" label="ยอดขายสุทธิ" value={slipMoney(data.netSales ?? data.totalSales - data.returnsTotal)} />
+                    <SlipRow label={`หักคืนสินค้า (${data.returnCount || 0})`} value={`-${slipMoney(data.returnsTotal)}`} />
+                    <SlipRow
+                      className="text-[15px] font-bold"
+                      label="ยอดขายสุทธิ"
+                      value={slipMoney(data.netSales ?? data.totalSales - data.returnsTotal)}
+                    />
                   </>
-                )}
-                {((data.billDiscountsTotal || 0) > 0 || (data.pointsDiscountsTotal || 0) > 0) && (
-                  <div className="text-[11px] pt-0.5">
-                    <SlipRow label="ส่วนลดท้ายบิล (รวมในยอดแล้ว)" value={`-${slipMoney(data.billDiscountsTotal || 0)}`} />
-                    {(data.pointsDiscountsTotal || 0) > 0 && <SlipRow label="ส่วนลดแต้ม" value={`-${slipMoney(data.pointsDiscountsTotal || 0)}`} />}
-                  </div>
                 )}
               </div>
 
-              {(data.debtCollectionCount || 0) > 0 && (
+              {/* 2. เงินโอนเข้าบัญชีรวม (ONE unified place combining POS sales + shift debt collections by accountName) */}
+              {showTransferSection && (
                 <>
-                  <SlipRule />
-                  <div className="font-bold">รับชำระหนี้ ({data.debtCollectionCount} รายการ)</div>
-                  <div className="space-y-0.5">
-                    <SlipRow label="เงินสด" value={slipMoney(data.debtCollectionCash || 0)} />
-                    <SlipRow label="QR / โอน" value={slipMoney(data.debtCollectionQrTransfer || 0)} />
-                    {hasServerTransferAccounts &&
-                      data.transferAccounts!
-                        .filter((a) => a.debtAmount > 0)
-                        .map((a, idx) => (
-                          <SlipRow
-                            key={`debt-${a.bankAccountId || idx}`}
-                            className="pl-2 text-[11px]"
-                            label={`- ${formatTransferAccountLabel(a)}`}
-                            value={slipMoney(a.debtAmount)}
-                          />
-                        ))}
-                    <SlipRow className="font-bold" label="รวมรับชำระหนี้" value={slipMoney(data.debtCollectionTotal || 0)} />
-                  </div>
-                </>
-              )}
-
-              {showTransferSummarySection && (
-                <>
-                  <SlipRule />
-                  <div className="font-bold">สรุปเงินโอนเข้าบัญชีในกะนี้</div>
-                  <div className="space-y-0.5">
-                    <SlipRow label="โอนจากการขายหน้าร้าน" value={slipMoney(transferSalesTotal)} />
+                  <SlipSectionRule />
+                  <div className="text-[14px] font-bold mb-1">เงินโอนเข้าบัญชีรวม</div>
+                  <div className="space-y-1">
                     {debtTransferTotal > 0 && (
-                      <SlipRow label="โอนรับชำระลูกหนี้เข้ากะนี้" value={slipMoney(debtTransferTotal)} />
+                      <div className="text-[12px] space-y-0.5 pb-0.5">
+                        <SlipRow label="จากขายหน้าร้าน" value={slipMoney(transferSalesTotal)} />
+                        <SlipRow label="จากรับชำระลูกหนี้" value={slipMoney(debtTransferTotal)} />
+                      </div>
                     )}
                     {hasServerTransferAccounts ? (
                       data.transferAccounts!.map((a, idx) => (
-                        <div key={`sum-${a.bankAccountId || idx}`}>
-                          <SlipRow
-                            className="pl-2 text-[11px] font-semibold"
-                            label={`- ${formatTransferAccountLabel(a)}`}
-                            value={slipMoney(a.total)}
-                          />
-                          {a.salesAmount > 0 && a.debtAmount > 0 && (
-                            <div className="pl-4 text-[10px]">
-                              (ขาย {slipMoney(a.salesAmount)} + รับหนี้ {slipMoney(a.debtAmount)})
-                            </div>
-                          )}
-                        </div>
+                        <SlipRow
+                          key={`sum-${a.bankAccountId || idx}`}
+                          className="font-bold"
+                          label={`• ${formatSlipTransferAccountName(a, data.transferAccounts)}`}
+                          value={slipMoney(a.total)}
+                        />
                       ))
                     ) : (
                       data.bankAccountBreakdown?.map((item, idx) => (
-                        <SlipRow key={`legacy-${idx}`} className="pl-2 text-[11px]" label={`- ${item.accountLabel}`} value={slipMoney(item.amount)} />
+                        <SlipRow
+                          key={`legacy-${idx}`}
+                          className="font-bold"
+                          label={`• ${item.accountLabel.replace(/\s*\([0-9 -]{6,}\)\s*$/, '')}`}
+                          value={slipMoney(item.amount)}
+                        />
                       ))
                     )}
                     <SlipRow
-                      className="text-[14px] font-bold pt-0.5"
-                      label="รวมเงินโอนเข้ากะนี้ทั้งหมด"
+                      className="text-[15px] font-bold pt-1 border-t border-dotted border-black mt-1"
+                      label="รวมเงินโอนทั้งหมด"
                       value={slipMoney(transferGrandTotal)}
                     />
                   </div>
                 </>
               )}
 
-              <SlipRule />
-              <div className="font-bold">เงินสดในลิ้นชัก</div>
-              <div className="space-y-0.5">
-                <SlipRow label="เงินทอนตั้งต้น" value={slipMoney(data.openingCash)} />
+              {/* 3. เงินสดในลิ้นชัก */}
+              <SlipSectionRule />
+              <div className="text-[14px] font-bold mb-1">เงินสดในลิ้นชัก</div>
+              <div className="space-y-1">
+                <SlipRow label="เงินเปิดกะ" value={slipMoney(data.openingCash)} />
                 <SlipRow label="+ ขายเงินสด" value={slipMoney(data.cashSales)} />
-                {!!data.debtCollectionCash && data.cashInExcludesDebt && <SlipRow label="+ รับชำระหนี้เงินสด" value={slipMoney(data.debtCollectionCash)} />}
-                {data.cashIn > 0 && <SlipRow label="+ นำเงินเข้า" value={slipMoney(data.cashIn)} />}
-                {data.cashOut > 0 && <SlipRow label="- นำเงินออก" value={slipMoney(data.cashOut)} />}
-                {!!data.returnRefundAmount && (
-                  <SlipRow label={`- คืนเงินคืนสินค้า (${data.returnRefundCount || 1})`} value={slipMoney(data.returnRefundAmount)} />
+                {!!data.debtCollectionCash && data.cashInExcludesDebt && (
+                  <SlipRow label="+ รับชำระหนี้เงินสด" value={slipMoney(data.debtCollectionCash)} />
                 )}
-                {!!data.voidRefundAmount && <SlipRow label={`- คืนเงินยกเลิกบิล (${data.voidRefundCount || 1})`} value={slipMoney(data.voidRefundAmount)} />}
-                {(data.returnRefundAmount !== undefined ? !!data.claimRefundAmount : (data.cashRefunds || 0) > 0) && (
+                {data.cashIn > 0 && <SlipRow label="+ เงินเข้าลิ้นชัก" value={slipMoney(data.cashIn)} />}
+                {data.cashOut > 0 && <SlipRow label="- เงินออกลิ้นชัก" value={slipMoney(data.cashOut)} />}
+                {totalCashRefunds > 0 && <SlipRow label="- คืนเงินสด" value={slipMoney(totalCashRefunds)} />}
+
+                <div className="pt-1 border-t border-dotted border-black mt-1 space-y-1">
+                  <SlipRow className="text-[14px] font-bold" label="เงินสดที่ควรมี" value={slipMoney(data.expectedCash)} />
                   <SlipRow
-                    label={`- คืนเงินเคลม (${data.claimRefundCount || 1})`}
-                    value={slipMoney(data.returnRefundAmount !== undefined ? data.claimRefundAmount || 0 : data.cashRefunds || 0)}
+                    className="text-[14px] font-bold"
+                    label="เงินปิดกะ (นับจริง)"
+                    value={isOpenShift ? 'ยังไม่ปิดกะ' : slipMoney(data.actualCash)}
                   />
-                )}
-                <SlipRow className="font-bold pt-0.5" label="เงินสดที่ควรมี" value={slipMoney(data.expectedCash)} />
-                <SlipRow className="font-bold" label="นับได้จริง" value={isOpenShift ? 'ยังไม่ได้นับ' : slipMoney(data.actualCash)} />
-                <SlipRow
-                  className="text-[14px] font-bold"
-                  label={isOpenShift ? 'ผลต่าง' : Math.abs(diff) < 0.005 ? 'ผลต่าง (ครบพอดี)' : diff > 0 ? 'เงินเกิน' : 'เงินขาด'}
-                  value={isOpenShift ? '-' : `${diff > 0.005 ? '+' : diff < -0.005 ? '-' : ''}${slipMoney(Math.abs(diff))}`}
-                />
+                  <SlipRow
+                    className="text-[15px] font-bold"
+                    label={isOpenShift ? 'ผลต่าง' : Math.abs(diff) < 0.005 ? 'ผลต่าง (ครบพอดี)' : diff > 0 ? 'เงินเกิน' : 'เงินขาด'}
+                    value={isOpenShift ? '-' : `${diff > 0.005 ? '+' : diff < -0.005 ? '-' : ''}${slipMoney(Math.abs(diff))}`}
+                  />
+                </div>
               </div>
 
-              <SlipRule />
-              <div className="text-[11px] pt-4 grid grid-cols-2 gap-3 text-center">
+              <SlipSectionRule />
+              <div className="text-[12px] pt-5 grid grid-cols-2 gap-4 text-center">
                 <div>
-                  <div className="border-b border-dotted border-black h-5" />
+                  <div className="border-b border-dotted border-black h-6 mb-1" />
                   พนักงาน
                 </div>
                 <div>
-                  <div className="border-b border-dotted border-black h-5" />
+                  <div className="border-b border-dotted border-black h-6 mb-1" />
                   ผู้ตรวจนับ
                 </div>
               </div>
-              <div className="text-center text-[11px] pt-1">พิมพ์ {formatDocDate(new Date(), { time: true })}</div>
+              <div className="text-center text-[11px] pt-2">พิมพ์ {formatDocDate(new Date(), { time: true })}</div>
             </SlipPaper>
           </div>
         </div>

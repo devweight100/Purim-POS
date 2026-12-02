@@ -9,7 +9,7 @@ import { Gamepad2,
   Warehouse, Settings, LogOut, Menu, X, Truck, FileText, BarChart3, 
   FolderTree, Building2, Receipt, ShieldAlert, ArrowLeftRight, HandCoins,
   ChevronDown, ChevronsDown, History, PackageX, TrendingUp, Sparkles, Coins, Boxes, UserCog,
-  ScanLine, ShoppingBag, PanelLeftClose,
+  ScanLine, ShoppingBag, PanelLeftClose, Barcode,
   Wallet, ShieldCheck, Smartphone,
   type LucideIcon,
 } from 'lucide-react';
@@ -70,6 +70,7 @@ const navGroups: NavGroup[] = [
     icon: Package,
     items: [
       { href: '/products', label: 'รายการสินค้า & ราคา', icon: Package },
+      { href: '/barcode-labels', label: 'พิมพ์บาร์โค้ดสินค้า', icon: Barcode },
       { href: '/inventory', label: 'คลังสินค้า & สต็อก', icon: Warehouse },
       { href: '/categories', label: 'หมวดหมู่สินค้า', icon: FolderTree },
       { href: '/claim-inventory', label: 'สต๊อกของเคลม', icon: PackageX },
@@ -85,7 +86,7 @@ const navGroups: NavGroup[] = [
       { href: '/customers', label: 'ลูกค้าสมาชิก', icon: Users },
       { href: '/debts', label: 'ลูกหนี้ & ค้างชำระ', icon: Receipt },
       { href: '/claims', label: 'เคลมสินค้า (ลูกค้า)', icon: ShieldAlert },
-      { href: '/shifts', label: 'ประวัติการปิดกะ', icon: History },
+      { href: '/shifts', label: 'กะการขาย', icon: History },
     ],
   },
   {

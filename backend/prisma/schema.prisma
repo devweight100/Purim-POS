@@ -224,6 +224,8 @@ model Product {
   priceLevel3 Decimal? @map("price_level_3") @db.Decimal(10, 2)
   priceLevel4 Decimal? @map("price_level_4") @db.Decimal(10, 2)
   priceLevel5 Decimal? @map("price_level_5") @db.Decimal(10, 2)
+  /// Per-product low-stock threshold in base units; NULL falls back to StoreSettings.lowStockThreshold
+  minStockAlert Decimal? @map("min_stock_alert") @db.Decimal(12, 2)
   unit        String?  @default("ชิ้น")
   imageUrl    String?  @map("image_url")
   isBundle    Boolean  @default(false) @map("is_bundle")

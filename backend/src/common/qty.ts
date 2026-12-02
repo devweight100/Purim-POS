@@ -52,7 +52,7 @@ export async function decimalQtyAllowed(tx: any): Promise<boolean> {
 /** Response keys that hold quantities: Prisma Decimal values under these keys are sent as numbers. */
 export const QTY_KEYS = new Set([
   'quantity', 'quantityReceived', 'quantityRemaining', 'receivedQty', 'baseQuantity', 'totalQuantity',
-  'replacementBaseQuantity', 'minQuantity', 'lowStockThreshold', 'qty', 'stock', 'totalStock',
+  'replacementBaseQuantity', 'minQuantity', 'lowStockThreshold', 'minStockAlert', 'qty', 'stock', 'totalStock',
   'currentStock', 'stockQuantity', 'claimQuantity', 'returnedQuantity', 'remainingQuantity',
 ]);
 

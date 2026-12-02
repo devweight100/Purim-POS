@@ -229,6 +229,9 @@ export function usePosController(variant: PosVariant) {
       const matched = filter.filteredProducts[0];
       addToCart(matched, matched.units[0], { onAdded: () => toast.success(`เพิ่ม ${matched.name} ลงตะกร้าแล้ว`) });
       filter.setSearchQuery('');
+    } else if (!/\s/.test(raw) && raw.length >= 4) {
+      scanner.processBarcodeScan(raw);
+      filter.setSearchQuery('');
     }
   };
 

@@ -80,10 +80,17 @@ export class InventoryController {
   @RequirePermissions('MANAGE_INVENTORY', 'VIEW_REPORTS')
   @Get('low-stock')
   async getLowStock(@Query('threshold') thresholdStr: string, @Request() req: any) {
-    // one store-wide threshold (StoreSettings.lowStockThreshold, default 5) unless the caller asks for another
+    // Per-product minStockAlert overrides the store-wide lowStockThreshold unless caller passes an explicit ?threshold=
     const settings = await this.prisma.storeSettings.findFirst({ select: { lowStockThreshold: true } });
-    const threshold = Number(thresholdStr) > 0 ? Number(thresholdStr) : Number(settings?.lowStockThreshold ?? 5);
+    const explicitThreshold = Number(thresholdStr) > 0 ? Number(thresholdStr) : null;
+    const defaultThreshold = Number(settings?.lowStockThreshold ?? 5);
     const products = await this.stockList();
-    return costFilterFor(req?.user)(products.filter(p => !p.isService && p.computedStock <= threshold));
+    return costFilterFor(req?.user)(
+      products.filter((p) => {
+        if (p.isService) return false;
+        const eff = explicitThreshold ?? (p.minStockAlert !== null && p.minStockAlert !== undefined ? Number(p.minStockAlert) : defaultThreshold);
+        return p.computedStock <= eff;
+      }),
+    );
   }
 }

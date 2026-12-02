@@ -134,7 +134,10 @@ export function getProductWholesaleSteps(product: ProductRecord): WholesaleStepF
     unitPrice: price.unitPrice != null ? String(price.unitPrice) : '',
   }));
 
-  return rows.length > 0 ? rows : Array.from({ length: 5 }, () => ({ minQuantity: "", unitPrice: "" }));
+  while (rows.length < 5) {
+    rows.push({ minQuantity: '', unitPrice: '' });
+  }
+  return rows;
 }
 
 /** Excel cell -> number; blank/missing -> undefined (field not in the file, server keeps its value). Non-numeric text is passed through so the server rejects the row with its row number. */
@@ -174,6 +177,12 @@ export function productToApiPayload(product: ProductRecord, conflictingBarcodeKe
     priceLevel3: product.priceLevel3 != null ? Number(product.priceLevel3) : undefined,
     priceLevel4: product.priceLevel4 != null ? Number(product.priceLevel4) : undefined,
     priceLevel5: product.priceLevel5 != null ? Number(product.priceLevel5) : undefined,
+    minStockAlert:
+      product.minStockAlert === null
+        ? null
+        : product.minStockAlert !== undefined && Number.isFinite(Number(product.minStockAlert))
+          ? Number(product.minStockAlert)
+          : undefined,
     unit: product.unit || '',
     barcodes,
     packagingUnits: Array.isArray(product.packagingUnits)
@@ -331,7 +340,7 @@ export function productToForm(p: ProductRecord): ProductForm {
     stock: (p.stock !== undefined && p.stock !== null ? p.stock : 0).toString(),
     // reference cost field (see handleSave): the product's cost, blank when the user cannot see costs
     basePrice: p.costPrice != null ? String(p.costPrice) : p.cost != null ? String(p.cost) : "",
-    minStockAlert: p.minStockAlert !== undefined && p.minStockAlert !== null ? p.minStockAlert.toString() : String(getLowStockThreshold()),
+    minStockAlert: p.minStockAlert !== undefined && p.minStockAlert !== null ? String(p.minStockAlert) : "",
     priceLevel1: p.priceLevel1?.toString() || "", priceLevel2: p.priceLevel2?.toString() || "",
     priceLevel3: p.priceLevel3?.toString() || "", priceLevel4: p.priceLevel4?.toString() || "",
     priceLevel5: p.priceLevel5?.toString() || "",

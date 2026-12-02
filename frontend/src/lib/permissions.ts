@@ -26,6 +26,7 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionRequirement> = {
   '/customers': ['POS_SELL', 'MANAGE_DEBTS', 'VIEW_REPORTS'],
   '/claims': 'MANAGE_CLAIMS',
   '/products': 'MANAGE_INVENTORY',
+  '/barcode-labels': 'MANAGE_INVENTORY',
   '/categories': 'MANAGE_INVENTORY',
   '/inventory': 'MANAGE_INVENTORY',
   // GET /claims needs MANAGE_CLAIMS|POS_SELL; GET /suppliers needs MANAGE_PURCHASES|MANAGE_PAYABLES|MANAGE_INVENTORY

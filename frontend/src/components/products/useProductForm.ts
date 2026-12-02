@@ -8,7 +8,6 @@ import { askConfirm } from "@/lib/ask-dialog";
 import { hasPermission } from "@/lib/permissions";
 import { decimalQtyEnabled, formatQty } from "@/lib/qty";
 import { useAuthStore } from "@/lib/store/auth-store";
-import { getLowStockThreshold } from "@/lib/store-settings-storage";
 import { useProductStore } from "@/lib/store/product-store";
 import { splitBarcodeList } from "@shared/product-supplier-import";
 import { errorMessage, errorStatus, makeInitialForm, productToApiPayload, productToForm } from "./product-helpers";
@@ -142,7 +141,7 @@ export function useProductForm(data: ProductsData, setExpandedRows: Dispatch<Set
       // the "ต้นทุนอ้างอิง" field (form.basePrice) is the reference COST; selling price = ราคา 1
       basePrice: form.priceLevel1 ? parseFloat(form.priceLevel1) : null,
       costPrice: form.basePrice !== "" && form.basePrice != null ? parseFloat(form.basePrice) : undefined,
-      minStockAlert: form.minStockAlert ? parseInt(form.minStockAlert) : getLowStockThreshold(),
+      minStockAlert: form.minStockAlert.trim() !== "" ? parseFloat(form.minStockAlert.trim()) : null,
       priceLevel1: form.priceLevel1 ? parseFloat(form.priceLevel1) : null,
       priceLevel2: form.priceLevel2 ? parseFloat(form.priceLevel2) : null,
       priceLevel3: form.priceLevel3 ? parseFloat(form.priceLevel3) : null,

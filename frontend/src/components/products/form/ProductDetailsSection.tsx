@@ -3,6 +3,8 @@
 import { AlertTriangle, Gift, Package, Tags } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { NAME_LIMITS } from "@shared/product-names";
+import { qtyStep, useAllowDecimalQty } from "@/lib/qty";
+import { getLowStockThreshold } from "@/lib/store-settings-storage";
 import type { CategoryOption, ProductForm, UpdateForm } from "../types";
 import { FormSection } from "./FormSection";
 import { SearchableSelect } from "@/components/common/SearchableSelect";
@@ -18,6 +20,8 @@ export function ProductDetailsSection({ form, updateForm, categories, onCreateCa
   /** opens the "new category" dialog; omitted when the user may not create categories */
   onCreateCategory?: () => void;
 }) {
+  const allowDecimalQty = useAllowDecimalQty();
+  const shopLowThreshold = getLowStockThreshold();
   return (
     <FormSection id="details" icon={<Tags />} title="หน่วย หมวดหมู่ และรายละเอียด" testId="product-details-section">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -55,11 +59,15 @@ export function ProductDetailsSection({ form, updateForm, categories, onCreateCa
             id="product-form-min-stock"
             type="number"
             min="0"
+            step={qtyStep(allowDecimalQty)}
+            placeholder={`ค่ากลางของร้าน (${shopLowThreshold})`}
             value={form.minStockAlert}
             onChange={e => updateForm("minStockAlert", e.target.value)}
             className="border-slate-300 text-slate-800"
           />
-          <p className="text-xs text-slate-400">เมื่อสต๊อกเหลือน้อยกว่าหรือเท่ากับจำนวนนี้ ระบบจะแสดงสถานะใกล้หมด</p>
+          <p className="text-xs text-slate-500">
+            กำหนดเฉพาะสินค้านี้ · หากเว้นว่างจะใช้ค่ากลางของร้าน ({shopLowThreshold} {form.unit || 'ชิ้น'})
+          </p>
         </div>
         <div className="space-y-1.5">
           <label className="text-sm font-medium text-slate-700">ขนาด</label>

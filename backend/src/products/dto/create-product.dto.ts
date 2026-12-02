@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsOptional, IsNumber, IsBoolean, IsArray, ValidateNested } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsNumber, IsBoolean, IsArray, ValidateNested, ValidateIf, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class ProductPackagingUnitDto {
@@ -169,6 +169,13 @@ export class CreateProductDto {
   @IsNumber()
   @IsOptional()
   priceLevel5?: number;
+
+  /** Per-product low-stock alert threshold in base units; null clears back to StoreSettings.lowStockThreshold */
+  @ValidateIf((_, v) => v !== null)
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  minStockAlert?: number | null;
 
   @IsString()
   @IsOptional()

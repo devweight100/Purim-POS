@@ -184,7 +184,7 @@ export interface ImportPreviewRow {
   priceLevel4: ImportCell;
   priceLevel5: ImportCell;
   stock: ImportCell;
-  minStockAlert: number;
+  minStockAlert?: ImportCell;
   description: string;
   /** ชื่อผู้ผลิต from the file (absent = blank cell, left as it is) */
   manufacturerName?: string;
