@@ -25,6 +25,8 @@ export interface ReceiptData {
     unitPrice: number;
     lineTotal: number;
     discountAmount?: number;
+    /** per-unit discount of the line ("฿5.00/หน่วย", "10%"), fresh receipts only (not stored on the server) */
+    discountNote?: string;
     claimQuantity?: number;
     claimDefectReason?: string;
     itemNote?: string;
@@ -193,7 +195,7 @@ export const ThermalReceiptView = React.forwardRef<HTMLDivElement, ThermalReceip
                   </div>
                 )}
                 <Row className="pl-2" label={`${formatQty(item.quantity)} ${item.unitName} x ${money(item.unitPrice)}`} value={money(gross)} />
-                {discount > 0 && <Row className="pl-2" label="ส่วนลด" value={`-${money(discount)}`} />}
+                {discount > 0 && <Row className="pl-2" label={item.discountNote ? `ส่วนลด (${item.discountNote})` : 'ส่วนลด'} value={`-${money(discount)}`} />}
                 {claimQty > 0 && (
                   <div className="pl-2 text-[11px]">
                     เคลมฟรี {formatQty(claimQty)} {item.unitName} (คิดเงิน {formatQty(Math.max(0, subQty(item.quantity, claimQty)))})

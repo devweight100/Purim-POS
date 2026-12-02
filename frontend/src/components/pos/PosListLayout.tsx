@@ -5,7 +5,8 @@ import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import { useOnlineCounts } from '@/lib/online-orders';
 import { useState, useRef, useEffect, useEffectEvent } from 'react';
 import Link from 'next/link';
-import { useCartStore, validateDiscount } from '@/lib/store/cart-store';
+import { toPricingLine, useCartStore, validateLineDiscount } from '@/lib/store/cart-store';
+import { lineDiscountNote } from '@shared/pricing';
 import { sellableProducts, useProductStore } from '@/lib/store/product-store';
 import { Product, CartItem, ProductUnit } from '@/lib/types';
 import { getProductAvailableUnits, getDefaultSelectedUnit } from '@/lib/product-unit-helpers';
@@ -707,7 +708,7 @@ export function PosListLayout({
                     <th className="py-3.5 px-4 font-bold w-2/5">ชื่อรายการสินค้า <span className="font-semibold text-slate-500 text-xs">({cart.items.length} รายการ, {cart.getItemCount()} ชิ้น)</span></th>
                     <th className="py-3.5 px-4 font-bold text-right">ราคา/หน่วย</th>
                     <th className="py-3.5 px-4 font-bold text-center w-28">จำนวน</th>
-                    <th className="py-3.5 px-4 font-bold text-center">ส่วนลด</th>
+                    <th className="py-3.5 px-4 font-bold text-center">ส่วนลด/หน่วย</th>
                     <th className="py-3.5 px-4 font-bold text-right">ราคารวม</th>
                     <th className="py-3.5 px-4 font-bold text-center w-28">จัดการ</th>
                   </tr>
@@ -716,7 +717,7 @@ export function PosListLayout({
                 {cart.items.map((item, idx) => {
                   const lineTotal = cart.getItemLineTotal(item);
                   const effectivePrice = cart.getEffectivePrice(item);
-                  const itemDiscount = cart.getItemDiscountAmount(item);
+                  const discountNote = lineDiscountNote(toPricingLine(item));
                   const isSelected = idx === selectedCartIndex;
                   const lineKey = cartLineKey(item);
                   const isLast = lineKey === lastKey;
@@ -790,23 +791,31 @@ export function PosListLayout({
                           <span 
                             onClick={() => setDiscountEditItem(item)}
                             className="flex-1 text-sm font-extrabold text-slate-900 text-right pr-2 cursor-pointer hover:text-sky-600 truncate h-full flex items-center justify-end"
-                            title="คลิกเพื่อระบุส่วนลดด้วย Numpad (F3)"
+                            title="คลิกเพื่อระบุส่วนลดต่อหน่วยด้วย Numpad (F3)"
+                            data-testid="pos-line-discount-value"
                           >
                             {item.discountValue > 0 ? formatNumber(item.discountValue) : '0'}
                           </span>
                           <select
-                            value={item.discountType === 'percent' ? 'percent' : 'baht'}
+                            value={item.discountType === 'percent' ? 'percent' : item.discountType === 'baht_line' ? 'baht_line' : 'baht'}
                             onChange={(e) => {
                               const newType = e.target.value as 'baht' | 'percent';
-                              cart.setItemDiscount(item.productId, newType, item.discountValue, item.unitId);
+                              // a legacy whole-line amount is not a per-unit amount: start the new kind from 0
+                              const value = item.discountType === 'baht_line' ? 0 : item.discountValue;
+                              cart.setItemDiscount(item.productId, newType, value, item.unitId);
                             }}
                             className="px-1.5 bg-slate-100 hover:bg-slate-200 border-l border-slate-300 text-slate-800 h-full flex items-center font-extrabold text-xs outline-none cursor-pointer"
-                            title="เลือกชนิดส่วนลด (บาท หรือ %)"
+                            title="เลือกชนิดส่วนลด (บาทต่อหน่วย หรือ % ของรายการ)"
+                            aria-label="ชนิดส่วนลดต่อหน่วย"
                           >
-                            <option value="baht">฿</option>
+                            <option value="baht">฿/หน่วย</option>
                             <option value="percent">%</option>
+                            {item.discountType === 'baht_line' && <option value="baht_line">฿ ทั้งรายการ</option>}
                           </select>
                         </div>
+                        {discountNote && (
+                          <div className="mt-1 text-xs font-bold text-rose-700 whitespace-nowrap" data-testid="pos-line-discount-note">{discountNote}</div>
+                        )}
                       </td>
                       <td className="py-4 px-4 text-right font-black text-slate-900 text-lg sm:text-xl">
                         {formatCurrency(lineTotal)}
@@ -859,7 +868,7 @@ export function PosListLayout({
                 <span>•</span>
                 <span className="bg-white px-1.5 py-0.5 rounded border border-slate-300 font-bold">[F2] แก้ไขจำนวน</span>
                 <span>•</span>
-                <span className="bg-white px-1.5 py-0.5 rounded border border-slate-300 font-bold">[F3] แก้ไขส่วนลด</span>
+                <span className="bg-white px-1.5 py-0.5 rounded border border-slate-300 font-bold">[F3] ส่วนลด/หน่วย</span>
                 <span>•</span>
                 <span className="bg-white px-1.5 py-0.5 rounded border border-slate-300 font-bold">[F4] แก้ไขราคา</span>
                 <span>•</span>
@@ -1065,20 +1074,25 @@ export function PosListLayout({
             setTimeout(() => scannerInputRef.current?.focus(), 20);
           }
         }}
-        title={`ระบุส่วนลด: ${discountEditItem?.name || ''}`}
-        subtitle="ส่วนลดที่ระบุ"
-        initialValue={discountEditItem?.discountValue || 0}
+        title={`ส่วนลด/หน่วย: ${discountEditItem?.name || ''}`}
+        subtitle={
+          discountEditItem?.discountType === 'percent'
+            ? 'ส่วนลดเป็น % ของรายการ (0 - 100)'
+            : `บาทต่อ 1 ${discountEditItem?.unitName || 'หน่วย'} (ไม่เกิน ${formatCurrency(discountEditItem ? cart.getEffectivePrice(discountEditItem) : 0)})`
+        }
+        initialValue={discountEditItem && discountEditItem.discountType !== 'baht_line' ? discountEditItem.discountValue || 0 : 0}
         allowDecimals={true}
         onConfirm={(val) => {
           if (discountEditItem && val >= 0) {
-            const currentType = discountEditItem.discountType === 'none' ? 'baht' : discountEditItem.discountType;
-            const discountError = validateDiscount(currentType, val, cart.getEffectivePrice(discountEditItem) * Math.max(0, subQty(discountEditItem.quantity, discountEditItem.claimQuantity || 0)));
+            // a new amount is always per unit (a legacy whole-line discount is replaced)
+            const currentType = discountEditItem.discountType === 'percent' ? 'percent' : 'baht';
+            const discountError = validateLineDiscount(discountEditItem, currentType, val);
             if (discountError) {
               toast.error(discountError);
               return;
             }
             cart.setItemDiscount(discountEditItem.productId, currentType, val, discountEditItem.unitId);
-            toast.success(`อัปเดตส่วนลดเป็น ${val} ${currentType === 'percent' ? '%' : 'บาท'}`);
+            toast.success(`อัปเดตส่วนลดเป็น ${val} ${currentType === 'percent' ? '%' : 'บาท/หน่วย'}`);
           }
           setDiscountEditItem(null);
           setTimeout(() => scannerInputRef.current?.focus(), 20);

@@ -39,6 +39,8 @@ export interface ReceiptA4Item {
   unitName?: string;
   unitPrice: number;
   discountAmount?: number;
+  /** per-unit discount of the line ("฿5.00/หน่วย"), fresh receipts only */
+  discountNote?: string;
   claimDiscountAmount?: number;
   lineTotal: number;
 }
@@ -787,6 +789,9 @@ export const ReceiptA4Document = React.forwardRef<
                                 <td className="py-1 px-2 text-right font-mono text-black font-bold border-r border-slate-300 align-top">{formatCurrency(item.unitPrice)}</td>
                                 <td className="py-1 px-2 text-right font-mono text-black font-bold border-r border-slate-300 align-top">
                                   {item.discountAmount && item.discountAmount > 0 ? `-${formatCurrency(item.discountAmount)}` : '-'}
+                                  {item.discountAmount && item.discountAmount > 0 && item.discountNote ? (
+                                    <span className="block text-[9.5px] font-medium text-slate-600">({item.discountNote})</span>
+                                  ) : null}
                                 </td>
                                 <td className="py-1 px-2.5 text-right font-bold font-mono text-black align-top">{formatCurrency(item.lineTotal)}</td>
                               </tr>

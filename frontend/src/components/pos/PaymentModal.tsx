@@ -5,7 +5,8 @@ import { useState, useEffect, useRef } from 'react';
 import { useHasChanged } from '@/lib/pos/use-has-changed';
 import { useProductStore } from '@/lib/store/product-store';
 import { noteSoldHere } from '@/lib/pos-data-policy';
-import { useCartStore } from '@/lib/store/cart-store';
+import { toPricingLine, useCartStore } from '@/lib/store/cart-store';
+import { lineDiscountUnitNote } from '@shared/pricing';
 import { useShiftStore } from '@/lib/store/shift-store';
 import { formatCurrency } from '@/lib/utils';
 import { api, apiFetch, ApiError, isRetryableError } from '@/lib/api';
@@ -161,6 +162,7 @@ export function PaymentModal({
         unitName: it.unitName,
         unitPrice: it.unitPrice,
         discountAmount: it.discountAmount,
+        discountNote: it.discountNote,
         lineTotal: it.lineTotal,
       })),
       subtotal: receipt.subtotal,
@@ -534,6 +536,7 @@ export function PaymentModal({
             originalPrice: i.originalPrice,
             discountType: i.discountType,
             discountValue: i.discountValue,
+            discountPerUnit: true,
             discountAmount: lineDiscount,
             lineTotal: lineTotal,
             hasVat: i.hasVat,
@@ -677,6 +680,8 @@ export function PaymentModal({
             unitPrice: effectivePrice,
             lineTotal: lineTotal,
             discountAmount: lineDiscount,
+            // per-unit discount shown on the slip / A4 ("฿5.00/หน่วย"); the amount is the line total
+            discountNote: lineDiscountUnitNote(toPricingLine(i)) || undefined,
             claimQuantity: i.claimQuantity,
             claimDefectReason: i.claimDefectReason,
             itemNote: i.itemNote,

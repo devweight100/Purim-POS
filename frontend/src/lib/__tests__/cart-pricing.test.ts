@@ -9,7 +9,7 @@ vi.mock('@/lib/store-settings-storage', () => ({
 }));
 
 import { calculateSmartRollupAndPricing, getProductWholesaleSteps } from '@/lib/cart-pricing';
-import { useCartStore, validateDiscount, sanitizePersistedCart } from '@/lib/store/cart-store';
+import { useCartStore, validateDiscount, validateLineDiscount, sanitizePersistedCart, storedLineDiscount } from '@/lib/store/cart-store';
 import { useProductStore } from '@/lib/store/product-store';
 
 const cart = () => useCartStore.getState();
@@ -74,13 +74,45 @@ describe('line and bill amounts', () => {
     cart().updateQuantity('a', 2);
     cart().addItem(b);
     cart().setItemDiscount('a', 'percent', 10);
-    cart().setItemDiscount('b', 'baht', 50);
+    cart().setItemDiscount('b', 'baht', 50); // per unit, clamped to the unit price 30
     const [la, lb] = cart().items;
     expect(cart().getItemDiscountAmount(la)).toBe(20);
     expect(cart().getItemLineTotal(la)).toBe(180);
     expect(cart().getItemDiscountAmount(lb)).toBe(30);
     expect(cart().getItemLineTotal(lb)).toBe(0);
     expect(cart().getSubtotal()).toBe(180);
+  });
+
+  it('a baht line discount is per unit: 5 off each of 3 = 15; capped at the unit price; claimed units free', () => {
+    cart().addItem(product({ id: 'a', price: 120 }));
+    cart().updateQuantity('a', 3);
+    cart().setItemDiscount('a', 'baht', 5);
+    const l = cart().items[0];
+    expect(l.discountPerUnit).toBe(true);
+    expect(cart().getItemDiscountAmount(l)).toBe(15);
+    expect(cart().getItemLineTotal(l)).toBe(345);
+    expect(cart().getTotal()).toBe(345);
+    // more units: the discount follows the quantity
+    cart().updateQuantity('a', 4);
+    expect(cart().getItemLineTotal(cart().items[0])).toBe(460);
+    // a per-unit discount above the unit price is clamped to the price
+    cart().setItemDiscount('a', 'baht', 500);
+    expect(cart().items[0].discountValue).toBe(120);
+    expect(cart().getTotal()).toBe(0);
+    cart().setItemDiscount('a', 'baht', 5);
+    cart().setItemClaim('a', 1);
+    expect(cart().getItemLineTotal(cart().items[0])).toBe(345); // 3 charged x (120 - 5)
+  });
+
+  it('validateLineDiscount: per-unit baht not above the unit price, percent 0-100', () => {
+    const ln = { customPrice: null, originalPrice: 120, quantity: 3, claimQuantity: 0 };
+    expect(validateLineDiscount(ln, 'baht', 120)).toBeNull();
+    expect(validateLineDiscount(ln, 'baht', 120.01)).toMatch('ส่วนลดต่อหน่วยต้องไม่เกินราคาต่อหน่วย');
+    expect(validateLineDiscount(ln, 'baht', 150, 200)).toBeNull(); // the price typed in the same dialog
+    expect(validateLineDiscount(ln, 'percent', 101)).toMatch('0 - 100%');
+    expect(validateLineDiscount(ln, 'baht', -1)).toMatch('ตั้งแต่ 0');
+    expect(validateLineDiscount(ln, 'baht_line', 360)).toBeNull();
+    expect(validateLineDiscount(ln, 'baht_line', 361)).toMatch('ไม่เกินยอดรายการ');
   });
 
   it('stored discounts are clamped (no negatives, percent at most 100)', () => {
@@ -281,5 +313,35 @@ describe('validateDiscount / sanitizePersistedCart', () => {
     expect(out.billDiscountValue).toBe(0);
     expect(out.heldBills?.map((b) => b.id)).toEqual(['h2']);
     expect(sanitizePersistedCart(null)).toEqual({});
+  });
+
+  it('held bills / persisted cart stored with the OLD whole-line meaning keep their totals (docs/pos-line-discount-per-unit.md)', () => {
+    const old = { items: [line({ originalPrice: 120, quantity: 3, discountType: 'baht', discountValue: 30 })], heldBills: [
+      { id: 'h1', label: 'บิลพัก #1', items: [
+        line({ productId: 'a', originalPrice: 120, quantity: 3, discountType: 'baht', discountValue: 10 }), // 10 / 3: no whole satang
+        line({ productId: 'b', originalPrice: 50, quantity: 3, claimQuantity: 1, discountType: 'baht', discountValue: 8 }),
+        line({ productId: 'c', originalPrice: 40, quantity: 2, discountType: 'percent', discountValue: 10 }),
+        // already per unit (written by this version): untouched
+        line({ productId: 'd', originalPrice: 40, quantity: 2, discountType: 'baht', discountValue: 5, discountPerUnit: true }),
+      ] },
+    ] };
+    const out = sanitizePersistedCart(JSON.parse(JSON.stringify(old)));
+    expect(out.items?.[0]).toMatchObject({ discountType: 'baht', discountValue: 10, discountPerUnit: true });
+    const held = out.heldBills![0].items;
+    expect(held.map((i) => [i.discountType, i.discountValue, i.discountPerUnit])).toEqual([
+      ['baht_line', 10, true], ['baht', 4, true], ['percent', 10, true], ['baht', 5, true],
+    ]);
+    useCartStore.setState({ items: held });
+    // old totals: 360 - 10, 100 - 8, 80 - 8, and the per-unit line 80 - 10
+    expect(held.map((i) => cart().getItemLineTotal(i))).toEqual([350, 92, 72, 70]);
+    // loading again changes nothing
+    expect(sanitizePersistedCart(JSON.parse(JSON.stringify(out))).heldBills![0].items).toEqual(held);
+  });
+
+  it('repeat / edit from history: recorded per-unit lines kept, older whole-line records converted', () => {
+    expect(storedLineDiscount({ quantity: 3, discountType: 'baht', discountValue: 5, discountPerUnit: true })).toEqual({ discountType: 'baht', discountValue: 5 });
+    expect(storedLineDiscount({ quantity: 3, discountType: 'baht', discountValue: 15 })).toEqual({ discountType: 'baht', discountValue: 5 });
+    expect(storedLineDiscount({ quantity: 3, discountValue: 10 })).toEqual({ discountType: 'baht_line', discountValue: 10 });
+    expect(storedLineDiscount({ quantity: 3, discountType: 'percent', discountValue: 10 })).toEqual({ discountType: 'percent', discountValue: 10 });
   });
 });

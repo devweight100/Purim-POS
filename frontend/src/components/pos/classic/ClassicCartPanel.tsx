@@ -18,6 +18,8 @@ import { cartLineKey } from '@/lib/store/cart-last-touched';
 import { LastAddedLine } from '@/components/pos/LastAddedLine';
 import { LineLevelNote, PosLevelControl } from '@/components/pos/PosLevelControl';
 import { PosCountBadge } from '../PosCountBadge';
+import { toPricingLine } from '@/lib/store/cart-store';
+import { lineDiscountNote } from '@shared/pricing';
 
 /** Right side of the classic touch screen: customer, cart rows, totals and the action buttons. */
 export function ClassicCartPanel({ pos }: { pos: PosController }) {
@@ -163,7 +165,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                 <span>•</span>
                 <span className="bg-white px-1 py-0.2 rounded border border-slate-300 font-bold">[F2] จำนวน</span>
                 <span>•</span>
-                <span className="bg-white px-1 py-0.2 rounded border border-slate-300 font-bold">[F3] ส่วนลด</span>
+                <span className="bg-white px-1 py-0.2 rounded border border-slate-300 font-bold">[F3] ส่วนลด/หน่วย</span>
                 <span>•</span>
                 <span className="bg-white px-1 py-0.2 rounded border border-slate-300 font-bold">[F4] ราคา</span>
                 <span>•</span>
@@ -215,9 +217,9 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                         <span className="font-semibold text-slate-700">{item.unitName}</span>
                         {item.customPrice === null && !item.fixedPrice && <LineLevelNote lineLevel={item.priceLevel} />}
                         {item.customPrice !== null && <span className="text-sub text-amber-700" data-testid="pos-line-manual">ราคาที่แก้เอง</span>}
-                        {item.discountValue > 0 && (
-                          <span className="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.2 rounded font-bold">
-                            🏷️ ลด {item.discountValue}{item.discountType === 'percent' ? '%' : '฿'}
+                        {lineDiscountNote(toPricingLine(item)) && (
+                          <span className="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.2 rounded font-bold whitespace-nowrap" data-testid="pos-line-discount-note">
+                            🏷️ {lineDiscountNote(toPricingLine(item))}
                           </span>
                         )}
                       </div>
@@ -276,10 +278,10 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                           setSelectedIndex(idx);
                           d.setEditItem(item);
                         }}
-                        title="แก้ไขส่วนลด / รายละเอียดสินค้า (F3)"
+                        title="แก้ไขส่วนลดต่อหน่วย / รายละเอียดสินค้า (F3)"
                       >
                         <Percent className="w-3.5 h-3.5 mr-1 text-amber-600" />
-                        <span>ส่วนลด (F3)</span>
+                        <span>ส่วนลด/หน่วย (F3)</span>
                       </Button>
 
                       <Button

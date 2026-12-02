@@ -8,7 +8,7 @@
  * checkout (shared/src/pricing.ts). The payment re-checks the prices as today; a later price change can make the
  * paid total differ from a printed note.
  */
-import { cartLineTotal, cartTotals, type CartLineInput } from '@shared/pricing';
+import { cartLineTotal, cartTotals, lineDiscountUnitNote, type CartLineInput } from '@shared/pricing';
 import { DELIVERY_FEE_SKU } from './picking-slip';
 import type { CartItem, HeldBill, PendingClaimItem } from './types';
 
@@ -21,6 +21,8 @@ export interface DeliveryNoteLine {
   unitPrice: number;
   /** baht off this line (item discount, claimed units) */
   discount: number;
+  /** per-unit item discount ("฿5.00/หน่วย", "10%"); empty for none / a legacy whole-line discount */
+  discountNote?: string;
   lineTotal: number;
   note?: string;
 }
@@ -122,6 +124,7 @@ export function billToDeliveryNote(
       unitName: i.unitName,
       unitPrice: p.unitPrice,
       discount: Math.max(0, round2(p.unitPrice * i.quantity - lineTotal)),
+      discountNote: lineDiscountUnitNote(p) || undefined,
       lineTotal,
       note: i.itemNote || undefined,
     };

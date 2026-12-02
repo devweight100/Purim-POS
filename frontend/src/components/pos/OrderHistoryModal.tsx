@@ -3,7 +3,7 @@ import { useHasChanged } from '@/lib/pos/use-has-changed';
 import { apiFetch } from '@/lib/api';
 import { formatCurrency, formatListDateTime } from '@/lib/utils';
 import { useShiftStore } from '@/lib/store/shift-store';
-import { useCartStore } from '@/lib/store/cart-store';
+import { storedLineDiscount, useCartStore } from '@/lib/store/cart-store';
 import { useProductStore } from '@/lib/store/product-store';
 import { ensureCustomer, fetchCustomers } from '@/lib/customer-service';
 import { LoadErrorState, errorMessage } from '@/components/common/LoadErrorState';
@@ -48,7 +48,8 @@ interface HistoryOrderItem {
   lineTotal?: number;
   customPrice?: number | null;
   discountValue: number;
-  discountType?: 'baht' | 'percent';
+  discountType?: 'baht' | 'percent' | 'baht_line';
+  discountPerUnit?: boolean;
   itemNote?: string;
   note?: string;
   product?: { name?: string; sku?: string } | null;
@@ -322,7 +323,8 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
           cart.setCustomPrice(product.id, item.customPrice, unit.id);
         }
         if (item.discountValue > 0) {
-          cart.setItemDiscount(product.id, item.discountType || 'baht', item.discountValue, unit.id);
+          const d = storedLineDiscount(item);
+          cart.setItemDiscount(product.id, d.discountType, d.discountValue, unit.id);
         }
         const itemNote = item.itemNote || item.note;
         if (itemNote) {

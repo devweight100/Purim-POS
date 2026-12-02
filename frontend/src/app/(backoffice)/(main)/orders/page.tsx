@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { AlertTriangle, RefreshCw, FileText } from "lucide-react";
 import { useShiftStore } from "@/lib/store/shift-store";
 import { ReturnItemsDialog } from "@/components/orders/ReturnItemsDialog";
-import { useCartStore } from "@/lib/store/cart-store";
+import { storedLineDiscount, useCartStore } from "@/lib/store/cart-store";
 import { useProductStore } from "@/lib/store/product-store";
 import { ensureCustomer, refreshCustomersIfLoaded } from "@/lib/customer-service";
 import { acquirePosData } from "@/lib/pos-data-policy";
@@ -335,7 +335,8 @@ export default function OrdersPage() {
           cart.setCustomPrice(product.id, item.customPrice, unit?.id);
         }
         if ((item.discountValue ?? 0) > 0) {
-          cart.setItemDiscount(product.id, item.discountType || "baht", item.discountValue as number, unit?.id);
+          const d = storedLineDiscount({ quantity: item.quantity || 1, discountType: item.discountType, discountValue: item.discountValue, discountPerUnit: item.discountPerUnit });
+          cart.setItemDiscount(product.id, d.discountType, d.discountValue, unit?.id);
         }
       }
     });

@@ -16,8 +16,10 @@ export interface OrderRowItem {
   price?: number;
   lineTotal?: number;
   customPrice?: number | null;
-  discountType?: 'none' | 'baht' | 'percent';
+  discountType?: 'none' | 'baht' | 'percent' | 'baht_line';
   discountValue?: number;
+  /** recorded since 2026-12-02: a baht discountValue is per unit */
+  discountPerUnit?: boolean;
 }
 
 export interface OrderRowPayment {

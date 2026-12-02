@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useHasChanged } from '@/lib/pos/use-has-changed';
-import { useCartStore } from '@/lib/store/cart-store';
-import { CartItem } from '@/lib/types';
+import { useCartStore, validateLineDiscount } from '@/lib/store/cart-store';
+import { CartItem, type LineDiscountType } from '@/lib/types';
+import { cartLineTotal, lineDiscountNote } from '@shared/pricing';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,7 +13,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Percent, DollarSign, Tag, RefreshCcw } from 'lucide-react';
-import { subQty } from '@/lib/qty';
 import { useEnterSubmit } from '@/lib/keyboard/enter-submit';
 import { padField } from '@/lib/keyboard/pad-field';
 
@@ -26,7 +26,7 @@ export function ItemEditPopup({ item, open, onOpenChange }: ItemEditPopupProps) 
   const cart = useCartStore();
   
   const [customPrice, setCustomPrice] = useState<string>('');
-  const [discountType, setDiscountType] = useState<'none' | 'baht' | 'percent'>('none');
+  const [discountType, setDiscountType] = useState<LineDiscountType>('none');
   const [discountValue, setDiscountValue] = useState<string>('');
   const [itemNote, setItemNote] = useState<string>('');
 
@@ -47,24 +47,27 @@ export function ItemEditPopup({ item, open, onOpenChange }: ItemEditPopupProps) 
     }
   }
 
-  // Validation: price >= 0; percent discount within 0-100; baht discount not above the line amount
+  // Validation: price >= 0; percent discount within 0-100; baht discount PER UNIT not above the unit price
   const parsedPrice = parseFloat(customPrice);
   const effectivePrice = item ? (!isNaN(parsedPrice) ? parsedPrice : item.originalPrice) : 0;
-  const chargeableQty = item ? Math.max(0, subQty(item.quantity, item.claimQuantity || 0)) : 0;
-  const lineAmount = Math.max(0, effectivePrice * chargeableQty);
   const parsedDiscount = parseFloat(discountValue);
   let validationError: string | null = null;
   if (customPrice.trim() !== '' && (isNaN(parsedPrice) || parsedPrice < 0)) {
     validationError = 'ราคาขายต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป';
-  } else if (discountType !== 'none' && discountValue.trim() !== '') {
-    if (isNaN(parsedDiscount) || parsedDiscount < 0) {
-      validationError = 'ส่วนลดต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป';
-    } else if (discountType === 'percent' && parsedDiscount > 100) {
-      validationError = 'ส่วนลดเปอร์เซ็นต์ต้องอยู่ระหว่าง 0 - 100%';
-    } else if (discountType === 'baht' && parsedDiscount > lineAmount + 1e-9) {
-      validationError = `ส่วนลดต้องไม่เกินยอดรายการ (${formatCurrency(lineAmount)})`;
-    }
+  } else if (item && discountType !== 'none' && discountValue.trim() !== '') {
+    validationError = validateLineDiscount(item, discountType, isNaN(parsedDiscount) ? -1 : parsedDiscount, effectivePrice);
   }
+  // live result of what is typed: "ลด ฿5.00 × 3 = ฿15.00" and the line total
+  const previewLine = item
+    ? {
+        unitPrice: effectivePrice,
+        quantity: item.quantity,
+        claimQuantity: item.claimQuantity || 0,
+        discountType: !validationError && parsedDiscount > 0 ? discountType : 'none',
+        discountValue: !validationError && parsedDiscount > 0 ? parsedDiscount : 0,
+      }
+    : null;
+  const previewNote = previewLine ? lineDiscountNote(previewLine) : '';
 
   const handleConfirm = () => {
     if (!item) return;
@@ -148,7 +151,7 @@ export function ItemEditPopup({ item, open, onOpenChange }: ItemEditPopupProps) 
           {/* Discount Edit */}
           <div className="space-y-3">
             <div className="flex justify-between items-end">
-              <label className="text-sm font-medium text-slate-500">ส่วนลดรายการนี้</label>
+              <label className="text-sm font-medium text-slate-500">ส่วนลด/หน่วย (บาท หรือ %)</label>
               <Button variant="ghost" size="sm" className="h-6 text-xs text-slate-500 hover:text-red-600 px-2" onClick={handleResetDiscount}>
                 <RefreshCcw className="w-3 h-3 mr-1" /> ล้างส่วนลด
               </Button>
@@ -164,14 +167,21 @@ export function ItemEditPopup({ item, open, onOpenChange }: ItemEditPopupProps) 
               </Button>
               <Button
                 variant={discountType === 'baht' ? 'default' : 'outline'}
-                onClick={() => setDiscountType('baht')}
+                onClick={() => {
+                  // a legacy whole-line discount is entered again per unit
+                  if (discountType === 'baht_line') setDiscountValue('');
+                  setDiscountType('baht');
+                }}
                 className={`flex-1 h-12 ${discountType === 'baht' ? 'bg-primary text-white' : 'border-slate-300 text-slate-500 hover:text-primary hover:border-primary/50'}`}
               >
-                ฿ บาท
+                ฿ บาท/หน่วย
               </Button>
               <Button
                 variant={discountType === 'percent' ? 'default' : 'outline'}
-                onClick={() => setDiscountType('percent')}
+                onClick={() => {
+                  if (discountType === 'baht_line') setDiscountValue('');
+                  setDiscountType('percent');
+                }}
                 className={`flex-1 h-12 ${discountType === 'percent' ? 'bg-primary text-white' : 'border-slate-300 text-slate-500 hover:text-primary hover:border-primary/50'}`}
               >
                 <Percent className="w-4 h-4 mr-1" /> เปอร์เซ็นต์
@@ -184,18 +194,27 @@ export function ItemEditPopup({ item, open, onOpenChange }: ItemEditPopupProps) 
                 value={discountValue}
                 onChange={(e) => setDiscountValue(e.target.value)}
                 className="bg-slate-50 border-slate-300 h-12 text-lg text-slate-900"
-                placeholder={discountType === 'baht' ? 'ระบุจำนวนเงิน (บาท)' : 'ระบุเปอร์เซ็นต์ (%)'}
+                placeholder={discountType === 'percent' ? 'ระบุเปอร์เซ็นต์ (%)' : discountType === 'baht_line' ? 'ส่วนลดทั้งรายการ (บาท)' : `ลดต่อ 1 ${item.unitName} (บาท)`}
                 autoFocus
                 {...padField}
-                aria-label="ส่วนลดรายการ"
+                aria-label={discountType === 'percent' ? 'ส่วนลดรายการ (%)' : discountType === 'baht_line' ? 'ส่วนลดทั้งรายการ (บาท)' : 'ส่วนลดต่อหน่วย (บาท)'}
                 min={0}
-                max={discountType === 'percent' ? 100 : lineAmount}
+                max={discountType === 'percent' ? 100 : discountType === 'baht' ? effectivePrice : undefined}
                 aria-invalid={!!validationError}
               />
             )}
-            {validationError && (
-              <p role="alert" className="text-xs font-bold text-red-600">{validationError}</p>
+            {discountType === 'baht_line' && (
+              <p className="text-xs text-amber-700" data-testid="item-discount-legacy">
+                บิลที่พักไว้ก่อนเปลี่ยนระบบ: ส่วนลดนี้เป็นยอดลดทั้งรายการ (กด ฿ บาท/หน่วย เพื่อใส่ใหม่เป็นส่วนลดต่อหน่วย)
+              </p>
             )}
+            {validationError ? (
+              <p role="alert" className="text-xs font-bold text-red-600">{validationError}</p>
+            ) : previewLine && previewNote ? (
+              <p className="text-sm font-bold text-rose-700" data-testid="item-discount-preview">
+                {previewNote} <span className="font-semibold text-slate-600">· คงเหลือ {formatCurrency(cartLineTotal(previewLine))}</span>
+              </p>
+            ) : null}
           </div>
 
           <div className="h-px bg-slate-50 w-full" />

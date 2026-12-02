@@ -68,7 +68,7 @@ export const DeliveryNoteSlip = React.forwardRef<HTMLDivElement, { data: Deliver
                 label={`${formatQty(l.quantity, { grouping: true })} ${l.unitName} x ${slipMoney(l.unitPrice)}`}
                 value={slipMoney(l.lineTotal)}
               />
-              {l.discount > 0 && <SlipRow label="  ส่วนลด" value={`-${slipMoney(l.discount)}`} />}
+              {l.discount > 0 && <SlipRow label={l.discountNote ? `  ส่วนลด (${l.discountNote})` : '  ส่วนลด'} value={`-${slipMoney(l.discount)}`} />}
               {l.note && <div className="text-[11px] break-words">หมายเหตุ: {l.note}</div>}
             </div>
           ))}
@@ -165,7 +165,8 @@ export const DeliveryNoteA4 = React.forwardRef<HTMLDivElement, { data: DeliveryN
               <td className="border border-slate-300 px-1.5 py-1 text-right tabular-nums">{formatQty(l.quantity, { grouping: true })}</td>
               <td className="border border-slate-300 px-1.5 py-1 text-center">{l.unitName}</td>
               <td className="border border-slate-300 px-1.5 py-1 text-right tabular-nums">{slipMoney(l.unitPrice)}</td>
-              <td className="border border-slate-300 px-1.5 py-1 text-right tabular-nums">{l.discount > 0 ? slipMoney(l.discount) : '-'}</td>
+              <td className="border border-slate-300 px-1.5 py-1 text-right tabular-nums">{l.discount > 0 ? slipMoney(l.discount) : '-'}
+                {l.discount > 0 && l.discountNote ? <span className="block text-[10px] text-slate-600">({l.discountNote})</span> : null}</td>
               <td className="border border-slate-300 px-1.5 py-1 text-right tabular-nums">{slipMoney(l.lineTotal)}</td>
             </tr>
           ))}

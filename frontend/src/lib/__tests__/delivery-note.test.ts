@@ -22,9 +22,11 @@ describe('billToDeliveryNote (held bill / cart)', () => {
     expect(n.lines.map((l) => [l.name, l.unitPrice, l.discount, l.lineTotal])).toEqual([
       ['ปูนซีเมนต์ 50 กก.', 165.5, 0, 496.5],
       ['สว่าน', 2700, 270, 2430],
-      ['เทป', 25, 5, 95],
+      // 5 baht off EACH roll (per-unit line discount since 2026-12-02): 4 x 5 = 20
+      ['เทป', 25, 20, 80],
     ]);
-    expect(n.goodsTotal).toBe(3021.5);
+    expect(n.lines.map((l) => l.discountNote)).toEqual([undefined, '10%', '฿5.00/หน่วย']);
+    expect(n.goodsTotal).toBe(3006.5);
     expect(n.deliveryFee).toBe(80);
     expect(n.billDiscount).toBe(50);
     expect(n.pointsDiscount).toBe(10);

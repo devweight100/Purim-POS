@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { CartItem, HeldBill, Product, ProductUnit, ClaimRecord, PendingClaimItem } from '../types';
+import { CartItem, HeldBill, Product, ProductUnit, ClaimRecord, PendingClaimItem, type LineDiscountType } from '../types';
 import { calculateSmartRollupAndPricing, findStoreProduct } from '../cart-pricing';
 import { getCustomerById } from '../customer-service';
 import { unitCandidates } from '../pos/price-level';
@@ -9,10 +9,10 @@ import { normalizeLevel, pickLevelPrice, type PriceLevel } from '@shared/price-l
 import { loadStoreSettings } from '../store-settings-storage';
 import { addQty, mulQty, roundQty } from '../qty';
 import { followTouchedLine, touchLine, type LastTouchedLine } from './cart-last-touched';
-import { cartLineDiscount, cartLineTotal, cartTotals, normVatRate, type CartLineInput } from '@shared/pricing';
+import { cartLineDiscount, cartLineTotal, cartTotals, maxLineDiscountValue, migrateLegacyLineDiscount, normVatRate, type CartLineInput } from '@shared/pricing';
 
 /** A cart line in the shape of the shared pricing functions. */
-function toPricingLine(item: CartItem): CartLineInput {
+export function toPricingLine(item: CartItem): CartLineInput {
   return {
     unitPrice: item.customPrice ?? item.originalPrice,
     quantity: item.quantity,
@@ -77,7 +77,8 @@ interface CartStore {
   removeItem: (productId: string, unitId?: string) => void;
   updateQuantity: (productId: string, quantity: number, unitId?: string) => void;
   setCustomPrice: (productId: string, price: number | null, unitId?: string) => void;
-  setItemDiscount: (productId: string, type: 'none' | 'baht' | 'percent', value: number, unitId?: string) => void;
+  /** baht = baht off EACH charged unit (docs/pos-line-discount-per-unit.md); clamped to 0..unit price / 0..100 % */
+  setItemDiscount: (productId: string, type: LineDiscountType, value: number, unitId?: string) => void;
   setItemClaim: (productId: string, claimQty: number, reason?: string, unitId?: string, sourceOrderId?: string) => void;
   setItemNote: (productId: string, note: string, unitId?: string) => void;
   setItemUnit: (productId: string, unit: ProductUnit) => void;
@@ -137,11 +138,49 @@ export function validateDiscount(type: 'none' | 'baht' | 'percent', value: numbe
   return null;
 }
 
+/**
+ * Line discount entry check (F3 dialog, list numpad): percent within 0-100, a baht discount PER UNIT not above
+ * the unit price (legacy whole-line baht: not above the line). Returns a Thai message or null when valid.
+ */
+export function validateLineDiscount(item: Pick<CartItem, 'customPrice' | 'originalPrice' | 'quantity' | 'claimQuantity'>, type: LineDiscountType, value: number, unitPrice?: number): string | null {
+  if (type === 'none') return null;
+  if (!Number.isFinite(value) || value < 0) return 'ส่วนลดต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป';
+  if (type === 'percent') return value > 100 ? 'ส่วนลดเปอร์เซ็นต์ต้องอยู่ระหว่าง 0 - 100%' : null;
+  const price = unitPrice ?? item.customPrice ?? item.originalPrice;
+  const max = maxLineDiscountValue({ unitPrice: price, quantity: item.quantity, claimQuantity: item.claimQuantity || 0 }, type) ?? 0;
+  const baht = max.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (value > max + 1e-9) return type === 'baht' ? `ส่วนลดต่อหน่วยต้องไม่เกินราคาต่อหน่วย (${baht} บาท)` : `ส่วนลดต้องไม่เกินยอดรายการ (${baht} บาท)`;
+  return null;
+}
+
+/**
+ * Discount of a line copied from a recorded bill (repeat / edit from history): records written since 2026-12-02 carry
+ * `discountPerUnit`; older ones meant a whole-line amount and are converted like held bills (same line total).
+ */
+export function storedLineDiscount(item: { quantity: number; discountType?: string | null; discountValue?: number | null; discountPerUnit?: boolean }): { discountType: LineDiscountType; discountValue: number } {
+  const type = item.discountType || 'baht';
+  if (item.discountPerUnit) {
+    return { discountType: type === 'percent' || type === 'baht_line' ? type : 'baht', discountValue: Math.max(0, Number(item.discountValue) || 0) };
+  }
+  return migrateLegacyLineDiscount({ quantity: item.quantity, discountType: type, discountValue: item.discountValue });
+}
+
 /** Last line of defence for stored discounts: never negative, percent never above 100. */
-const clampDiscountValue = (type: 'none' | 'baht' | 'percent', value: number) => {
+const clampDiscountValue = (type: LineDiscountType, value: number) => {
   const v = Number.isFinite(value) ? Math.max(0, value) : 0;
   return type === 'percent' ? Math.min(100, v) : v;
 };
+
+/**
+ * Old-meaning line discounts (docs/pos-line-discount-per-unit.md): a line without the `discountPerUnit` marker was
+ * stored before baht line discounts became per unit. Its baht discount is turned into the per-unit amount when that
+ * gives exactly the same discount, else kept as a legacy whole-line (`baht_line`) discount; the total never changes.
+ */
+export function normalizeLineDiscount(item: CartItem): CartItem {
+  if (item.discountPerUnit === true) return item;
+  const m = migrateLegacyLineDiscount(item);
+  return { ...item, discountType: m.discountType, discountValue: m.discountValue, discountPerUnit: true };
+}
 
 /** localStorage key of the persisted cart (per device / browser profile). */
 export const CART_STORAGE_KEY = 'purim-pos-cart';
@@ -186,10 +225,10 @@ const isCartItem = (i: unknown): i is CartItem => {
 export function sanitizePersistedCart(raw: unknown): Partial<PersistedCart> {
   if (!raw || typeof raw !== 'object') return {};
   const r = raw as Record<string, unknown>;
-  const items = Array.isArray(r.items) ? r.items.filter(isCartItem) : [];
+  const items = Array.isArray(r.items) ? r.items.filter(isCartItem).map(normalizeLineDiscount) : [];
   const heldBills = Array.isArray(r.heldBills)
     ? (r.heldBills as HeldBill[]).filter((b) => b && typeof b === 'object' && typeof b.id === 'string' && Array.isArray(b.items))
-        .map((b) => ({ ...b, items: b.items.filter(isCartItem) }))
+        .map((b) => ({ ...b, items: b.items.filter(isCartItem).map(normalizeLineDiscount) }))
         .filter((b) => b.items.length > 0)
     : [];
   return {
@@ -315,6 +354,7 @@ export const useCartStore = create<CartStore>()(persist((set, get) => ({
           conversionFactor: selectedUnit.factor,
           discountType: 'none',
           discountValue: 0,
+          discountPerUnit: true,
           hasVat: product.hasVat,
           isBundle: product.isBundle,
           bundleData: bundleSnapshot,
@@ -382,13 +422,18 @@ export const useCartStore = create<CartStore>()(persist((set, get) => ({
     }));
   },
 
-  setItemDiscount: (productId: string, type: 'none' | 'baht' | 'percent', value: number, unitId?: string) => {
+  setItemDiscount: (productId: string, type: LineDiscountType, value: number, unitId?: string) => {
     set((state) => ({
       items: state.items.map((i) => {
         const match = unitId
           ? i.productId === productId && i.unitId === unitId
           : i.productId === productId;
-        return match ? { ...i, discountType: type, discountValue: clampDiscountValue(type, value) } : i;
+        if (!match) return i;
+        let v = clampDiscountValue(type, value);
+        // a per-unit baht discount is never above the unit price (the entry dialogs refuse it first)
+        const max = maxLineDiscountValue({ unitPrice: i.customPrice ?? i.originalPrice, quantity: i.quantity, claimQuantity: i.claimQuantity || 0 }, type);
+        if (type === 'baht' && max !== null) v = Math.min(v, max);
+        return { ...i, discountType: type, discountValue: type === 'none' ? 0 : v, discountPerUnit: true };
       }),
     }));
   },

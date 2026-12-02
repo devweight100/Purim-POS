@@ -108,6 +108,8 @@ export interface Category {
 
 // --- Cart ---
 
+export type LineDiscountType = 'none' | 'baht' | 'percent' | 'baht_line';
+
 export interface CartItem {
   productId: string;
   name: string;
@@ -118,8 +120,14 @@ export interface CartItem {
   unitId: string;
   unitName: string;
   conversionFactor: number;
-  discountType: 'none' | 'baht' | 'percent';
+  /**
+   * baht = baht off EACH charged unit; percent = percent of the line; baht_line = legacy whole-line baht
+   * (a bill held before 2026-12-02 that could not be turned into a per-unit amount). docs/pos-line-discount-per-unit.md
+   */
+  discountType: LineDiscountType;
   discountValue: number;
+  /** set on every line written since 2026-12-02: a `baht` discount without it was stored with the OLD whole-line meaning */
+  discountPerUnit?: boolean;
   hasVat: boolean;
   isWholesaleApplied?: boolean;
   pricingNote?: string;
@@ -293,8 +301,10 @@ export interface OrderItem {
   conversionFactor?: number;
   unitPrice: number;
   originalPrice: number;
-  discountType: 'none' | 'baht' | 'percent';
+  discountType: LineDiscountType;
   discountValue: number;
+  /** recorded since 2026-12-02: a baht discountValue is per unit (older records: whole line) */
+  discountPerUnit?: boolean;
   discountAmount: number;
   lineTotal: number;
   hasVat: boolean;
