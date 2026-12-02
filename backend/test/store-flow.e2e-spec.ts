@@ -28,6 +28,7 @@ import { LineStaffService, lineSignatureOk } from '../src/online-shop/line-staff
 import { LineService } from '../src/online-shop/line.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createHmac } from 'crypto';
+import { cartTotals, checkoutLineDiscount, migrateLegacyLineDiscount, type CartLineInput } from '../../shared/src/pricing';
 
 // staff-alert timer off: the LINE group tests drive LineStaffService.runDue with their own clock
 process.env.LINE_ALERT_TICK_MS = '0';
@@ -4807,6 +4808,65 @@ d('store flow (e2e)', () => {
     });
   });
 
+  describe('POS line discount is per unit (owner 2026-12-02, docs/pos-line-discount-per-unit.md)', () => {
+    const lpu: Record<string, any> = {};
+    // the POS payload of a cart: each line carries its TOTAL baht discount (shared checkoutLineDiscount)
+    const payload = (lines: CartLineInput[], productId: string, shiftId: string, extra: any = {}) => {
+      const t = cartTotals({ lines, vatRate: 0 });
+      return {
+        clientOrderId: randomUUID(), shiftId,
+        items: lines.map((l) => ({ productId, quantity: l.quantity, unitPrice: l.unitPrice, discountAmount: checkoutLineDiscount(l) })),
+        payments: [{ method: 'CASH', amount: t.totalAmount }], totalAmount: t.totalAmount, ...extra,
+      };
+    };
+    it('setup: a product at 120 (cost 50) and a cashier shift', async () => {
+      const tag = `LPU${Date.now().toString().slice(-6)}`;
+      lpu.p = (await api('post', '/products', A, { name: `ปูนซีเมนต์ ${tag}`, sku: tag, unit: 'ถุง', basePrice: 120, priceLevel1: 120, costPrice: 50, stockQuantity: 100 }).expect(201)).body;
+      lpu.shift = (await api('post', '/shifts/open', C, { startingCash: 0, terminalId: 'e2e-line-per-unit' }).expect(201)).body.shift;
+    });
+    it('5 baht off each of 3 bags: the order stores the line total 345 and a 15-baht line discount', async () => {
+      const line: CartLineInput = { unitPrice: 120, quantity: 3, discountType: 'baht', discountValue: 5 };
+      const body = payload([line], lpu.p.id, lpu.shift.id);
+      expect(body.items[0].discountAmount).toBe(15);
+      const o = (await api('post', '/orders/checkout', C, body).expect(201)).body;
+      expect(Number(o.subtotal)).toBe(345);
+      expect(Number(o.totalAmount)).toBe(345);
+      const full = (await api('get', `/orders/${o.id}`, A).expect(200)).body;
+      expect(Number(full.items[0].discountAmount)).toBe(15);
+      expect(Number(full.items[0].unitPrice)).toBe(120);
+      expect(Number(full.items[0].total)).toBe(345);
+      expect(Number(full.items[0].quantity)).toBe(3);
+    });
+    it('a legacy payload (offline outbox / held bill from before the change: 10 off the whole line of 3) is accepted unchanged', async () => {
+      // outbox payloads already hold the final line discount; held bills are converted on load to the same total
+      const legacy = { unitPrice: 120, quantity: 3, discountType: 'baht', discountValue: 10 } as const;
+      const line: CartLineInput = { ...legacy, ...migrateLegacyLineDiscount(legacy) };
+      expect(line.discountType).toBe('baht_line');
+      const body = payload([line], lpu.p.id, lpu.shift.id);
+      expect(body.items[0].discountAmount).toBe(10);
+      const o = (await api('post', '/orders/checkout', C, body).expect(201)).body;
+      expect(Number(o.totalAmount)).toBe(350);
+      const full = (await api('get', `/orders/${o.id}`, A).expect(200)).body;
+      expect(Number(full.items[0].discountAmount)).toBe(10);
+      expect(Number(full.items[0].total)).toBe(350);
+      // a raw old-style payload without totalAmount (as stored in an old outbox) is still valid
+      const raw = { clientOrderId: randomUUID(), shiftId: lpu.shift.id, items: [{ productId: lpu.p.id, quantity: 3, unitPrice: 120, discountAmount: 10 }], payments: [{ method: 'CASH', amount: 350 }] };
+      expect(Number((await api('post', '/orders/checkout', C, raw).expect(201)).body.totalAmount)).toBe(350);
+    });
+    it('approval checks use the effective per-unit price: 80 off each unit = sold at 40 < cost 50', async () => {
+      const line: CartLineInput = { unitPrice: 120, quantity: 3, discountType: 'baht', discountValue: 80 };
+      const r = await api('post', '/orders/checkout', C, payload([line], lpu.p.id, lpu.shift.id)).expect(409);
+      const codes = r.body.reasons.map((x: any) => x.code);
+      expect(codes).toContain('BELOW_COST');
+      expect(codes).toContain('DISCOUNT_LIMIT'); // 240 / 360 = 66.7% > 10%
+      expect(r.body.reasons.find((x: any) => x.code === 'BELOW_COST').message).toContain('฿40.00');
+      expect(r.body.reasons.find((x: any) => x.code === 'DISCOUNT_LIMIT').message).toContain('66.7%');
+    });
+    it('a line discount above the line value is refused', async () => {
+      await api('post', '/orders/checkout', C, { clientOrderId: randomUUID(), shiftId: lpu.shift.id, items: [{ productId: lpu.p.id, quantity: 3, unitPrice: 120, discountAmount: 361 }], payments: [{ method: 'CASH', amount: 0 }] }).expect(400);
+      const sum = (await api('get', `/shifts/${lpu.shift.id}/summary`, C)).body;
+      await api('post', `/shifts/${lpu.shift.id}/close`, C, { actualCash: sum.expectedCash }).expect(201);
+    });
+  });
+
 });
-
-
