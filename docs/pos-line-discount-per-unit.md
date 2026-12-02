@@ -1,0 +1,46 @@
+# POS line discount = discount PER UNIT (2026-12-02)
+
+Owner request: "ส่วนลดในหน้าขาย ที่มีให้ใส่ในบรรทัดแต่ละรายการสินค้า ต้องหมายถึง ส่วนลดต่อหน่วย"
+
+## Rule (shared/src/pricing.ts, one place)
+
+| Kind (`discountType`) | Meaning | Line discount |
+|---|---|---|
+| `baht` | baht off **each** charged unit | `min(round(value × chargeable qty), price × chargeable qty)` |
+| `percent` | percent of the line (same as percent per unit) | `price × chargeable qty × value / 100` (unchanged) |
+| `baht_line` | **legacy only**: baht off the whole line (the meaning before this round) | `min(value, price × chargeable qty)` (the old rule) |
+| `none` | no discount | 0 |
+
+- Chargeable qty = quantity − claimed (free replacement) units (`chargeableQty`). Claimed units are free and get no per-unit discount.
+- A per-unit baht discount above the unit price is refused by every entry point (`validateDiscount(type, value, unitPrice)`; the store also clamps it to the unit price as a last line of defence). The shared cap at the line value stays.
+- `cartLineDiscount`, `cartLineTotal`, `cartTotals`, `checkoutLineDiscount` all follow the new rule, so the cart, the payment dialog, held bills, the delivery note, the receipt and the checkout payload agree.
+- `lineDiscountNote(line)` (shared) gives the display text "ลด ฿5.00 × 3 = ฿15.00" / "ลด 10% = ฿36.00" / "ลดทั้งรายการ ฿10.00".
+
+## Server
+
+The checkout payload never carried the discount kind: each line sends `unitPrice`, `quantity` and `discountAmount` = the **total** baht off the line (`checkoutLineDiscount`). The server stores that total (`order_items.discount_amount`) exactly as before. So:
+
+- stored orders, reports, returns, receipts / reprints of past bills are unchanged;
+- old offline-outbox payloads (already holding the final `discountAmount`) are accepted and mean the same thing;
+- the approval checks already work on the effective price: below cost uses `(qty × price − line discount) / base qty` per base unit, the discount limit uses the total line discount / gross, the price floor and wholesale steps judge the unit price before discount (unchanged). No server code change was needed; backend e2e covers a per-unit discount with qty > 1 and a legacy payload.
+- Bill edit from history (`PATCH /orders/:id`) only changes payment method / note; "แก้ไขรายการ" loads the lines into the POS cart, where the new rule applies. Server orders do not carry `discountType/discountValue`, so nothing old is re-applied.
+
+## Old data with the old meaning (held bills, persisted cart, outbox, online orders)
+
+- **Marker**: every cart line written by this version with a baht discount carries `discountPerUnit: true`. A `baht` line **without** the marker was stored by an older version (held bill on the terminal, the persisted cart in `localStorage`, another tab of an older page).
+- **On load** (`sanitizePersistedCart` → `migrateLegacyLineDiscount`, shared):
+  - if `value / chargeable qty` is a whole satang amount that gives back exactly `value` (e.g. 30 on qty 3 → ฿10/unit), the line becomes a per-unit `baht` discount (same total);
+  - otherwise (e.g. 10 on qty 3) it becomes `baht_line` with the same value, so the bill total is **never** changed. The line then shows "ลดทั้งรายการ ฿10.00 (บิลเก่า)". Typing a new discount on that line turns it into a per-unit discount.
+  - a line with qty 1, `percent`, `none`: nothing to change (marker added for baht).
+- **Offline outbox** (IndexedDB): holds the finished checkout payload with the total `discountAmount` per line; nothing to convert.
+- **Online orders**: online order lines have no line discounts (`online-order-cart.ts` sets `none`); nothing to convert.
+- A page still running the OLD code (not reloaded after the server update) would read a per-unit value as a line total; the POS reloads after the server update, so this window is short. Reload the POS on each terminal after updating the server.
+
+## Where it is entered and shown
+
+- Entered: F3 dialog (`ItemEditPopup`, both layouts) "ส่วนลด/หน่วย (บาท หรือ %)" with a live "ลด ฿5.00 × 3 = ฿15.00" line; list layout discount cell + numpad (title "ส่วนลด/หน่วย", subtitle with unit price limit); the column header reads "ส่วนลด/หน่วย". The bill edit from history goes through the same cart.
+- Shown: list layout cell shows the per-unit value and, under it, "= ฿15.00"; touch layout badge "ลด ฿5.00 × 3 = ฿15.00"; 80 mm receipt line "ส่วนลด ฿5.00 × 3" `-15.00` (fresh receipts; reprints of server bills show "ส่วนลด" with the total, the per-unit value is not stored); A4 receipt discount column total with "(฿5.00/หน่วย)" under it; delivery note slip and A4 the same way.
+
+## Not done
+
+- Per-unit value is not stored on the server (no migration); reprints show only the line total.
