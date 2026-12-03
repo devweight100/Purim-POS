@@ -13,6 +13,8 @@ import { ReceiptPdfModal, ReceiptData } from './ReceiptPdfModal';
 import { ReceiptA4PdfModal, ReceiptA4Data } from './ReceiptA4PdfModal';
 import { isCreditMethod, orderToA4Data, orderToReceiptData } from '@/lib/receipt-mapper';
 import { orderCustomerName } from '@/lib/order-customer';
+import { LineDiscountText } from '@/components/common/LineDiscountText';
+import type { ApiOrderItem } from '@/lib/types';
 import { PaymentModal } from './PaymentModal';
 import {
   Dialog,
@@ -851,12 +853,14 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
                 <tbody className="divide-y divide-slate-100 font-medium">
                   {(viewItemsOrder?.items || []).map((item, idx: number) => {
                     const price = item.unitPrice || item.price || 0;
-                    const total = item.lineTotal || (item.quantity * price);
+                    const rawTotal = item.total ?? item.lineTotal;
+                    const total = rawTotal !== undefined && rawTotal !== null && rawTotal !== '' ? Number(rawTotal) || 0 : item.quantity * price;
                     return (
                       <tr key={idx} className="hover:bg-slate-50">
                         <td className="text-subtle font-medium">{idx + 1}.</td>
                         <td className="">
                           <div className="font-medium text-fg">{item.name || item.productName}</div>
+                          <LineDiscountText item={item as ApiOrderItem} />
                           {item.itemNote && (
                             <div className="text-sub text-warn italic">📝 {item.itemNote}</div>
                           )}

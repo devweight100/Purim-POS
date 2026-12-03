@@ -84,11 +84,59 @@ export function lineDiscountNote(line: CartLineInput): string {
 
 /** Short per-unit note for printed lines ("฿5.00/หน่วย", "10%"); empty for no / legacy whole-line discounts. */
 export function lineDiscountUnitNote(line: CartLineInput): string {
-  const value = Number(line.discountValue) || 0;
-  if (!(value > 0) || !(cartLineDiscount(line) > 0)) return '';
-  if (line.discountType === 'baht') return `฿${fmt2(value)}/หน่วย`;
-  if (line.discountType === 'percent') return `${fmtQty(value)}%`;
+  if (!(cartLineDiscount(line) > 0)) return '';
+  return recordedLineDiscountNote({ type: line.discountType, value: line.discountValue });
+}
+
+/** The line discount kind/value stored with a sold line (order_items.line_discount_type / line_discount_value). */
+export interface RecordedLineDiscount {
+  type: 'baht' | 'percent';
+  value: number;
+}
+
+/**
+ * Printed note of a stored line discount: "฿5.00/หน่วย" (baht off each unit) or "10%". Empty when nothing usable is
+ * stored (bills before 2026-12-03, legacy whole-line discounts): the receipt then shows only the line's total.
+ */
+export function recordedLineDiscountNote(d: { type?: unknown; value?: unknown } | null | undefined): string {
+  const value = Number(d?.value);
+  if (!Number.isFinite(value) || !(value > 0)) return '';
+  if (d?.type === 'baht') return `฿${fmt2(value)}/หน่วย`;
+  if (d?.type === 'percent') return `${fmtQty(value)}%`;
   return '';
+}
+
+/**
+ * What the checkout may store as the line's discount kind/value. The server keeps trusting only the total line
+ * discount (`discountAmount`); the kind/value sent with it is kept only when it is a per-unit baht amount (at most the
+ * unit price) or a percent (at most 100), with at most 2 decimals, and recomputes to the same total discount
+ * (`checkoutLineDiscount`, to the satang, claimed units included). Anything else - missing (old offline payloads),
+ * legacy whole-line `baht_line`, inconsistent - gives null, and the receipt shows only the total.
+ */
+export function recordedLineDiscount(line: {
+  unitPrice: number;
+  quantity: number;
+  claimQuantity?: number | null;
+  discountAmount: number;
+  discountType?: unknown;
+  discountValue?: unknown;
+}): RecordedLineDiscount | null {
+  const type = line.discountType;
+  if (type !== 'baht' && type !== 'percent') return null;
+  const value = typeof line.discountValue === 'number' || typeof line.discountValue === 'string' ? Number(line.discountValue) : NaN;
+  if (!Number.isFinite(value) || !(value > 0) || Math.abs(roundSatang(value) - value) > 1e-9) return null;
+  const unitPrice = Number(line.unitPrice);
+  const quantity = Number(line.quantity);
+  if (!Number.isFinite(unitPrice) || !Number.isFinite(quantity) || !(quantity > 0)) return null;
+  const claimed = Number(line.claimQuantity) || 0;
+  if (claimed < 0 || claimed > quantity) return null;
+  const pricing: CartLineInput = { unitPrice, quantity, claimQuantity: claimed, discountType: type, discountValue: value };
+  const max = maxLineDiscountValue(pricing, type);
+  if (max === null || value > max + 1e-9) return null;
+  if (!(cartLineDiscount(pricing) > 0)) return null;
+  const expected = roundSatang(checkoutLineDiscount(pricing));
+  if (Math.abs(expected - roundSatang(Number(line.discountAmount) || 0)) > 0.005) return null;
+  return { type, value };
 }
 
 /**

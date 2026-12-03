@@ -4,7 +4,8 @@
  */
 import {
   billTotals, cartLineDiscount, cartLineTotal, cartTotals, checkoutLineDiscount, earnedPoints, lineAmounts, lineDiscountNote,
-  lineDiscountUnitNote, maxLineDiscountValue, migrateLegacyLineDiscount, vatIncluded, type CartLineInput,
+  lineDiscountUnitNote, maxLineDiscountValue, migrateLegacyLineDiscount, recordedLineDiscount, recordedLineDiscountNote, vatIncluded,
+  type CartLineInput,
 } from '../src/pricing';
 
 /** What the server stores for a cart: the checkout payload replayed through the checkout arithmetic. */
@@ -154,5 +155,36 @@ describe('line discount is per unit (owner 2026-12-02, docs/pos-line-discount-pe
         }
       }
     }
+  });
+});
+
+describe('stored per-unit line discount (reprints, docs/pos-line-discount-per-unit.md)', () => {
+  const sent = (l: CartLineInput) => ({ ...l, discountAmount: checkoutLineDiscount(l) });
+  it('keeps a per-unit baht / percent discount that gives back the stored total', () => {
+    expect(recordedLineDiscount(sent({ unitPrice: 120, quantity: 3, discountType: 'baht', discountValue: 5 }))).toEqual({ type: 'baht', value: 5 });
+    expect(recordedLineDiscount(sent({ unitPrice: 122, quantity: 2, discountType: 'percent', discountValue: 10 }))).toEqual({ type: 'percent', value: 10 });
+    expect(recordedLineDiscount(sent({ unitPrice: 9.99, quantity: 1.5, discountType: 'baht', discountValue: 0.33 }))).toEqual({ type: 'baht', value: 0.33 });
+    // claimed units are part of the sent discount and get no per-unit discount
+    expect(recordedLineDiscount(sent({ unitPrice: 100, quantity: 3, claimQuantity: 1, discountType: 'baht', discountValue: 5 }))).toEqual({ type: 'baht', value: 5 });
+    // decimal strings (a Decimal column read back) are accepted
+    expect(recordedLineDiscount({ unitPrice: 120, quantity: 3, discountAmount: 15, discountType: 'baht', discountValue: '5.00' })).toEqual({ type: 'baht', value: 5 });
+  });
+  it('drops what does not match the total, legacy kinds, missing values and out-of-range values', () => {
+    expect(recordedLineDiscount({ unitPrice: 120, quantity: 3, discountAmount: 10, discountType: 'baht', discountValue: 5 })).toBeNull();
+    expect(recordedLineDiscount({ unitPrice: 120, quantity: 3, discountAmount: 15 })).toBeNull();
+    expect(recordedLineDiscount(sent({ unitPrice: 120, quantity: 3, discountType: 'baht_line', discountValue: 10 }))).toBeNull();
+    expect(recordedLineDiscount({ unitPrice: 120, quantity: 3, discountAmount: 360, discountType: 'baht', discountValue: 130 })).toBeNull();
+    expect(recordedLineDiscount({ unitPrice: 120, quantity: 1, discountAmount: 120, discountType: 'percent', discountValue: 101 })).toBeNull();
+    expect(recordedLineDiscount({ unitPrice: 120, quantity: 3, discountAmount: 15.015, discountType: 'baht', discountValue: 5.005 })).toBeNull();
+    expect(recordedLineDiscount({ unitPrice: 120, quantity: 3, discountAmount: 0, discountType: 'baht', discountValue: 0 })).toBeNull();
+    expect(recordedLineDiscount({ unitPrice: 120, quantity: 3, discountAmount: 15, discountType: 'baht', discountValue: 'abc' })).toBeNull();
+    expect(recordedLineDiscount({ unitPrice: 120, quantity: 3, discountAmount: 15, discountType: 'baht', discountValue: { v: 5 } })).toBeNull();
+  });
+  it('prints "฿5.00/หน่วย" / "10%", nothing for old bills', () => {
+    expect(recordedLineDiscountNote({ type: 'baht', value: '5.00' })).toBe('฿5.00/หน่วย');
+    expect(recordedLineDiscountNote({ type: 'percent', value: 12.5 })).toBe('12.5%');
+    expect(recordedLineDiscountNote({ type: null, value: null })).toBe('');
+    expect(recordedLineDiscountNote(null)).toBe('');
+    expect(recordedLineDiscountNote({ type: 'baht_line', value: 10 })).toBe('');
   });
 });

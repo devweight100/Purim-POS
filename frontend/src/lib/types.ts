@@ -948,6 +948,13 @@ export interface ApiOrderItem {
   unitPrice?: DecimalJson;
   price?: DecimalJson;
   discountAmount?: DecimalJson | null;
+  /** stored per-unit line discount (order_items.line_discount_type / _value, bills from 2026-12-03) */
+  lineDiscountType?: string | null;
+  lineDiscountValue?: DecimalJson | null;
+  /** local POS copies: the cart line's discount (per unit when discountPerUnit) */
+  discountType?: string | null;
+  discountValue?: DecimalJson | null;
+  discountPerUnit?: boolean;
   total?: DecimalJson | null;
   lineTotal?: DecimalJson | null;
   itemNote?: string | null;
@@ -1047,7 +1054,11 @@ export interface CheckoutRequest {
     unitId?: string;
     unitName?: string;
     conversionFactor?: number;
+    /** TOTAL baht off the line (the only discount figure the server charges) */
     discountAmount?: number;
+    /** the per-unit discount as typed, stored for reprints when it gives back discountAmount (absent in old outbox rows) */
+    discountType?: string;
+    discountValue?: number;
     isClaimReplacement?: boolean;
     claimQuantity?: number;
   }>;

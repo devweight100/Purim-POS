@@ -4853,6 +4853,41 @@ d('store flow (e2e)', () => {
       const raw = { clientOrderId: randomUUID(), shiftId: lpu.shift.id, items: [{ productId: lpu.p.id, quantity: 3, unitPrice: 120, discountAmount: 10 }], payments: [{ method: 'CASH', amount: 350 }] };
       expect(Number((await api('post', '/orders/checkout', C, raw).expect(201)).body.totalAmount)).toBe(350);
     });
+    it('the per-unit value is stored with the line for reprints (baht + percent); the totals stay the server\'s', async () => {
+      const lines: CartLineInput[] = [
+        { unitPrice: 120, quantity: 3, discountType: 'baht', discountValue: 5 },
+        { unitPrice: 120, quantity: 2, discountType: 'percent', discountValue: 5 },
+      ];
+      const body = payload(lines, lpu.p.id, lpu.shift.id);
+      body.items = body.items.map((it: any, i: number) => ({ ...it, discountType: lines[i].discountType, discountValue: lines[i].discountValue }));
+      const o = (await api('post', '/orders/checkout', C, body).expect(201)).body;
+      expect(Number(o.totalAmount)).toBe(345 + 228);
+      const full = (await api('get', `/orders/${o.id}`, A).expect(200)).body;
+      expect(full.items.map((i: any) => [i.lineDiscountType, Number(i.lineDiscountValue), Number(i.discountAmount), Number(i.total)])).toEqual([
+        ['baht', 5, 15, 345],
+        ['percent', 5, 12, 228],
+      ]);
+      // reprint data from the history list carries it too
+      const page = (await api('get', `/orders?search=${encodeURIComponent(o.orderNumber)}`, A).expect(200)).body;
+      const row = (page.data || []).find((r: any) => r.id === o.id);
+      expect(row.items.find((i: any) => i.lineDiscountType === 'baht')).toBeTruthy();
+    });
+    it('an inconsistent or legacy per-unit value is dropped (null = receipts show the total only); old payloads are unchanged', async () => {
+      const base = { productId: lpu.p.id, quantity: 3, unitPrice: 120 };
+      const items = [
+        { ...base, discountAmount: 10, discountType: 'baht', discountValue: 5 }, // 5 x 3 = 15, not 10
+        { ...base, discountAmount: 10, discountType: 'baht_line', discountValue: 10 }, // legacy whole-line kind
+        { ...base, discountAmount: 15, discountType: 'baht', discountValue: 200 }, // above the unit price
+        { ...base, discountAmount: 15 }, // old offline outbox payload: no kind at all
+      ];
+      const total = 4 * 360 - 10 - 10 - 15 - 15;
+      const o = (await api('post', '/orders/checkout', C, { clientOrderId: randomUUID(), shiftId: lpu.shift.id, items, payments: [{ method: 'CASH', amount: total }], totalAmount: total }).expect(201)).body;
+      expect(Number(o.totalAmount)).toBe(total);
+      const full = (await api('get', `/orders/${o.id}`, A).expect(200)).body;
+      expect(full.items.map((i: any) => [i.lineDiscountType, i.lineDiscountValue, Number(i.discountAmount)])).toEqual([
+        [null, null, 10], [null, null, 10], [null, null, 15], [null, null, 15],
+      ]);
+    });
     it('approval checks use the effective per-unit price: 80 off each unit = sold at 40 < cost 50', async () => {
       const line: CartLineInput = { unitPrice: 120, quantity: 3, discountType: 'baht', discountValue: 80 };
       const r = await api('post', '/orders/checkout', C, payload([line], lpu.p.id, lpu.shift.id)).expect(409);

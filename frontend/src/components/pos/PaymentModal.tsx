@@ -484,6 +484,8 @@ export function PaymentModal({
             unitName: i.unitName,
             conversionFactor: i.conversionFactor || 1,
             discountAmount: lineDiscount,
+            // per-unit value as typed: the server stores it for reprints ("฿5.00/หน่วย") when it matches discountAmount
+            ...(i.discountType === 'baht' || i.discountType === 'percent' ? { discountType: i.discountType, discountValue: i.discountValue } : {}),
             isClaimReplacement: (i.claimQuantity || 0) > 0,
             claimQuantity: i.claimQuantity || 0,
           };

@@ -12,7 +12,7 @@ import { ApprovalsService, ApprovalReason } from '../approvals/approvals.service
 import * as ledger from '../finance/ledger';
 import { validateCheckoutInput, lineAmounts, checkPointsDiscount, claimableBaseQty, paidPerBaseUnit, round2, MAX_ITEM_QTY } from './checkout-guards';
 import { linkOnlineOrder, unlinkOnlineOrder } from '../online-shop/online-order-payment';
-import { billTotals, normVatRate, vatIncluded } from '../../../shared/src/pricing';
+import { billTotals, normVatRate, recordedLineDiscount, vatIncluded } from '../../../shared/src/pricing';
 import { lineUnitCandidates, normalizeLevel, pickLevelPrice, type PriceLevel } from '../../../shared/src/price-level';
 import { addQty, decimalQtyAllowed, hasMax2Decimals, mulQty, parseQty, qn, subQty } from '../common/qty';
 import { nextDocNumber } from '../common/doc-number';
@@ -287,12 +287,20 @@ export class OrdersService {
           productId: product.id, factor, claimQty, verifiedClaimQty: 0,
         });
 
+        // the cashier's per-unit discount, only for display on reprints; the total above stays the only figure
+        // that counts (shared recordedLineDiscount: kept when it gives back this line's discount, else dropped)
+        const recorded = recordedLineDiscount({
+          unitPrice: price, quantity: item.quantity, claimQuantity: claimQty, discountAmount: lineDiscount,
+          discountType: item.discountType, discountValue: item.discountValue,
+        });
         orderItems.push({
           productId: item.productId,
           quantity: item.quantity,
           baseQuantity,
           unitName,
           discountAmount: storedDiscount,
+          lineDiscountType: recorded?.type ?? null,
+          lineDiscountValue: recorded?.value ?? null,
           unitPrice: storedUnitPrice,
           unitCost: unitCost,
           total: itemTotal,

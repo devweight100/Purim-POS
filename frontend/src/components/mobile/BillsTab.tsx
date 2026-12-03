@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import { bangkokDayStart, DAY_MS } from '@shared/bangkok-date';
 import { LoadErrorState } from '@/components/common/LoadErrorState';
 import { formatQty } from '@/lib/qty';
+import { orderLineDiscountNote } from '@/lib/receipt-mapper';
 import { cn } from '@/lib/utils';
 import type { MobileOrderDetail, MobileOrderList, MobileOrderListRow } from './types';
 import { baht, Card, EmptyState, fmtDateTime, ListSkeleton, PAYMENT_LABELS, SectionTitle } from './ui';
@@ -287,7 +288,7 @@ function BillDetail({ id, onClose }: { id: string; onClose: () => void }) {
                     </div>
                     <p className="mt-0.5 text-[14px] text-slate-600">
                       {formatQty(it.quantity, { grouping: true })} {it.unitName || it.product?.unit || ''} × {baht(it.unitPrice)}
-                      {n(it.discountAmount) > 0 && <span className="text-rose-600"> · ส่วนลด {baht(it.discountAmount)}</span>}
+                      {n(it.discountAmount) > 0 && <span className="text-rose-600"> · ส่วนลด {baht(it.discountAmount)}{orderLineDiscountNote(it) ? ` (${orderLineDiscountNote(it)})` : ''}</span>}
                     </p>
                   </li>
                 ))}

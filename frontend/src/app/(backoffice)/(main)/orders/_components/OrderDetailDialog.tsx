@@ -12,7 +12,8 @@ import { Ban, CreditCard, User, Printer, FileText, Edit3, RotateCcw, History, Cl
 import { printOrderPickingSlip } from "@/lib/pos/picking";
 import { usePosLevels } from "@/lib/pos/pos-add";
 import type { PriceLevel } from "@shared/price-level";
-import { isCreditOrderFullyPaid, isOrderCredit, type OrderAction, type OrderRow } from "./order-shared";
+import { isCreditOrderFullyPaid, isOrderCredit, orderRowLineTotal, type OrderAction, type OrderRow } from "./order-shared";
+import { LineDiscountText } from "@/components/common/LineDiscountText";
 import { OrderPaymentsList } from "./OrderPaymentsList";
 import { orderCustomerName } from "@/lib/order-customer";
 
@@ -119,6 +120,7 @@ export function OrderDetailDialog({
                     <TableRow key={idx}>
                       <TableCell className="font-medium text-fg">
                         {item.name || item.productName || "สินค้า"}
+                        <LineDiscountText item={item} />
                       </TableCell>
                       <TableCell className="text-center doc-no font-medium">
                         {item.quantity} {item.unitName || "ชิ้น"}
@@ -127,7 +129,7 @@ export function OrderDetailDialog({
                         {formatCurrency(item.unitPrice || item.price || 0)}
                       </TableCell>
                       <TableCell className="text-right font-medium tabular-nums">
-                        {formatCurrency(item.lineTotal || item.quantity * (item.unitPrice || item.price || 0))}
+                        {formatCurrency(orderRowLineTotal(item))}
                       </TableCell>
                     </TableRow>
                   ))}

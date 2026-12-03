@@ -91,6 +91,9 @@ export interface MobileOrderDetail extends MobileOrderListRow {
     unitName?: string | null;
     unitPrice: Num;
     discountAmount?: Num;
+    /** stored per-unit discount (bills from 2026-12-03) */
+    lineDiscountType?: string | null;
+    lineDiscountValue?: Num | null;
     total: Num;
     product?: { name?: string | null; sku?: string | null; unit?: string | null } | null;
   }[];

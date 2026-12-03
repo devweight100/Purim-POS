@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isCreditMethod,
   orderToA4Data,
+  orderLineDiscountNote,
   orderToReceiptData,
   paymentMethodLabel,
   summarizePaymentMethods,
@@ -150,5 +151,30 @@ describe('orderToA4Data', () => {
       totalAmount: 270,
     });
     expect(a4.items[0].sku).toBe('RICE-JAS-5KG');
+  });
+});
+
+describe('per-unit line discount on reprints (docs/pos-line-discount-per-unit.md)', () => {
+  const order = {
+    ...backendOrder,
+    items: [
+      { product: { name: 'ปูน', sku: 'C1' }, quantity: 3, unitPrice: '120.00', discountAmount: '15.00', total: '345.00', lineDiscountType: 'baht', lineDiscountValue: '5.00' },
+      { product: { name: 'สี', sku: 'P1' }, quantity: 2, unitPrice: 122, discountAmount: 24.4, total: 219.6, lineDiscountType: 'percent', lineDiscountValue: '10.00' },
+      // a bill from before 2026-12-03: nothing stored -> total only
+      { product: { name: 'ตะปู', sku: 'N1' }, quantity: 3, unitPrice: 100, discountAmount: 10, total: 290, lineDiscountType: null, lineDiscountValue: null },
+    ],
+  };
+  it('80 mm and A4 reprints show the stored per-unit value, old bills the total only', () => {
+    const slip = orderToReceiptData(order, { isReprint: true });
+    expect(slip.items.map((i) => i.discountNote)).toEqual(['฿5.00/หน่วย', '10%', undefined]);
+    expect(slip.items[0].discountAmount).toBe(15);
+    const a4 = orderToA4Data(order, { isReprint: true });
+    expect(a4.items.map((i) => i.discountNote)).toEqual(['฿5.00/หน่วย', '10%', undefined]);
+  });
+  it('local POS copies need the per-unit marker; no note without a discount', () => {
+    expect(orderLineDiscountNote({ discountAmount: 15, discountType: 'baht', discountValue: 5, discountPerUnit: true })).toBe('฿5.00/หน่วย');
+    expect(orderLineDiscountNote({ discountAmount: 10, discountType: 'baht', discountValue: 10 })).toBe('');
+    expect(orderLineDiscountNote({ discountAmount: 0, lineDiscountType: 'baht', lineDiscountValue: 5 })).toBe('');
+    expect(orderLineDiscountNote(null)).toBe('');
   });
 });

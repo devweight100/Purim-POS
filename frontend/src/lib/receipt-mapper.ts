@@ -1,4 +1,5 @@
 import { round2 } from '@shared/money';
+import { recordedLineDiscountNote } from '@shared/pricing';
 import { levelNames, normalizeLevel } from '@shared/price-level';
 import { loadStoreSettings } from './store-settings-storage';
 /**
@@ -12,7 +13,7 @@ import { loadStoreSettings } from './store-settings-storage';
  */
 import type { ReceiptData } from '@/components/pos/ThermalReceiptView';
 import type { ReceiptA4Data } from '@/components/pos/ReceiptA4PdfModal';
-import type { ApiOrderCustomer, ApiOrderLike } from './types';
+import type { ApiOrderCustomer, ApiOrderItem, ApiOrderLike } from './types';
 
 type ReceiptBundleData = ReceiptData['items'][number]['bundleData'];
 
@@ -78,6 +79,20 @@ function mapPayments(order: ApiOrderLike | null | undefined): MappedPayment[] {
   return [];
 }
 
+/**
+ * Per-unit discount note of a sold line ("฿5.00/หน่วย", "10%") for reprints and the bill history: server lines carry the
+ * stored `lineDiscountType` / `lineDiscountValue` (bills from 2026-12-03, docs/pos-line-discount-per-unit.md); local
+ * POS copies carry `discountType` / `discountValue` with the `discountPerUnit` marker. Older bills: '' (total only).
+ */
+export function orderLineDiscountNote(
+  it: Pick<ApiOrderItem, 'discountAmount' | 'lineDiscountType' | 'lineDiscountValue' | 'discountType' | 'discountValue' | 'discountPerUnit'> | null | undefined,
+): string {
+  if (!it || !(num(it.discountAmount) > 0)) return '';
+  if (it.lineDiscountType) return recordedLineDiscountNote({ type: it.lineDiscountType, value: it.lineDiscountValue });
+  if (it.discountPerUnit === true) return recordedLineDiscountNote({ type: it.discountType, value: it.discountValue });
+  return '';
+}
+
 interface MappedLine {
   sku?: string;
   name: string;
@@ -85,6 +100,8 @@ interface MappedLine {
   unitName: string;
   unitPrice: number;
   discountAmount: number;
+  /** per-unit discount note when stored ("฿5.00/หน่วย") */
+  discountNote?: string;
   lineTotal: number;
   itemNote?: string;
   bundleData?: ReceiptBundleData;
@@ -107,6 +124,7 @@ function mapItems(order: ApiOrderLike | null | undefined): MappedLine[] {
       unitName: it.unitName || it.product?.unit || 'ชิ้น',
       unitPrice,
       discountAmount,
+      discountNote: orderLineDiscountNote(it) || undefined,
       lineTotal,
       itemNote: it.itemNote || it.note || undefined,
       // the bundle breakdown the POS stored with the sale line (JSON column)
@@ -211,6 +229,7 @@ export function orderToReceiptData(order: ApiOrderLike | null | undefined, opts:
       unitPrice: i.unitPrice,
       lineTotal: i.lineTotal,
       discountAmount: i.discountAmount,
+      discountNote: i.discountNote,
       itemNote: i.itemNote,
       bundleData: i.bundleData,
     })),
@@ -239,6 +258,7 @@ export function orderToA4Data(order: ApiOrderLike | null | undefined, opts: Rece
       unitName: i.unitName,
       unitPrice: i.unitPrice,
       discountAmount: i.discountAmount,
+      discountNote: i.discountNote,
       lineTotal: i.lineTotal,
     })),
     subtotal: c.subtotal,

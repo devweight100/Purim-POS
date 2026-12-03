@@ -858,6 +858,11 @@ model OrderItem {
   baseQuantity Decimal? @map("base_quantity") @db.Decimal(12, 2)
   unitName String? @map("unit_name")
   discountAmount Decimal @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  // the cashier's line discount as typed (docs/pos-line-discount-per-unit.md): 'baht' = baht off EACH charged unit,
+  // 'percent' = percent of the line; kept only when it gives back discountAmount exactly. NULL = bills before
+  // 2026-12-03, old offline payloads, or an inconsistent value (receipts then show only the total).
+  lineDiscountType  String?  @map("line_discount_type")
+  lineDiscountValue Decimal? @map("line_discount_value") @db.Decimal(12, 2)
   unitPrice Decimal @map("unit_price") @db.Decimal(10, 2)
   unitCost  Decimal @default(0) @map("unit_cost") @db.Decimal(10, 2)
   total     Decimal @db.Decimal(12, 2)

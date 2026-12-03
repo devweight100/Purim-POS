@@ -20,6 +20,18 @@ export interface OrderRowItem {
   discountValue?: number;
   /** recorded since 2026-12-02: a baht discountValue is per unit */
   discountPerUnit?: boolean;
+  /** server lines: total baht off the line, net line amount, stored per-unit discount (docs/pos-line-discount-per-unit.md) */
+  discountAmount?: number | string | null;
+  total?: number | string | null;
+  lineDiscountType?: string | null;
+  lineDiscountValue?: number | string | null;
+}
+
+/** Net amount of a history line: server `total` (line discount taken off), else the local `lineTotal`, else qty x price. */
+export function orderRowLineTotal(item: OrderRowItem): number {
+  const raw = item.total ?? item.lineTotal;
+  if (raw !== undefined && raw !== null && raw !== '' && Number.isFinite(Number(raw))) return Number(raw);
+  return (Number(item.quantity) || 0) * (Number(item.unitPrice ?? item.price) || 0);
 }
 
 export interface OrderRowPayment {
