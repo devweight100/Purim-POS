@@ -246,6 +246,7 @@ model Product {
   suppliers       ProductSupplier[]
   claims          CustomerClaim[]
   claimInventory  ClaimInventory[]
+  claimStockAdjustments ClaimStockAdjustment[]
   purchaseOrderItems PurchaseOrderItem[]
   bundleItems     ProductBundleItem[] @relation("BundleParent")
   partOfBundles   ProductBundleItem[] @relation("BundleChild")
@@ -458,6 +459,7 @@ model Supplier {
   returnNotes     SupplierReturnNote[]
   customerClaims  CustomerClaim[]
   paymentVouchers PaymentVoucher[]
+  claimStockAdjustments ClaimStockAdjustment[]
 
   @@map("suppliers")
 }
@@ -570,6 +572,7 @@ model PurchaseOrderItem {
   product         Product       @relation(fields: [productId], references: [id])
 
   @@index([purchaseOrderId])
+  @@index([productId]) // supplier of the newest PO with a product (claim supplier rule)
   @@map("purchase_order_items")
 }
 
@@ -949,6 +952,38 @@ model CustomerClaim {
   @@index([orderId]) // claims of a bill (orders list include, GET /claims/claimed-orders)
   @@index([createdAt]) // claim accounting per period (reports, P&L)
   @@map("customer_claims")
+}
+
+/// A manual change of the defective (claim) stock of one product + supplier (docs/claim-stock-supplier-and-adjust.md).
+/// The claim-stock screens add these rows to the claims (view claim_stock_adjustment_records); a row can go back to
+/// the supplier on a return note like a claim (return_doc_id).
+model ClaimStockAdjustment {
+  id                String   @id @default(uuid())
+  adjustNumber      String   @unique @map("adjust_number") // DA<YYMM>-<NNNN>
+  productId         String   @map("product_id")
+  supplierId        String?  @map("supplier_id") // NULL = ไม่ระบุผู้จำหน่าย (resolved from the product when read)
+  kind              String // ADD | SUB | SET
+  quantity          Decimal  @db.Decimal(12, 2) // signed change in base units
+  previousQuantity  Decimal  @map("previous_quantity") @db.Decimal(12, 2)
+  newQuantity       Decimal  @map("new_quantity") @db.Decimal(12, 2)
+  enteredQuantity   Decimal  @map("entered_quantity") @db.Decimal(12, 2) // as typed, in the chosen unit
+  unitName          String?  @map("unit_name")
+  unitFactor        Int      @default(1) @map("unit_factor")
+  unitCost          Decimal  @default(0) @map("unit_cost") @db.Decimal(14, 4) // per base unit
+  reason            String
+  deductedFromStock Boolean  @default(false) @map("deducted_from_stock") // moved out of the normal stock (FIFO)
+  returnDocId       String?  @map("return_doc_id")
+  userId            String?  @map("user_id")
+  userName          String?  @map("user_name")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  product  Product   @relation(fields: [productId], references: [id])
+  supplier Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  @@index([productId, supplierId])
+  @@index([createdAt])
+  @@index([returnDocId])
+  @@map("claim_stock_adjustments")
 }
 
 model ClaimInventory {

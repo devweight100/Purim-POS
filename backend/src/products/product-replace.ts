@@ -52,7 +52,8 @@ async function countsOf(db: any, id: string): Promise<Record<ReplaceCountCode, n
       (SELECT COUNT(DISTINCT purchase_order_id)::int FROM purchase_order_items WHERE product_id = ${id}) AS "PURCHASE_ORDER",
       (SELECT COUNT(DISTINCT note_id)::int FROM supplier_return_note_items WHERE product_id = ${id}) AS "SUPPLIER_RETURN",
       (SELECT COUNT(*)::int FROM customer_claims WHERE product_id = ${id} OR replacement_product_id = ${id}) AS "CLAIM",
-      (SELECT COUNT(*)::int FROM claim_inventory WHERE product_id = ${id}) AS "CLAIM_STOCK",
+      (SELECT COUNT(*)::int FROM claim_inventory WHERE product_id = ${id})
+        + (SELECT COUNT(*)::int FROM claim_stock_adjustments WHERE product_id = ${id}) AS "CLAIM_STOCK",
       (SELECT COUNT(*)::int FROM replacement_warranties WHERE product_id = ${id}) AS "WARRANTY",
       (SELECT COUNT(*)::int FROM product_bundle_items WHERE child_product_id = ${id}) AS "BUNDLE",
       (SELECT COUNT(*)::int FROM audit_logs WHERE entity_id = ${id} AND left(action, 6) = 'STOCK_') AS "MOVEMENT",
@@ -174,7 +175,9 @@ export async function replaceProduct(
     ['supplierReturnItems', Prisma.sql`UPDATE supplier_return_note_items SET product_id = ${R} WHERE product_id = ${id}`],
     ['claims', Prisma.sql`UPDATE customer_claims SET product_id = ${R} WHERE product_id = ${id}`],
     ['claimReplacements', Prisma.sql`UPDATE customer_claims SET replacement_product_id = ${R} WHERE replacement_product_id = ${id}`],
-    ['claimInventory', Prisma.sql`UPDATE claim_inventory SET product_id = ${R} WHERE product_id = ${id}`],
+    // defective-stock adjustments move with the claim stock (counted as CLAIM_STOCK)
+    ['claimInventory', Prisma.sql`WITH adj AS (UPDATE claim_stock_adjustments SET product_id = ${R} WHERE product_id = ${id})
+      UPDATE claim_inventory SET product_id = ${R} WHERE product_id = ${id}`],
     ['warranties', Prisma.sql`UPDATE replacement_warranties SET product_id = ${R} WHERE product_id = ${id}`],
     // stock is 0 in total: batches that only net to 0 (an oversold batch + a later receipt) are settled at 0 first,
     // so the replacement's stock and FIFO cost do not change; the receipt history moves with them

@@ -84,7 +84,8 @@ export async function deleteCheck(db: { $queryRaw: (q: Prisma.Sql) => Promise<un
       (SELECT COUNT(*)::int FROM stock_batches b WHERE b.product_id = p.id AND b.purchase_order_id IS NOT NULL) AS "GOODS_RECEIPT",
       (SELECT COUNT(DISTINCT si.note_id)::int FROM supplier_return_note_items si WHERE si.product_id = p.id) AS "SUPPLIER_RETURN",
       (SELECT COUNT(*)::int FROM customer_claims c WHERE c.product_id = p.id OR c.replacement_product_id = p.id) AS "CLAIM",
-      (SELECT COUNT(*)::int FROM claim_inventory ci WHERE ci.product_id = p.id) AS "CLAIM_STOCK",
+      (SELECT COUNT(*)::int FROM claim_inventory ci WHERE ci.product_id = p.id)
+        + (SELECT COUNT(*)::int FROM claim_stock_adjustments ca WHERE ca.product_id = p.id) AS "CLAIM_STOCK",
       (SELECT COUNT(*)::int FROM replacement_warranties w WHERE w.product_id = p.id) AS "WARRANTY",
       (SELECT COUNT(*)::int FROM product_bundle_items bi WHERE bi.child_product_id = p.id) AS "BUNDLE"
     FROM products p JOIN ids ON ids.id = p.id`);
