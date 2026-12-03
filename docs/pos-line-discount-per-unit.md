@@ -23,7 +23,17 @@ The checkout payload never carried the discount kind: each line sends `unitPrice
 - stored orders, reports, returns, receipts / reprints of past bills are unchanged;
 - old offline-outbox payloads (already holding the final `discountAmount`) are accepted and mean the same thing;
 - the approval checks already work on the effective price: below cost uses `(qty × price − line discount) / base qty` per base unit, the discount limit uses the total line discount / gross, the price floor and wholesale steps judge the unit price before discount (unchanged). No server code change was needed; backend e2e covers a per-unit discount with qty > 1 and a legacy payload.
-- Bill edit from history (`PATCH /orders/:id`) only changes payment method / note; "แก้ไขรายการ" loads the lines into the POS cart, where the new rule applies. Server orders do not carry `discountType/discountValue`, so nothing old is re-applied.
+- Bill edit from history (`PATCH /orders/:id`) only changes payment method / note; "แก้ไขรายการ" loads the lines into the POS cart, where the new rule applies. Server orders do not carry `discountType/discountValue` (the stored per-unit value is named `lineDiscountType/lineDiscountValue` and is display-only), so nothing old is re-applied.
+
+### Stored per-unit value (2026-12-03, migration `20261216000000_order_item_line_discount_kind`)
+
+Additive columns `order_items.line_discount_type` (`baht` | `percent`) and `order_items.line_discount_value` (Decimal 12,2), both nullable.
+
+- The POS (`PaymentModal`) now also sends `discountType` / `discountValue` on each baht / percent line; the offline outbox stores the whole checkout payload, so queued sales carry the fields too.
+- The server still trusts and recomputes only the **total** (`discountAmount`). It keeps the per-unit value only when shared `recordedLineDiscount(...)` agrees: kind `baht` or `percent`, value > 0 with at most 2 decimals, not above the entry cap, and `checkoutLineDiscount` of that value equals the stored line discount (within half a satang). Anything else (legacy `baht_line`, inconsistent value, old payloads without the fields) is stored as `null` = "total only".
+- `/orders/:id` and the `/orders` list rows return `lineDiscountType` / `lineDiscountValue`.
+- Display: shared `recordedLineDiscountNote({type, value})` ("฿5.00/หน่วย", "10%"); frontend `orderLineDiscountNote` (receipt-mapper) feeds every reprint: 80 mm, A4 receipt / tax invoice / itemized billing note, delivery note, the `/orders` history detail, the POS Ctrl+H history items and the mobile bills tab ("ส่วนลด -฿15.00 (฿5.00/หน่วย)", `LineDiscountText`). Old bills (null) show only the total.
+- The history detail line total now uses the stored line total (after the line discount); before, it showed qty × price.
 
 ## Old data with the old meaning (held bills, persisted cart, outbox, online orders)
 
@@ -33,7 +43,7 @@ The checkout payload never carried the discount kind: each line sends `unitPrice
   - otherwise (e.g. 10 on qty 3) it becomes `baht_line` with the same value, so the bill total is **never** changed. The line then shows "ลดทั้งรายการ ฿10.00 (บิลเก่า)". Typing a new discount on that line turns it into a per-unit discount.
   - `percent` / `none` lines: nothing to change (the marker is added).
   - The conversion runs in memory on every load (it is idempotent); `localStorage` gets the converted, marked line on the next cart write (hold, recall, any edit).
-- Bills repeated / edited from the sales history: server orders carry no `discountType/discountValue` (only the stored total); records that do (older local copies) go through `storedLineDiscount` (marked -> per unit, unmarked -> same conversion).
+- Bills repeated / edited from the sales history: server orders carry no `discountType/discountValue` (only the stored total, plus the display-only `lineDiscountType/lineDiscountValue` since 2026-12-03); records that do (older local copies) go through `storedLineDiscount` (marked -> per unit, unmarked -> same conversion).
 - **Offline outbox** (IndexedDB): holds the finished checkout payload with the total `discountAmount` per line; nothing to convert.
 - **Online orders**: online order lines have no line discounts (`online-order-cart.ts` sets `none`); nothing to convert.
 - A page still running the OLD code (not reloaded after the server update) would read a per-unit value as a line total; the POS reloads after the server update, so this window is short. Reload the POS on each terminal after updating the server.
@@ -48,8 +58,12 @@ The checkout payload never carried the discount kind: each line sends `unitPrice
 - shared `shared/test/pricing.spec.ts`: per unit, claimed units, decimal qty, cap, percent, entry limits, display notes, legacy conversion (incl. a brute-force check that every conversion keeps the old line total).
 - frontend vitest `cart-pricing.test.ts` (store, validation, persisted/held legacy bills, history copies), `delivery-note.test.ts`.
 - backend e2e `store-flow.e2e-spec.ts` "POS line discount is per unit": stored totals for 5 × 3, legacy payloads (incl. a raw old-outbox shape), BELOW_COST / DISCOUNT_LIMIT on the effective price, over-the-line refusal.
+- backend e2e: the stored kind / value come back on `/orders/:id` and the list; inconsistent, legacy `baht_line`, above-unit-price and old payloads store null.
+- shared `pricing.spec.ts` "stored per-unit line discount"; frontend `receipt-mapper.test.ts` per-unit notes on reprints.
+- Playwright `54-a4-fixed-layout.spec.ts`: a reprint from the bill history (detail, 80 mm, A4) shows "฿5.00/หน่วย".
 - Playwright `53-line-discount-per-unit.spec.ts`: keyboard entry on a qty-3 line, line + receipt + stored order, refusal above the unit price, held bill after reload, a bill held with the old meaning keeps its total.
 
 ## Not done
 
-- Per-unit value is not stored on the server (no migration); reprints show only the line total.
+- Bills sold before 2026-12-03 have no stored per-unit value (null); their reprints show only the line total.
+- "แก้ไขรายการ" from history still loads the stored total, not the per-unit kind, into the cart.

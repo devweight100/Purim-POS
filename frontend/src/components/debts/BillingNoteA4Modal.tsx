@@ -617,7 +617,6 @@ export function BillingNoteA4Modal({
                             </div>
                           </div>
                           <A4FooterText settings={storeSettings} className="text-center text-[10px] text-slate-600" />
-                  <A4FooterText settings={storeSettings} className="text-center text-[10px] text-slate-600" />
                 </div>
               )}
             />

@@ -50,7 +50,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 | `bangkok-date.ts` | `Asia/Bangkok` (`UTC+7`) day keys (`bangkokDayKey`, `bangkokDayStart`, `DAY_MS`) — never use UTC or local machine midnight |
 | `thai-date.ts` | Thai Buddhist Era (`พ.ศ.`) date/time formatting |
 | `price-level.ts` | Selling price resolution for Levels 1–5 (`ราคา 1..5`), walk-in vs member level, and packaging-unit level pricing |
-| `pricing.ts` | Line discounts, bill discounts, wholesale quantity-step tier pricing, VAT (inclusive/exclusive) |
+| `pricing.ts` | Line discounts (per unit; `recordedLineDiscount` validates the stored per-unit value, `recordedLineDiscountNote` prints "฿5.00/หน่วย"), bill discounts, wholesale quantity-step tier pricing, VAT (inclusive/exclusive) |
 | `po-calc.ts` | Purchase Order line totals, unit factors (`qty × unit_factor`), bill discounts, and purchase VAT |
 | `loyalty.ts` | Customer point earning (`member rate > 0 ? member rate : shop rate`) and point redemption math |
 | `doc-number.ts` | Document number formats (`IN`, `SH`, `PO`, `PV`, `SR`, `CL`, `OR`, `DN`, `BN`, `DP`, …) |
@@ -112,13 +112,13 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ## 4. Database Schema Overview (`backend/prisma/schema.prisma`)
 
-- **40 applied migrations** in `backend/prisma/migrations/` (latest: `20261215000000_product_min_stock_alert`).
+- **41 applied migrations** in `backend/prisma/migrations/` (latest: `20261216000000_order_item_line_discount_kind` — nullable `order_items.line_discount_type` / `line_discount_value`, the per-unit POS line discount kept for reprints).
 - **Standing DB Rule**: Never edit an existing migration. New migrations must be **additive and safe for live rows** (`NULL` or safe `DEFAULT`). Run `npx prisma generate` and verify `prisma migrate diff` is empty against a freshly migrated DB. `backend/scripts/prepare-database.js` runs `prisma migrate deploy` automatically during server updates.
 - **Core Model Groups (53 models)**:
   1. **Auth & Audit**: `User`, `ApprovalRequest`, `AuditLog`, `DocumentCounter`
   2. **Shifts & Drawer**: `Shift`, `CashMovement`
   3. **Catalog & FIFO Stock**: `Category`, `Product` (includes `priceLevel1..5`, `costPrice`, `minStockAlert`, `isBundle`, `isService`, `isActive`), `ProductBarcode`, `ProductPackagingUnit`, `ProductWholesalePrice`, `ProductImage`, `ProductBundleItem`, `ProductSupplier` (`barcodes String[]`, `unitCost`), `ProductReplacement`, `StockBatch`, `ProductChange` (trigger-populated for delta sync)
-  4. **Sales & AR**: `Order`, `OrderItem` (keeps `snapshotName`/`snapshotSku`), `Payment`, `OrderReturn`, `OrderReturnItem`, `Customer`, `CustomerChange`, `CustomerDebt`, `DebtPayment`
+  4. **Sales & AR**: `Order`, `OrderItem` (keeps `snapshotName`/`snapshotSku`, display-only `lineDiscountType`/`lineDiscountValue`), `Payment`, `OrderReturn`, `OrderReturnItem`, `Customer`, `CustomerChange`, `CustomerDebt`, `DebtPayment`
   5. **Claims**: `CustomerClaim`, `ClaimInventory`, `ClaimFact`, `ReplacementWarranty`
   6. **Purchasing & AP**: `Supplier`, `PurchaseOrder`, `PurchaseOrderItem`, `PurchaseOrderItemTotal`, `PaymentVoucher`, `PaymentVoucherItem`, `PaymentVoucherDebit`, `SupplierReturnNote`, `SupplierReturnNoteItem`, `SupplierReturnNoteDeduction`
   7. **Finance**: `BankAccount`, `MoneyAccount`, `MoneyTransaction`, `ExpenseCategory`, `Expense`, `RecurringExpense`, `BankReconciliation`
@@ -168,6 +168,8 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
   - `pad-field.ts`, `pad-keys.ts`, `PinPad.tsx`: physical-key digit mapping (works even when Windows is set to Thai Kedmanee layout!).
   - `enter-submit.ts`: safe `Enter` submission in dialogs (ignores IME composition & key repeat).
   - `use-row-nav.ts`: `↑/↓` + `Enter` keyboard navigation across back-office `.tbl` tables.
+- **A4 documents (`docs/a4-fixed-layout.md`)**: `src/lib/a4-layout.ts` (fixed header / table / footer bands, `paginateA4` with ยอดยกไป) + `components/common/A4PagedDocument.tsx` (`A4PagedDocument`, `A4Clamp`, `A4CarriedForward`, `a4WordsText`): every A4 document (receipt / tax invoice / itemized billing note, billing note, PO, supplier return, payment voucher, claim, delivery note) repeats the full header and footer at the same place on every `.a4-page`, "หน้า X/Y" on each.
+- **Reprint line discounts**: `receipt-mapper.ts` `orderLineDiscountNote` + `components/common/LineDiscountText.tsx` show "(฿5.00/หน่วย)" on every reprint and in bill history.
 - **Data Storage Policy**:
   - **PostgreSQL** is the single source of truth.
   - **IndexedDB (`offline-db.ts`)**: ONLY offline POS product catalogue cache + offline sales outbox (flushed only when the shift's owner is logged in).
@@ -199,10 +201,11 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ---
 
-## 8. Recent Rounds Snapshot (Up to `2026-12-02`)
+## 8. Recent Rounds Snapshot (Up to `2026-12-03`)
 
-- **Latest Git tag on `origin`**: `v1.5.17` → **Next release tag**: `v1.5.18` (no `desktop/` changes pending; server update only, includes additive migration `20261215000000_product_min_stock_alert`).
-- **Completed in recent rounds (`2026-11-28` → `2026-12-02`)**:
+- **Latest Git tag on `origin`**: `v1.5.17` → **Next release tag**: `v1.5.18` (no `desktop/` changes pending; server update only, includes additive migrations `20261215000000_product_min_stock_alert` and `20261216000000_order_item_line_discount_kind`).
+- **Completed in recent rounds (`2026-11-28` → `2026-12-03`)**:
+  - `2026-12-03`: per-unit line discount stored (additive migration) and shown on every reprint / bill history (`docs/pos-line-discount-per-unit.md`); all A4 documents on the shared fixed frame (`docs/a4-fixed-layout.md`).
   - Unified product supplier + per-supplier barcodes + cost in `ProductFormDialog` & Supplier Excel import/export (`docs/product-supplier-excel.md`), including automatic barcode merging when duplicate rows in Excel map to the same supplier.
   - POS `Ctrl+M` member shortcut fix, live debtor & held-bill count badges, A4 Receipt / Billing Note (`ใบวางบิล`) printing, and multi-page PO A4 preview (`docs/pos-debt-a4-po-preview.md`).
   - Shift multi-bank transfer breakdown + shift-assigned debt collection transfers (`docs/shift-transfer-breakdown.md`).
@@ -224,7 +227,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 # 1. Backend (from backend/)
 npx tsc --noEmit -p tsconfig.json
 npx jest
-# Verify schema vs migrations on an empty test DB, then run full backend E2E (165 tests):
+# Verify schema vs migrations on an empty test DB, then run full backend E2E (172 tests):
 DATABASE_URL=postgresql://postgres@localhost:5432/pos_e2e_test npm run test:e2e
 
 # 2. Frontend (from frontend/)
