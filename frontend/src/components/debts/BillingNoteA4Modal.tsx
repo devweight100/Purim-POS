@@ -10,8 +10,10 @@ import { apiFetch } from '@/lib/api';
 import { fetchDebtPage } from '@/lib/debt-service';
 import { buildA4Pdf, exportElementToPdf, printDocumentIframe } from '@/lib/pdf-print-service';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
-import { formatCurrency, formatDocDate, formatDocDateTime, thaiBahtText } from '@/lib/utils';
+import { formatCurrency, formatDocDate, formatDocDateTime } from '@/lib/utils';
 import { A4FooterText, A4StoreHeader } from '@/components/common/A4StoreHeader';
+import { A4CarriedForward, A4PagedDocument, a4WordsText } from '@/components/common/A4PagedDocument';
+import { a4RowMm, a4RowsMm, estimateLines, paginateA4, type A4FrameLayout } from '@/lib/a4-layout';
 import type { DebtRecord } from '@/lib/types';
 
 interface OwingCustomerOption {
@@ -30,28 +32,16 @@ interface BillingNoteA4ModalProps {
   billedByName?: string;
 }
 
-const FIRST_PAGE_CAPACITY = 18;
-const CONT_PAGE_CAPACITY = 26;
-const SUMMARY_WEIGHT = 8;
+/*
+ * Fixed A4 frame (docs/a4-fixed-layout.md): the full header (shop, title, customer + billing boxes) and the full
+ * footer (amount in words, note, totals, signatures) on EVERY sheet at the same place; the bill table between them has
+ * a fixed height. Non-final sheets show "ยอดยกไป" (outstanding so far) in place of the totals.
+ */
+export const BILLING_NOTE_A4_LAYOUT: A4FrameLayout = { paddingMm: 10, headerMm: 60, footerMm: 76, tableHeadMm: 8, fontPx: 11, linePx: 15, rowPadPx: 9 };
 
-export function paginateBillingBills(bills: DebtRecord[]): DebtRecord[][] {
-  if (bills.length === 0) return [[]];
-  const pages: DebtRecord[][] = [[]];
-  let cap = FIRST_PAGE_CAPACITY;
-  let used = 0;
-  for (const b of bills) {
-    if (pages[pages.length - 1].length > 0 && used + 1 > cap) {
-      pages.push([]);
-      cap = CONT_PAGE_CAPACITY;
-      used = 0;
-    }
-    pages[pages.length - 1].push(b);
-    used += 1;
-  }
-  if (used + SUMMARY_WEIGHT > cap && pages[pages.length - 1].length > 0) {
-    pages.push([]);
-  }
-  return pages;
+/** Planned lines of each bill row: one line (bill number, dates and amounts never wrap at these widths). */
+export function billingNoteRowLines(bills: DebtRecord[]): number[] {
+  return bills.map((b) => estimateLines(b.orderNumber, 16, 2));
 }
 
 export function BillingNoteA4Modal({
@@ -165,17 +155,8 @@ export function BillingNoteA4Modal({
     [bills, selectedOrderIds],
   );
 
-  const pages = useMemo(() => paginateBillingBills(chosenBills), [chosenBills]);
-  const pageCount = pages.length;
-  const pageOffsets = useMemo(() => {
-    const offsets: number[] = [];
-    let acc = 0;
-    for (const p of pages) {
-      offsets.push(acc);
-      acc += p.length;
-    }
-    return offsets;
-  }, [pages]);
+  const rowLines = useMemo(() => billingNoteRowLines(chosenBills), [chosenBills]);
+  const pageCount = paginateA4(rowLines.map((n) => a4RowMm(BILLING_NOTE_A4_LAYOUT, n)), a4RowsMm(BILLING_NOTE_A4_LAYOUT)).length;
 
   const firstBill = chosenBills[0] || bills[0] || null;
   const activeCustomerOpt = customers.find((c) => c.customerId === selectedCustomerId);
@@ -431,26 +412,20 @@ export function BillingNoteA4Modal({
               กรุณาเลือกลูกหนี้และติ๊กบิลค้างชำระอย่างน้อย 1 บิลเพื่อแสดงใบวางบิล A4
             </div>
           ) : (
-            <div ref={printRef} className="a4-preview-stack flex flex-col gap-4">
-              {pages.map((pageBills, pageIdx) => {
-                const isFirst = pageIdx === 0;
-                const isLast = pageIdx === pageCount - 1;
+            <A4PagedDocument
+              ref={printRef}
+              layout={BILLING_NOTE_A4_LAYOUT}
+              rowLines={rowLines}
+              amounts={chosenBills.map((b) => b.remainingDebt)}
+              pageTestId="billing-note-a4-page"
+              header={() => {
                 const copyBadge = (
                   <span className={`inline-block text-white text-[9.5px] font-bold px-1.5 py-0.5 rounded ${isCopy ? 'bg-slate-700' : 'bg-amber-700'}`}>
                     {isCopy ? 'สำเนา (COPY)' : 'ต้นฉบับ (ORIGINAL)'}
                   </span>
                 );
-                const emptyPadRows = pageCount === 1 && pageBills.length < 5 ? 5 - pageBills.length : 0;
-
                 return (
-                  <div
-                    key={pageIdx}
-                    className="a4-page a4-container w-[210mm] max-w-[210mm] shrink-0 min-h-[297mm] bg-white p-[10mm] shadow-xl text-slate-900 font-sans border border-slate-300 rounded-sm flex flex-col justify-between box-border"
-                    style={{ width: '210mm', maxWidth: '210mm', minHeight: '297mm', boxSizing: 'border-box' }}
-                  >
-                    <div className="space-y-3">
-                      {isFirst ? (
-                        <>
+                  <div className="space-y-3">
                           <div className="flex flex-row justify-between items-start gap-4 pb-2.5 border-b-2 border-slate-800">
                             <A4StoreHeader settings={storeSettings} className="max-w-[440px]" />
                             <div className="text-right border-2 border-amber-700 bg-amber-50/70 p-2.5 rounded-xl min-w-[225px]">
@@ -529,84 +504,54 @@ export function BillingNoteA4Modal({
                               </div>
                             </div>
                           </div>
-                        </>
-                      ) : (
-                        <div className="flex flex-row justify-between items-end gap-4 pb-1.5 border-b-2 border-slate-800">
-                          <div>
-                            <h2 className="text-base font-black text-slate-900 leading-none">
-                              {storeSettings.storeName || 'ร้านปุริม (Purim POS)'}
-                            </h2>
-                            <span className="text-[10.5px] text-slate-600">
-                              ใบวางบิล <b className="font-mono">{docNo}</b> · ลูกหนี้: <b>{customerDisplayName}</b>
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10.5px] font-bold text-slate-700">(ต่อ) หน้า {pageIdx + 1}/{pageCount}</span>
-                            {copyBadge}
-                          </div>
-                        </div>
-                      )}
-
-                      {pageBills.length > 0 && (
-                        <div className="border border-slate-300 rounded-xl overflow-hidden bg-white">
-                          <table className="w-full table-fixed text-left border-collapse text-[11px]">
-                            <thead className="bg-slate-800 text-white font-bold">
-                              <tr>
-                                <th className="py-2 px-2 text-center w-[38px] border-r border-slate-700">#</th>
-                                <th className="py-2 px-2.5 w-[130px] border-r border-slate-700">เลขที่บิลอ้างอิง</th>
-                                <th className="py-2 px-2 text-center w-[92px] border-r border-slate-700">วันที่ซื้อ</th>
-                                <th className="py-2 px-2 text-center w-[92px] border-r border-slate-700">วันครบกำหนด</th>
-                                <th className="py-2 px-2 text-right w-[112px] border-r border-slate-700">ยอดเต็มตามบิล</th>
-                                <th className="py-2 px-2 text-right w-[108px] border-r border-slate-700">ชำระแล้ว</th>
-                                <th className="py-2 px-2.5 text-right">ยอดค้างชำระ (บาท)</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-200">
-                              {pageBills.map((b, rowIdx) => {
-                                const rowNumber = (pageOffsets[pageIdx] || 0) + rowIdx + 1;
-                                return (
-                                  <tr key={b.orderId} className={rowNumber % 2 === 1 ? 'bg-white' : 'bg-slate-50/60'} data-testid="billing-note-row">
-                                    <td className="py-1.5 px-2 text-center text-slate-500 font-semibold border-r border-slate-200 tabular-nums">
-                                      {rowNumber}
+                  </div>
+                );
+              }}
+              tableBoxClassName="border border-slate-300 rounded-xl overflow-hidden bg-white"
+              theadClassName="bg-slate-800 text-white font-bold"
+              tableHead={(
+                <>
+                  <th className="py-0 px-2 border-r border-slate-700 whitespace-nowrap text-center" style={{ width: 38 }}>#</th>
+                  <th className="py-0 px-2 border-r border-slate-700 whitespace-nowrap" style={{ width: 130 }}>เลขที่บิลอ้างอิง</th>
+                  <th className="py-0 px-2 border-r border-slate-700 whitespace-nowrap text-center" style={{ width: 92 }}>วันที่ซื้อ</th>
+                  <th className="py-0 px-2 border-r border-slate-700 whitespace-nowrap text-center" style={{ width: 92 }}>วันครบกำหนด</th>
+                  <th className="py-0 px-2 border-r border-slate-700 whitespace-nowrap text-right" style={{ width: 112 }}>ยอดเต็มตามบิล</th>
+                  <th className="py-0 px-2 border-r border-slate-700 whitespace-nowrap text-right" style={{ width: 108 }}>ชำระแล้ว</th>
+                  <th className="py-0 px-2.5 text-right whitespace-nowrap">ยอดค้างชำระ (บาท)</th>
+                </>
+              )}
+              rowClassName={(idx) => `border-t border-slate-200 ${idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}`}
+              renderRow={(idx) => {
+                const b = chosenBills[idx];
+                return (
+                  <>
+                                    <td className="py-[4px] px-2 text-center text-slate-500 font-semibold border-r border-slate-200 tabular-nums">
+                                      {idx + 1}
                                     </td>
-                                    <td className="py-1.5 px-2.5 font-mono font-bold text-slate-900 border-r border-slate-200 break-all">
+                                    <td className="py-[4px] px-2.5 font-mono font-bold text-slate-900 border-r border-slate-200 break-all">
                                       {b.orderNumber}
                                     </td>
-                                    <td className="py-1.5 px-2 text-center text-slate-700 border-r border-slate-200 tabular-nums">
+                                    <td className="py-[4px] px-2 text-center text-slate-700 border-r border-slate-200 tabular-nums">
                                       {formatDocDate(b.orderDate)}
                                     </td>
-                                    <td className="py-1.5 px-2 text-center text-slate-700 border-r border-slate-200 tabular-nums">
+                                    <td className="py-[4px] px-2 text-center text-slate-700 border-r border-slate-200 tabular-nums">
                                       {b.dueDate ? formatDocDate(b.dueDate) : '-'}
                                     </td>
-                                    <td className="py-1.5 px-2 text-right font-mono text-slate-800 border-r border-slate-200 tabular-nums">
+                                    <td className="py-[4px] px-2 text-right font-mono text-slate-800 border-r border-slate-200 tabular-nums">
                                       {formatCurrency(b.totalAmount)}
                                     </td>
-                                    <td className="py-1.5 px-2 text-right font-mono text-emerald-700 border-r border-slate-200 tabular-nums">
+                                    <td className="py-[4px] px-2 text-right font-mono text-emerald-700 border-r border-slate-200 tabular-nums">
                                       {b.paidAmount > 0 ? formatCurrency(b.paidAmount) : '-'}
                                     </td>
-                                    <td className="py-1.5 px-2.5 text-right font-mono font-extrabold text-slate-900 tabular-nums">
+                                    <td className="py-[4px] px-2.5 text-right font-mono font-extrabold text-slate-900 tabular-nums whitespace-nowrap">
                                       {formatCurrency(b.remainingDebt)}
                                     </td>
-                                  </tr>
-                                );
-                              })}
-                              {Array.from({ length: emptyPadRows }).map((_, idx) => (
-                                <tr key={`pad-${idx}`} className="h-7">
-                                  <td className="border-r border-slate-200" />
-                                  <td className="border-r border-slate-200" />
-                                  <td className="border-r border-slate-200" />
-                                  <td className="border-r border-slate-200" />
-                                  <td className="border-r border-slate-200" />
-                                  <td className="border-r border-slate-200" />
-                                  <td />
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-
-                      {isLast && (
+                  </>
+                );
+              }}
+              fillerCells={['border-r border-slate-200', 'border-r border-slate-200', 'border-r border-slate-200', 'border-r border-slate-200', 'border-r border-slate-200', 'border-r border-slate-200', '']}
+              footer={(page) => (
+                <div className="space-y-2 pt-2">
                         <div className="grid grid-cols-12 gap-3 text-xs pt-1 break-inside-avoid">
                           <div className="col-span-6 space-y-2">
                             <div className="bg-amber-50/70 p-2.5 rounded-xl border border-amber-200">
@@ -614,7 +559,7 @@ export function BillingNoteA4Modal({
                                 รวมยอดวางบิลตัวอักษร (Total Amount Due in Words):
                               </span>
                               <span className="text-xs font-black text-slate-900 leading-snug">
-                                ({thaiBahtText(totalRemaining)})
+                                ({a4WordsText(page, totalRemaining)})
                               </span>
                             </div>
                             <div className="border border-slate-200 rounded-xl p-2.5 bg-slate-50 text-[10.5px] text-slate-700 space-y-0.5">
@@ -627,6 +572,7 @@ export function BillingNoteA4Modal({
                             </div>
                           </div>
 
+                          {!page.isLast ? <A4CarriedForward page={page} label="ยอดค้างชำระยกไป (Carried Forward)" className="col-span-6" /> : (
                           <div className="col-span-6 border-2 border-slate-300 rounded-xl p-2.5 bg-slate-50/90 space-y-1 text-xs">
                             <div className="flex justify-between text-slate-700">
                               <span className="font-semibold">ยอดรวมตามบิลทั้งหมด ({chosenBills.length} บิล):</span>
@@ -646,13 +592,8 @@ export function BillingNoteA4Modal({
                               </span>
                             </div>
                           </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-
-                    <div className="pt-2 space-y-2">
-                      {isLast && (
-                        <>
                           <div className="pt-3 border-t border-slate-300 grid grid-cols-2 gap-8 text-xs text-center break-inside-avoid">
                             <div className="space-y-1.5">
                               <p className="text-slate-700 font-bold text-[11px]">ผู้รับวางบิล (Received By)</p>
@@ -675,18 +616,10 @@ export function BillingNoteA4Modal({
                             </div>
                           </div>
                           <A4FooterText settings={storeSettings} className="text-center text-[10px] text-slate-600" />
-                        </>
-                      )}
-                      {pageCount > 1 && (
-                        <div className="text-right text-[10px] text-slate-500 font-semibold">
-                          หน้า {pageIdx + 1} / {pageCount}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  <A4FooterText settings={storeSettings} className="text-center text-[10px] text-slate-600" />
+                </div>
+              )}
+            />
           )}
         </div>
 
