@@ -10,6 +10,8 @@ import { paymentMethodLabel } from '@/lib/receipt-mapper';
 import { loadStoreSettings, type StoreSettings } from '@/lib/store-settings-storage';
 import { getReceiptOptions } from '@/lib/receipt-options';
 import { A4FooterText, A4StoreHeader } from '@/components/common/A4StoreHeader';
+import { A4CarriedForward, A4Clamp, A4PagedDocument, a4WordsText } from '@/components/common/A4PagedDocument';
+import { a4RowMm, a4RowsMm, charsPerLine, estimateLines, paginateA4, PX_MM, type A4FrameLayout, type A4Page } from '@/lib/a4-layout';
 import { printDocumentIframe, exportElementToPdf, buildA4Pdf } from '@/lib/pdf-print-service';
 import { Button } from '@/components/ui/button';
 import {
@@ -108,45 +110,25 @@ interface ReceiptA4PdfModalProps {
 }
 
 /*
- * Paging model (one `.a4-page` = one printed A4 sheet). Capacities are in "row units"
- * (one single-line item row); long names count as several rows.
- *  - page 1 carries the full header + customer/document boxes
- *  - later pages carry a compact header
- *  - the LAST page always carries the totals, VAT, amount in words and signatures
+ * Fixed A4 frame (docs/a4-fixed-layout.md): the full header (shop, title, customer / document boxes) and the full
+ * footer (amount in words, payments, totals, footer text, signatures) are on EVERY sheet at the same place; the item
+ * table between them has a fixed height. Non-final sheets show "ยอดยกไป" in place of the totals.
  */
-const ROWS_FIRST_PAGE = 27;
-const ROWS_NEXT_PAGE = 34;
-const NAME_CHARS_PER_LINE = 50;
+const RECEIPT_COLS_PX = { no: 30, qty: 48, unit: 48, price: 88, discount: 96, amount: 100 };
+/** description column: the 194 mm printable width minus the fixed columns */
+const RECEIPT_DESC_MM = 194 - Object.values(RECEIPT_COLS_PX).reduce((s, w) => s + w, 0) * PX_MM;
 
-function rowWeight(item: ReceiptA4Item): number {
-  return 1 + Math.floor(Math.max(0, (item.name || '').length - 1) / NAME_CHARS_PER_LINE);
+/** Frame bands of the A4 receipt / billing note. The footer grows only with the bill's payments / claim, never with items. */
+export function receiptA4Layout(data: Pick<ReceiptA4Data, 'payments' | 'claimInfo' | 'documentKind'>): A4FrameLayout {
+  const payments = data.documentKind === 'billing_note' ? 0 : data.payments?.length || 0;
+  const footerMm = 84 + (data.claimInfo ? 16 : 0) + Math.max(0, payments - 2) * 4;
+  return { paddingMm: 8, headerMm: 66, footerMm, tableHeadMm: 7, fontPx: 11, linePx: 15, rowPadPx: 7 };
 }
 
-/** Split item indexes into pages so that the last page still has room for the totals block. */
-export function paginateA4Rows(items: ReceiptA4Item[], totalsWeight: number): number[][] {
-  const pages: number[][] = [];
-  let cur: number[] = [];
-  let used = 0;
-  let cap = ROWS_FIRST_PAGE;
-  items.forEach((item, idx) => {
-    const w = rowWeight(item);
-    if (cur.length > 0 && used + w > cap) {
-      pages.push(cur);
-      cur = [];
-      used = 0;
-      cap = ROWS_NEXT_PAGE;
-    }
-    cur.push(idx);
-    used += w;
-  });
-  if (used + totalsWeight > cap && cur.length > 1) {
-    // no room left for the totals: this page is complete, its last row opens the final page
-    const last = cur.pop() as number;
-    pages.push(cur);
-    cur = [last];
-  }
-  pages.push(cur);
-  return pages;
+/** Planned text lines of each item row: the wrapped name (up to 3 lines), 2 when the discount has a per-unit note. */
+export function receiptA4RowLines(items: ReceiptA4Item[]): number[] {
+  const cpl = charsPerLine(RECEIPT_DESC_MM, 11.5, 14);
+  return items.map((it) => Math.max(estimateLines(it.name, cpl, 3), (it.discountAmount || 0) > 0 && it.discountNote ? 2 : 1));
 }
 
 export function ReceiptA4PdfModal({ open, onOpenChange, data }: ReceiptA4PdfModalProps) {
@@ -363,19 +345,12 @@ export function receiptA4Meta(data: ReceiptA4Data, settings: StoreSettings) {
     ? 'RECEIPT / TAX INVOICE'
     : 'RECEIPT';
   const docDate = isInstallment && data.installmentDate ? data.installmentDate : data.createdAt;
-  // room the totals + signatures need on the last page, in row units
-  const totalsWeight =
-    13 +
-    (!isBillingNote && data.payments && data.payments.length > 0 ? 1 + Math.ceil(data.payments.length / 2) : 0) +
-    (data.claimInfo ? 4 : 0) +
-    (data.outstandingAmount && data.outstandingAmount > 0 ? 2 : 0);
-  const pages = paginateA4Rows(data.items, totalsWeight);
-  const pageCount = pages.length;
-  // a short single-page bill keeps a few empty grid rows (looks like a pre-printed form)
-  const emptyRowsCount = pageCount === 1 && data.items.length <= 5 ? 6 - data.items.length : 0;
+  const layout = receiptA4Layout(data);
+  const rowLines = receiptA4RowLines(data.items);
+  const pageCount = paginateA4(rowLines.map((n) => a4RowMm(layout, n)), a4RowsMm(layout)).length;
   return {
     vatShop, hasVat, isInstallment, isBillingNote, receiptAmount, vatRateLabel, totalBeforeVat, docTitleTh, docTitleEn, docDate,
-    pages, pageCount, emptyRowsCount,
+    layout, rowLines, pageCount,
   };
 }
 
@@ -390,21 +365,22 @@ export const ReceiptA4Document = React.forwardRef<
   const o = getReceiptOptions(storeSettings).a4;
   const {
     vatShop, hasVat, isInstallment, isBillingNote, receiptAmount, vatRateLabel, totalBeforeVat, docTitleTh, docTitleEn, docDate,
-    pages, pageCount, emptyRowsCount,
+    layout, rowLines,
   } = receiptA4Meta(data, storeSettings);
+  const C = RECEIPT_COLS_PX;
+  const th = 'py-0 px-1.5 text-center border-r border-slate-300 text-black font-black whitespace-nowrap';
   const tableHead = (
-    <thead className="bg-slate-100 text-black font-extrabold border-b-2 border-slate-300">
-      <tr>
-        <th className="py-1.5 px-2 text-center w-[36px] border-r border-slate-300 text-black font-black">#</th>
-        <th className="py-1.5 px-3 text-center border-r border-slate-300 text-black font-black">รายการสินค้า (Description)</th>
-        <th className="py-1.5 px-1.5 text-center w-[52px] border-r border-slate-300 text-black font-black">จำนวน</th>
-        <th className="py-1.5 px-1.5 text-center w-[52px] border-r border-slate-300 text-black font-black">หน่วย</th>
-        <th className="py-1.5 px-2 text-center w-[85px] border-r border-slate-300 text-black font-black">ราคา/หน่วย</th>
-        <th className="py-1.5 px-2 text-center w-[75px] border-r border-slate-300 text-black font-black">ส่วนลด</th>
-        <th className="py-1.5 px-2.5 text-center w-[95px] text-black font-black">จำนวนเงิน (฿)</th>
-      </tr>
-    </thead>
+    <>
+      <th className={th} style={{ width: C.no }}>#</th>
+      <th className={th}>รายการสินค้า (Description)</th>
+      <th className={th} style={{ width: C.qty }}>จำนวน</th>
+      <th className={th} style={{ width: C.unit }}>หน่วย</th>
+      <th className={th} style={{ width: C.price }}>ราคา/หน่วย</th>
+      <th className={th} style={{ width: C.discount }}>ส่วนลด</th>
+      <th className={`${th} border-r-0`} style={{ width: C.amount }}>จำนวนเงิน (฿)</th>
+    </>
   );
+  const td = 'py-[3px] px-1.5 border-r border-slate-300 align-top text-black';
 
   const copyBadge = (
     <span className={`inline-block text-white text-[9.5px] font-bold px-1.5 py-0.5 rounded ${isCopy ? 'bg-slate-700' : isBillingNote ? 'bg-amber-700' : 'bg-indigo-600'}`}>
@@ -432,21 +408,6 @@ export const ReceiptA4Document = React.forwardRef<
           )}
           {copyBadge}
         </div>
-      </div>
-    </div>
-  );
-
-  const compactHeader = (pageNo: number) => (
-    <div className="flex flex-row justify-between items-end gap-4 pb-1.5 border-b-2 border-slate-800">
-      <div>
-        <h2 className="text-base font-black text-slate-900 leading-none">{storeSettings.storeName || 'ร้านปุริม (Purim POS)'}</h2>
-        <span className="text-[10.5px] text-slate-600">
-          {docTitleTh} เลขที่ <b className="font-mono">{data.orderNumber}</b> วันที่ {formatDocDate(docDate)}
-        </span>
-      </div>
-      <div className="flex items-center gap-2">
-        <span className="text-[10.5px] font-bold text-slate-700">(ต่อ) หน้า {pageNo}/{pageCount}</span>
-        {copyBadge}
       </div>
     </div>
   );
@@ -529,15 +490,15 @@ export const ReceiptA4Document = React.forwardRef<
     </div>
   );
 
-  const summaryBlock = (
-    <div className="grid grid-cols-12 gap-3 text-xs pt-0.5 break-inside-avoid">
+  const summaryBlock = (page: A4Page) => (
+    <div className="grid grid-cols-12 gap-3 text-xs pt-2 break-inside-avoid">
       <div className="col-span-5 space-y-1.5">
         {o.showAmountInWords && (
           <div className="bg-slate-100 p-2 rounded-xl border border-slate-200">
             <span className="text-[10px] font-bold text-slate-600 block">
               {isBillingNote ? 'ยอดวางบิลตัวอักษร (Amount Due in Words):' : 'จำนวนเงินตัวอักษร (Amount in Words):'}
             </span>
-            <span className="text-[11.5px] font-black text-slate-900 leading-snug">{thaiBahtText(receiptAmount)}</span>
+            <span className="text-[11.5px] font-black text-slate-900 leading-snug">{a4WordsText(page, receiptAmount)}</span>
           </div>
         )}
 
@@ -607,6 +568,9 @@ export const ReceiptA4Document = React.forwardRef<
         )}
       </div>
 
+      {!page.isLast ? (
+        <A4CarriedForward page={page} className="col-span-7 self-start min-h-[24mm]" />
+      ) : (
       <div className="col-span-7 border-2 border-slate-300 rounded-xl p-2.5 bg-slate-50/90 space-y-1 text-xs">
         {isInstallment ? (
           <>
@@ -714,6 +678,7 @@ export const ReceiptA4Document = React.forwardRef<
           </>
         )}
       </div>
+      )}
     </div>
   );
 
@@ -758,76 +723,50 @@ export const ReceiptA4Document = React.forwardRef<
   );
 
   return (
-    <div ref={ref} className="a4-preview-stack flex flex-col gap-4">
-            {pages.map((rowIdx, pageIdx) => {
-              const isFirst = pageIdx === 0;
-              const isLast = pageIdx === pageCount - 1;
-              return (
-                <div
-                  key={pageIdx}
-                  className="a4-page a4-container w-[210mm] max-w-[210mm] min-h-[297mm] bg-white p-[8mm] shadow-xl text-slate-900 font-sans border border-slate-300 rounded-sm flex flex-col box-border"
-                  style={{ width: '210mm', maxWidth: '210mm', minHeight: '297mm', boxSizing: 'border-box' }}
-                >
-                  <div className="space-y-2.5">
-                    {isFirst ? fullHeader : compactHeader(pageIdx + 1)}
-                    {isFirst && partiesBlock}
-
-                    <div className="border border-slate-300 rounded-xl overflow-hidden bg-white">
-                      <table className="w-full text-left border-collapse text-xs">
-                        {tableHead}
-                        <tbody>
-                          {rowIdx.map((idx) => {
-                            const item = data.items[idx];
-                            return (
-                              <tr key={idx} className="min-h-[28px] text-black border-t border-slate-200">
-                                <td className="py-1 px-2 text-center font-mono text-black font-bold border-r border-slate-300 align-top">{idx + 1}</td>
-                                <td className="py-1 px-3 border-r border-slate-300 align-top">
-                                  <div className="font-bold text-black leading-snug">{item.name}</div>
-                                </td>
-                                <td className="py-1 px-1.5 text-center font-bold text-black border-r border-slate-300 font-mono align-top">{formatQty(item.quantity, { grouping: true })}</td>
-                                <td className="py-1 px-1.5 text-center text-black font-medium border-r border-slate-300 align-top">{item.unitName || 'ชิ้น'}</td>
-                                <td className="py-1 px-2 text-right font-mono text-black font-bold border-r border-slate-300 align-top">{formatCurrency(item.unitPrice)}</td>
-                                <td className="py-1 px-2 text-right font-mono text-black font-bold border-r border-slate-300 align-top">
-                                  {item.discountAmount && item.discountAmount > 0 ? `-${formatCurrency(item.discountAmount)}` : '-'}
-                                  {item.discountAmount && item.discountAmount > 0 && item.discountNote ? (
-                                    <span className="block text-[9.5px] font-medium text-slate-600">({item.discountNote})</span>
-                                  ) : null}
-                                </td>
-                                <td className="py-1 px-2.5 text-right font-bold font-mono text-black align-top">{formatCurrency(item.lineTotal)}</td>
-                              </tr>
-                            );
-                          })}
-
-                          {isLast && Array.from({ length: emptyRowsCount }).map((_, emptyIdx) => (
-                            <tr key={`empty-${emptyIdx}`} className="h-[26px]">
-                              <td className="py-0.5 px-2 border-r border-slate-300 text-transparent select-none">-</td>
-                              <td className="py-0.5 px-3 border-r border-slate-300 text-transparent select-none">-</td>
-                              <td className="py-0.5 px-1.5 border-r border-slate-300 text-transparent select-none">-</td>
-                              <td className="py-0.5 px-1.5 border-r border-slate-300 text-transparent select-none">-</td>
-                              <td className="py-0.5 px-2 border-r border-slate-300 text-transparent select-none">-</td>
-                              <td className="py-0.5 px-2 border-r border-slate-300 text-transparent select-none">-</td>
-                              <td className="py-0.5 px-2.5 text-transparent select-none">-</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {isLast && summaryBlock}
-                  </div>
-
-                  <div className="mt-auto pt-3 space-y-1">
-                    {isLast && <A4FooterText settings={storeSettings} className="text-center text-[10.5px] text-slate-700" />}
-                    {isLast ? (o.showSignatures ? signatures : null) : (
-                      <p className="text-right text-[10.5px] font-bold text-slate-600">มีต่อหน้าถัดไป ...</p>
-                    )}
-                    {pageCount > 1 && (
-                      <p className="text-center text-[9.5px] text-slate-500">หน้า {pageIdx + 1} / {pageCount}</p>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-    </div>
+    <A4PagedDocument
+      ref={ref}
+      layout={layout}
+      rowLines={rowLines}
+      amounts={data.items.map((i) => Number(i.lineTotal) || 0)}
+      pageTestId="receipt-a4-page"
+      header={() => (
+        <div className="space-y-2.5">
+          {fullHeader}
+          {partiesBlock}
+        </div>
+      )}
+      tableBoxClassName="border border-slate-300 rounded-xl overflow-hidden bg-white"
+      theadClassName="bg-slate-100 text-black font-extrabold border-b-2 border-slate-300"
+      tableHead={tableHead}
+      rowClassName={() => 'text-black border-t border-slate-200'}
+      renderRow={(idx, lines) => {
+        const item = data.items[idx];
+        const disc = (item.discountAmount || 0) > 0;
+        return (
+          <>
+            <td className={`${td} text-center font-mono font-bold`}>{idx + 1}</td>
+            <td className={td}>
+              <A4Clamp lines={lines} className="font-bold text-black">{item.name}</A4Clamp>
+            </td>
+            <td className={`${td} text-center font-bold font-mono whitespace-nowrap`}>{formatQty(item.quantity, { grouping: true })}</td>
+            <td className={`${td} text-center font-medium whitespace-nowrap overflow-hidden`}>{item.unitName || 'ชิ้น'}</td>
+            <td className={`${td} text-right font-mono font-bold whitespace-nowrap`}>{formatCurrency(item.unitPrice)}</td>
+            <td className={`${td} text-right font-mono font-bold whitespace-nowrap`}>
+              {disc ? `-${formatCurrency(item.discountAmount)}` : '-'}
+              {disc && item.discountNote ? <span className="block text-[9.5px] font-medium text-slate-600">({item.discountNote})</span> : null}
+            </td>
+            <td className={`${td} border-r-0 text-right font-bold font-mono whitespace-nowrap`}>{formatCurrency(item.lineTotal)}</td>
+          </>
+        );
+      }}
+      fillerCells={[td, td, td, td, td, td, `${td} border-r-0`]}
+      footer={(page) => (
+        <div className="space-y-1">
+          {summaryBlock(page)}
+          <A4FooterText settings={storeSettings} className="text-center text-[10.5px] text-slate-700" />
+          {o.showSignatures ? signatures : null}
+        </div>
+      )}
+    />
   );
 });
