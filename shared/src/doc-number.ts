@@ -30,6 +30,8 @@ export const DOC_PREFIX = {
   EXPENSE: 'EX',
   /** online shop order (online_orders.order_no) */
   ONLINE_ORDER: 'WB',
+  /** defective (claim) stock adjustment (claim_stock_adjustments.adjust_number) */
+  DEFECT_ADJUST: 'DA',
 } as const;
 
 export type DocType = keyof typeof DOC_PREFIX;

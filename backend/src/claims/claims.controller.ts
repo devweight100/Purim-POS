@@ -2,6 +2,7 @@ import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, Request, B
 import { ClaimType } from '@prisma/client';
 import { ClaimsService, FRONTEND_STATUSES } from './claims.service';
 import { ClaimScreensService, CLAIM_LIST_SORTS, RESOLUTION_FILTERS, parsePageParam } from './claim-screens.service';
+import { ClaimStockAdjustService } from './claim-stock-adjust.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { RequirePermissions } from '../auth/roles.decorator';
@@ -10,7 +11,11 @@ import { RequirePermissions } from '../auth/roles.decorator';
 @RequirePermissions('MANAGE_CLAIMS', 'POS_SELL')
 @Controller('claims')
 export class ClaimsController {
-  constructor(private readonly claimsService: ClaimsService, private readonly screens: ClaimScreensService) {}
+  constructor(
+    private readonly claimsService: ClaimsService,
+    private readonly screens: ClaimScreensService,
+    private readonly stockAdjust: ClaimStockAdjustService,
+  ) {}
 
   @Get()
   getAll(
@@ -136,6 +141,37 @@ export class ClaimsController {
       sku: q.sku as string,
       rowSupplierId: q.rowSupplierId as string,
     });
+  }
+
+  /**
+   * Defective-stock adjustment (ปรับสต๊อกของเสีย): ADD / SUB / SET, reason required. Same permission as the normal
+   * stock adjustment (POST /inventory/adjust: MANAGE_INVENTORY).
+   */
+  @RequirePermissions('MANAGE_INVENTORY')
+  @Post('claim-stock/adjust')
+  adjustClaimStock(@Body() body: any, @Request() req: any) {
+    return this.stockAdjust.adjust(body, req.user);
+  }
+
+  /** Adjustment history (newest first): ?page&limit&productId&search. */
+  @Get('claim-stock/adjustments')
+  claimStockAdjustments(@Query() q: Record<string, unknown>) {
+    for (const k of ['productId', 'search']) {
+      if (q[k] !== undefined && (typeof q[k] !== 'string' || (q[k] as string).length > 200)) throw new BadRequestException(`${k} ไม่ถูกต้อง`);
+    }
+    return this.stockAdjust.history({
+      page: parsePageParam(q.page, 1, 1_000_000, 'page'),
+      limit: parsePageParam(q.limit, 20, 200, 'limit'),
+      productId: (q.productId as string) || undefined,
+      search: (q.search as string) || undefined,
+    });
+  }
+
+  /** Give one product row of the claim-stock page another supplier: { productId, sku, fromSupplierId, supplierId }. */
+  @RequirePermissions('MANAGE_CLAIMS', 'MANAGE_INVENTORY')
+  @Patch('claim-stock/supplier')
+  changeClaimStockSupplier(@Body() body: any, @Request() req: any) {
+    return this.stockAdjust.changeSupplier(body, req.user);
   }
 
   private stockFilters(q: Record<string, unknown>) {

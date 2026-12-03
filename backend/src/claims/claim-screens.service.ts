@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { userHasPermission } from '../auth/permissions';
 import { canViewCost } from '../products/cost-visibility';
+import { productSupplierCte, UNKNOWN_SUPPLIER_ID, UNKNOWN_SUPPLIER_NAME } from './claim-supplier';
 
 /**
  * The claims screens computed in PostgreSQL over EVERY claim (they read the newest 500 claims in the browser).
@@ -26,8 +27,8 @@ export const CLAIM_LIST_SORTS = ['newest', 'oldest', 'value_desc', 'value_asc'] 
 export const RESOLUTION_FILTERS = ['ALL', 'REPLACE_ITEM', 'REFUND_CASH', 'REFUND_TRANSFER', 'STORE_DISCOUNT', 'SUPPLIER_RMA'] as const;
 
 export interface EnrichOptions {
-  /** supplier-returns rule: the supplier of the newest PO with the product (asked only with purchase rights) */
-  poStep: boolean;
+  /** add the defective-stock adjustments (claim_stock_adjustment_records) to the claims */
+  withAdjustments: boolean;
   /** the product cost is known to the user (VIEW_COST): the catalogue sends it */
   costVisible: boolean;
   /** cost of a claim without cost when the product gives none: Number(c.unitPrice || fallback) */
@@ -49,70 +50,49 @@ export class ClaimScreensService {
     return rows;
   }
 
-  /** Active suppliers in the order GET /suppliers returns them (the pages' supplier list). */
-  private activeSuppliers() {
-    return this.prisma.supplier.findMany({ where: { isActive: true } });
-  }
-
   /**
-   * Claims with the supplier / cost the pages resolved in the browser (supplier-return-service
-   * getEligibleClaimsForReturn step 1 / claim-inventory loadData, with resolveProductSupplierAndCost):
-   *   supplier: the claim's own (CLAIM_META supplierId), else the product's first supplier entry (preferred
-   *   first, as the catalogue lists them) when it is an active supplier, else [poStep] the supplier of the newest
-   *   PO with the product (by id, else by name), else the first active supplier, else UNKNOWN;
+   * Claims (and, with `withAdjustments`, the defective-stock adjustments as claim-like rows) with their supplier and
+   * cost:
+   *   supplier: the one rule of claim-supplier.ts (own supplier when it is a real supplier, else the product's
+   *   supplier entries, else the newest PO with the product, else UNKNOWN / 'ไม่ระบุผู้จำหน่าย'; no "first
+   *   supplier" fallback) - resolved here at read time, so old claims stored with 'UNKNOWN' need no rewrite;
    *   cost: the claim's costPrice when > 0, else the product's (cost when visible, else its price level 1 /
    *   base price, else the first entry's cost when visible; rounded to 2 decimals) when > 0, else
    *   Number(c.unitPrice || fallback); per base unit (cost / conversion factor when the factor > 1).
-   * Columns: the claim_records columns, ord (claim list order: newest first), e_sup_id, e_sup_name (NULL when
-   * the claim named its supplier without a name), base_cost, total_cost, base_unit, base_qty, category.
+   * Columns: the claim_records columns, is_adj, ord (claim list order: newest first), e_sup_id, e_sup_name,
+   * base_cost, total_cost, base_unit, base_qty, category.
    */
-  enrichedSql(o: EnrichOptions, suppliers: { id: string; name: string }[]) {
-    const ids = suppliers.map((s) => s.id);
-    const names = suppliers.map((s) => s.name);
+  enrichedSql(o: EnrichOptions) {
+    const src = o.withAdjustments
+      ? Prisma.sql`SELECT r.*, false AS is_adj FROM claim_records r WHERE ${o.where}
+          UNION ALL SELECT r.*, true AS is_adj FROM claim_stock_adjustment_records r WHERE ${o.where}`
+      : Prisma.sql`SELECT r.*, false AS is_adj FROM claim_records r WHERE ${o.where}`;
     return Prisma.sql`
-      sup AS (SELECT s.id, s.name, s.ord FROM unnest(${ids}::text[], ${names}::text[]) WITH ORDINALITY AS s(id, name, ord)),
+      src AS (${src}),
       base AS (
-        SELECT r.*, row_number() OVER (ORDER BY r.received_date DESC, r.claim_id DESC) AS ord
-          FROM claim_records r WHERE ${o.where}
+        SELECT r.*, row_number() OVER (ORDER BY r.received_date DESC, r.claim_id DESC) AS ord FROM src r
       ),
       prods AS (SELECT DISTINCT product_id FROM base),
+      ${productSupplierCte('psup', Prisma.sql`SELECT product_id FROM prods`)},
       entry AS (
         SELECT DISTINCT ON (ps.product_id) ps.product_id, ps.supplier_id, ps.unit_cost
           FROM product_suppliers ps WHERE ps.product_id IN (SELECT product_id FROM prods)
          ORDER BY ps.product_id, ps.is_preferred DESC, ps.created_at ASC
       ),
-      lastpo AS (
-        SELECT DISTINCT ON (i.product_id) i.product_id, po.supplier_id, s.name AS supplier_name
-          FROM purchase_order_items i
-          JOIN purchase_orders po ON po.id = i.purchase_order_id
-          LEFT JOIN suppliers s ON s.id = po.supplier_id
-         WHERE ${o.poStep} AND i.product_id IN (SELECT DISTINCT product_id FROM base WHERE supplier_id IS NULL)
-         ORDER BY i.product_id, po.created_at DESC, po.id DESC
-      ),
       pres AS (
-        SELECT d.product_id,
-          COALESCE(s1.id, s2.id, s3.id, (SELECT id FROM sup ORDER BY ord LIMIT 1), 'UNKNOWN') AS sup_id,
-          COALESCE(s1.name, s2.name, s3.name, (SELECT name FROM sup ORDER BY ord LIMIT 1), 'ไม่ระบุผู้จำหน่าย') AS sup_name,
+        SELECT d.product_id, sp.sup_id, sp.sup_name,
           ${round2(Prisma.sql`claim_js_or(CASE WHEN ${o.costVisible} THEN p.cost_price::float8 END,
              claim_js_or(COALESCE(p.price_level_1, p.base_price)::float8,
              claim_js_or(CASE WHEN ${o.costVisible} AND e.product_id IS NOT NULL THEN COALESCE(e.unit_cost, p.cost_price)::float8 END, 0)))`)} AS cost
         FROM prods d
         JOIN products p ON p.id = d.product_id
         LEFT JOIN entry e ON e.product_id = d.product_id
-        LEFT JOIN sup s1 ON s1.id = e.supplier_id
-        LEFT JOIN lastpo lp ON lp.product_id = d.product_id
-        LEFT JOIN sup s2 ON s2.id = lp.supplier_id
-        LEFT JOIN LATERAL (
-          SELECT sx.id, sx.name FROM sup sx
-           WHERE s2.id IS NULL AND lp.supplier_name IS NOT NULL
-             AND lower(btrim(sx.name, E' \\t\\n\\r\\f\\v')) = lower(btrim(lp.supplier_name, E' \\t\\n\\r\\f\\v'))
-           ORDER BY sx.ord LIMIT 1
-        ) s3 ON true
+        LEFT JOIN psup sp ON sp.product_id = d.product_id
       ),
       e1 AS (
         SELECT b.*,
-          CASE WHEN b.supplier_id IS NULL THEN pr.sup_id ELSE b.supplier_id END AS e_sup_id,
-          CASE WHEN b.supplier_id IS NULL THEN pr.sup_name ELSE b.supplier_name END AS e_sup_name,
+          COALESCE(own.id, pr.sup_id, ${UNKNOWN_SUPPLIER_ID}) AS e_sup_id,
+          COALESCE(own.name, pr.sup_name, ${UNKNOWN_SUPPLIER_NAME}) AS e_sup_name,
           CASE WHEN claim_js_or(b.cost_price, 0) > 0 THEN claim_js_or(b.cost_price, 0)
                WHEN pr.cost > 0 THEN pr.cost
                ELSE claim_js_or(b.unit_price, ${o.unitPriceFallback}::float8) END AS cost,
@@ -121,6 +101,7 @@ export class ClaimScreensService {
         FROM base b
         JOIN pres pr ON pr.product_id = b.product_id
         JOIN products p ON p.id = b.product_id
+        LEFT JOIN suppliers own ON own.id = b.supplier_id
         LEFT JOIN categories cat ON cat.id = p.category_id
       ),
       e AS (
@@ -230,8 +211,8 @@ export class ClaimScreensService {
   // ─── Supplier returns ─────────────────────────────────────────────────────────────────────────────────────
 
   private returnOptions(user: User): Omit<EnrichOptions, 'where'> {
-    // the page asked GET /purchase-orders/product-suppliers (MANAGE_PURCHASES) and the catalogue (cost: VIEW_COST)
-    return { poStep: userHasPermission(user, 'MANAGE_PURCHASES'), costVisible: canViewCost(user), unitPriceFallback: 50 };
+    // cost: VIEW_COST (the catalogue sends it); defective-stock adjustments go back to the supplier like claims
+    return { withAdjustments: true, costVisible: canViewCost(user), unitPriceFallback: 50 };
   }
 
   /** returnable = not on a return note, not scrapped (getEligibleClaimsForReturn step 1) */
@@ -240,21 +221,22 @@ export class ClaimScreensService {
   /**
    * GET /claims/returnable/summary: the supplier returns page (cards over every returnable claim): count and
    * value (Number(totalCostValue || (costPrice || 50) * (quantity || 1)) per claim) in total and per resolved
-   * supplier, with the first three claims of each supplier (claim list order).
+   * supplier, with the first three claims of each supplier (claim list order). Defective-stock adjustments count
+   * like claims (value signed, so a decrease lowers it); a decrease is not counted as an item nor listed.
    */
   async returnableSummary(user: User) {
-    const suppliers = await this.activeSuppliers();
     const val = Prisma.sql`claim_js_or(e.total_cost, claim_js_or(e.base_cost, 50) * claim_js_or(e.base_qty, 1))`;
+    const item = Prisma.sql`(NOT e.is_adj OR e.base_qty > 0)`;
     const groups = await this.q<any[]>(Prisma.sql`
-      WITH ${this.enrichedSql({ ...this.returnOptions(user), where: ClaimScreensService.RETURNABLE }, suppliers)}
-      SELECT e.e_sup_id AS "supplierId", count(*)::int AS count, sum(${val})::float8 AS "totalCostValue",
-        (array_agg(json_build_object('id', e.claim_key, 'productName', e.product_name, 'quantity', e.base_qty) ORDER BY e.ord))[1:3] AS top,
+      WITH ${this.enrichedSql({ ...this.returnOptions(user), where: ClaimScreensService.RETURNABLE })}
+      SELECT e.e_sup_id AS "supplierId", (count(*) FILTER (WHERE ${item}))::int AS count, sum(${val})::float8 AS "totalCostValue",
+        (array_agg(json_build_object('id', e.claim_key, 'productName', e.product_name, 'quantity', e.base_qty) ORDER BY e.ord) FILTER (WHERE ${item}))[1:3] AS top,
         min(e.ord) AS first, (sum(sum(${val})) OVER ())::float8 AS all_value
       FROM e GROUP BY e.e_sup_id ORDER BY first`);
     return {
       total: groups.reduce((n, g) => n + g.count, 0),
       totalCostValue: groups.length ? groups[0].all_value : 0,
-      suppliers: groups.map(({ first: _first, all_value: _all, ...g }) => g),
+      suppliers: groups.map(({ first: _first, all_value: _all, ...g }) => ({ ...g, top: g.top || [] })),
     };
   }
 
@@ -264,11 +246,12 @@ export class ClaimScreensService {
    * name, a supplier entry of the product, a PO of the supplier with the product / same product name);
    * scope=other: every other returnable claim. Grouped by product (groupClaimsByProduct; groups in claim order),
    * paged; `search` keeps the groups with a claim matching product name / SKU / claim number / bill number.
+   * Defective-stock adjustments are in the groups (claimIds holds their DA numbers, quantities signed); a group
+   * whose adjustments leave nothing (net <= 0) is left out.
    * totals: groups, claims and pieces (addQty of the claims' quantities) of the scope (before search / paging).
    */
   async returnableGroups(user: User, q: { supplierId: string; scope: 'supplier' | 'other'; search?: string; page: number; limit: number }) {
-    const suppliers = await this.activeSuppliers();
-    const target = suppliers.find((s) => s.id === q.supplierId);
+    const target = await this.prisma.supplier.findFirst({ where: { id: q.supplierId, isActive: true } });
     const tName = target ? target.name.trim().toLowerCase() : null;
     const belongs = Prisma.sql`(
       e.e_sup_id = ${q.supplierId}
@@ -282,7 +265,7 @@ export class ClaimScreensService {
     const tpo = Prisma.sql`tpo AS (
       SELECT DISTINCT ip.id, ip.sku, ip.name FROM purchase_orders po
         JOIN purchase_order_items i ON i.purchase_order_id = po.id JOIN products ip ON ip.id = i.product_id
-       WHERE ${this.returnOptions(user).poStep} AND po.supplier_id = ${q.supplierId})`;
+       WHERE ${userHasPermission(user, 'MANAGE_PURCHASES')} AND po.supplier_id = ${q.supplierId})`;
     const scope = q.scope === 'other' ? Prisma.sql`NOT ${belongs}` : belongs;
     const s = (q.search || '').toLowerCase().trim();
     const searchCond = s
@@ -290,7 +273,7 @@ export class ClaimScreensService {
       : Prisma.sql`true`;
     const offset = (q.page - 1) * q.limit;
     const rows = await this.q<any[]>(Prisma.sql`
-      WITH ${this.enrichedSql({ ...this.returnOptions(user), where: ClaimScreensService.RETURNABLE }, suppliers)}, ${tpo},
+      WITH ${this.enrichedSql({ ...this.returnOptions(user), where: ClaimScreensService.RETURNABLE })}, ${tpo},
       c AS (
         SELECT e.*,
           CASE WHEN e.factor > 1 AND claim_js_or(e.base_cost, 0) > 0 THEN e.base_cost / e.factor ELSE claim_js_or(e.base_cost, 0) END AS g_cost
@@ -306,9 +289,10 @@ export class ClaimScreensService {
           (array_agg(c.g_cost ORDER BY c.ord) FILTER (WHERE c.g_cost > 0))[1] AS first_positive_cost,
           array_agg(c.claim_key ORDER BY c.ord) AS claim_ids,
           array_agg(c.defect_reason ORDER BY c.ord) AS reasons,
-          array_agg(c.order_number ORDER BY c.ord) AS order_numbers,
+          array_agg(c.order_number ORDER BY c.ord) FILTER (WHERE NOT c.is_adj) AS order_numbers,
           ${searchCond} AS matches
         FROM c GROUP BY c.product_id
+        HAVING bool_and(NOT c.is_adj) OR sum(c.base_qty) > 0
       )
       , t AS (
         SELECT g.*, count(*) FILTER (WHERE g.matches) OVER () AS match_total,
@@ -333,7 +317,7 @@ export class ClaimScreensService {
       claims: Number(head.claim_total || 0),
       pieces: Number(head.pieces_total || 0) / 100,
     };
-    const uniq = (xs: (string | null)[]) => [...new Set(xs.filter((x): x is string => !!x))];
+    const uniq = (xs: (string | null)[] | null) => [...new Set((xs || []).filter((x): x is string => !!x))];
     const data = rows.filter((r) => r.head === 0).sort((a, b) => Number(a.first) - Number(b.first)).map((r) => ({
       groupKey: `PID_${r.product_id}`,
       productId: r.product_id,
@@ -355,7 +339,8 @@ export class ClaimScreensService {
 
   // ─── Claim stock (claim-inventory page) ───────────────────────────────────────────────────────────────────
 
-  private static IN_STOCK = Prisma.sql`(NOT e.has_return_doc AND e.status NOT IN ('SCRAPPED', 'SENT_TO_SUPPLIER', 'SUPPLIER_REPLACED'))`;
+  /** still in the defective stock: not on a return note, not scrapped / sent / replaced by the supplier */
+  static IN_STOCK = Prisma.sql`(NOT e.has_return_doc AND e.status NOT IN ('SCRAPPED', 'SENT_TO_SUPPLIER', 'SUPPLIER_REPLACED'))`;
 
   private stockFilter(q: { status?: string; supplierId?: string; category?: string; search?: string }) {
     const conds: Prisma.Sql[] = [Prisma.sql`true`];
@@ -371,38 +356,40 @@ export class ClaimScreensService {
     return Prisma.join(conds, ' AND ');
   }
 
-  private stockOptions(user: User): EnrichOptions {
-    // the page did not ask the PO suppliers (only the supplier returns page did); cost fallback: unit price or 0
-    return { poStep: false, costVisible: canViewCost(user), unitPriceFallback: 0, where: Prisma.sql`true` };
+  private stockOptions(user: User, where: Prisma.Sql = Prisma.sql`true`): EnrichOptions {
+    // cost fallback: unit price or 0; the defective-stock adjustments are part of the stock
+    return { withAdjustments: true, costVisible: canViewCost(user), unitPriceFallback: 0, where };
   }
 
-  private stockEnriched(user: User, suppliers: { id: string; name: string }[]) {
-    // claim inventory names a claim without supplier name 'ไม่ระบุผู้จำหน่าย'
-    return Prisma.sql`${this.enrichedSql(this.stockOptions(user), suppliers)},
-      s AS (SELECT e.*, COALESCE(e.e_sup_name, 'ไม่ระบุผู้จำหน่าย') AS sup_name FROM e)`;
+  /** enriched claims + adjustments as `s` (sup_name = the resolved supplier name) */
+  stockEnriched(user: User, where?: Prisma.Sql) {
+    return Prisma.sql`${this.enrichedSql(this.stockOptions(user, where))},
+      s AS (SELECT e.*, e.e_sup_name AS sup_name FROM e)`;
   }
 
-  /** a claim row of the claim-stock page (ClaimStockItem) */
+  /** a claim row of the claim-stock page (ClaimStockItem); kind 'ADJUST' = a defective-stock adjustment */
   private static STOCK_ITEM = Prisma.sql`
     json_build_object('id', s.claim_key, 'claimId', s.claim_key, 'claimDate', s.claim_date, 'orderNumber', s.order_number,
       'customerName', s.customer_name, 'customerPhone', s.customer_phone, 'productId', s.product_id, 'productName', s.product_name,
       'sku', s.sku, 'category', s.category, 'supplierId', s.e_sup_id, 'supplierName', s.sup_name, 'defectReason', s.defect_reason,
       'quantity', s.base_qty, 'unitName', s.base_unit, 'costPrice', s.base_cost, 'unitPrice', claim_js_or(s.unit_price, 0),
       'totalCostValue', s.total_cost, 'totalClaimValue', claim_js_or(s.total_claim_value, 0), 'status', s.status,
-      'returnDocId', s.return_doc_id)`;
+      'returnDocId', s.return_doc_id, 'kind', CASE WHEN s.is_adj THEN 'ADJUST' ELSE 'CLAIM' END)`;
 
   /**
-   * GET /claims/claim-stock: the claim-inventory page over every claim. stats / categories over every claim;
-   * products (per product + SKU + supplier, sorted by in-stock cost) and suppliers (from those, same order rule)
-   * and the claim records over the filtered claims; products and records paged.
+   * GET /claims/claim-stock: the claim-inventory page over every claim + defective-stock adjustment. stats /
+   * categories over every row; products (per product + SKU + supplier, sorted by in-stock cost) and suppliers
+   * (from those, same order rule) over the filtered rows, products paged; records = the filtered claims (not the
+   * adjustments: they have their own history list), paged. A product row only of adjustments that net to 0 is
+   * left out of the in-stock view; stats count a product / supplier only while its stock is above 0.
    */
   async claimStock(user: User, q: { status?: string; supplierId?: string; category?: string; search?: string; page: number; limit: number; recordsPage: number; recordsLimit: number }) {
-    const suppliers = await this.activeSuppliers();
     const filter = this.stockFilter(q);
     const inStockStats = Prisma.sql`(NOT s.has_return_doc AND s.status NOT IN ('SCRAPPED', 'SENT_TO_SUPPLIER', 'COMPLETED', 'SUPPLIER_REPLACED'))`;
-    const inStock = Prisma.sql`(NOT e.has_return_doc AND e.status NOT IN ('SCRAPPED', 'SENT_TO_SUPPLIER', 'SUPPLIER_REPLACED'))`;
+    const inStock = ClaimScreensService.IN_STOCK;
+    const keep = q.status === 'IN_STOCK' ? Prisma.sql`HAVING bool_and(NOT e.is_adj) OR sum(e.base_qty) <> 0` : Prisma.empty;
     const [res] = await this.q<any[]>(Prisma.sql`
-      WITH ${this.stockEnriched(user, suppliers)},
+      WITH ${this.stockEnriched(user)},
       f AS (SELECT e.* FROM s e WHERE ${filter}),
       prod AS (
         SELECT e.product_id, e.sku, e.e_sup_id,
@@ -413,8 +400,9 @@ export class ClaimScreensService {
           COALESCE(sum(e.total_cost) FILTER (WHERE ${inStock}), 0)::float8 AS in_stock_cost,
           sum(claim_js_or(e.total_claim_value, 0))::float8 AS total_claim_value,
           max(e.claim_date) AS latest,
-          count(*)::int AS claim_count
-        FROM f e GROUP BY e.product_id, e.sku, e.e_sup_id
+          (count(*) FILTER (WHERE NOT e.is_adj))::int AS claim_count,
+          (count(*) FILTER (WHERE e.is_adj))::int AS adjust_count
+        FROM f e GROUP BY e.product_id, e.sku, e.e_sup_id ${keep}
       ),
       prod_rows AS (
         SELECT p.*, row_number() OVER (ORDER BY p.in_stock_cost DESC, p.first) AS pos, x.sup_name
@@ -425,7 +413,7 @@ export class ClaimScreensService {
             'supplierId', p.e_sup_id, 'supplierName', x.sup_name, 'unitName', x.base_unit, 'costPrice', x.base_cost,
             'unitPrice', claim_js_or(x.unit_price, 0), 'totalPieces', p.total_pieces, 'inStockPieces', p.in_stock_pieces,
             'totalCostValue', p.total_cost, 'inStockCostValue', p.in_stock_cost, 'totalClaimValue', p.total_claim_value,
-            'latestClaimDate', COALESCE(p.latest, x.claim_date), 'claimCount', p.claim_count) AS j
+            'latestClaimDate', COALESCE(p.latest, x.claim_date), 'claimCount', p.claim_count, 'adjustCount', p.adjust_count) AS j
         FROM prod_rows p JOIN f x ON x.ord = p.first
         WHERE p.pos > ${(q.page - 1) * q.limit} AND p.pos <= ${q.page * q.limit}
       ),
@@ -436,15 +424,21 @@ export class ClaimScreensService {
           sum(pr.total_claim_value)::float8 AS total_claim_value, max(pr.latest) AS latest,
           (array_agg(pr.sup_name ORDER BY pr.pos))[1] AS sup_name
         FROM prod_rows pr GROUP BY pr.e_sup_id
-      )
+      ),
+      st AS (
+        SELECT s.product_id, s.sku, s.e_sup_id, sum(${hund(Prisma.sql`s.base_qty`)}) AS h, sum(s.total_cost) AS cost,
+          (bool_and(NOT s.is_adj) OR sum(s.base_qty) > 0) AS counted
+        FROM s WHERE ${inStockStats} GROUP BY s.product_id, s.sku, s.e_sup_id
+      ),
+      recs AS (SELECT * FROM f WHERE NOT f.is_adj)
       SELECT
         (SELECT json_build_object(
-           'uniqueProducts', count(DISTINCT s.product_id || '_' || s.sku) FILTER (WHERE ${inStockStats}),
-           'pieces', COALESCE(sum(${hund(Prisma.sql`s.base_qty`)}) FILTER (WHERE ${inStockStats}), 0) / 100.0,
-           'costValue', COALESCE(sum(s.total_cost) FILTER (WHERE ${inStockStats}), 0),
-           'suppliersCount', count(DISTINCT s.e_sup_id) FILTER (WHERE ${inStockStats})) FROM s) AS stats,
+           'uniqueProducts', count(DISTINCT st.product_id || '_' || st.sku) FILTER (WHERE st.counted),
+           'pieces', COALESCE(sum(st.h), 0) / 100.0,
+           'costValue', COALESCE(sum(st.cost), 0),
+           'suppliersCount', count(DISTINCT st.e_sup_id) FILTER (WHERE st.counted)) FROM st) AS stats,
         (SELECT COALESCE(json_agg(c.category ORDER BY c.first), '[]') FROM (SELECT s.category, min(s.ord) AS first FROM s GROUP BY s.category) c) AS categories,
-        (SELECT count(*)::int FROM f) AS filtered_count,
+        (SELECT count(*)::int FROM recs) AS filtered_count,
         (SELECT count(*)::int FROM prod) AS product_total,
         (SELECT COALESCE(json_agg(pr.j ORDER BY pr.pos), '[]') FROM prod_page pr) AS products,
         (SELECT COALESCE(json_agg(json_build_object(
@@ -453,8 +447,9 @@ export class ClaimScreensService {
             'totalCostValue', sp.total_cost, 'inStockCostValue', sp.in_stock_cost, 'totalClaimValue', sp.total_claim_value,
             'latestClaimDate', sp.latest) ORDER BY sp.in_stock_cost DESC, sp.first), '[]') FROM supp sp) AS suppliers,
         (SELECT COALESCE(json_agg(${ClaimScreensService.STOCK_ITEM} ORDER BY s.ord), '[]') FROM (
-           SELECT * FROM f ORDER BY f.ord LIMIT ${q.recordsLimit} OFFSET ${(q.recordsPage - 1) * q.recordsLimit}) s) AS records`);
-    const phones = new Map(suppliers.map((s) => [s.id, s.phone]));
+           SELECT * FROM recs ORDER BY recs.ord LIMIT ${q.recordsLimit} OFFSET ${(q.recordsPage - 1) * q.recordsLimit}) s) AS records`);
+    const supplierRows = await this.prisma.supplier.findMany({ select: { id: true, phone: true } });
+    const phones = new Map(supplierRows.map((s) => [s.id, s.phone]));
     return {
       stats: res.stats,
       categories: res.categories,
@@ -465,17 +460,27 @@ export class ClaimScreensService {
     };
   }
 
-  /** GET /claims/claim-stock/claims: the claims of one product row of the claim-stock page (same filters). */
+  /** GET /claims/claim-stock/claims: the claims + adjustments of one product row of the claim-stock page (same filters). */
   async claimStockClaims(user: User, q: { status?: string; supplierId?: string; category?: string; search?: string; productId: string; sku: string; rowSupplierId: string }) {
-    const suppliers = await this.activeSuppliers();
     const filter = this.stockFilter(q);
     const rows = await this.q<{ j: any }[]>(Prisma.sql`
-      WITH ${this.stockEnriched(user, suppliers)}
+      WITH ${this.stockEnriched(user, Prisma.sql`r.product_id = ${q.productId}`)}
       SELECT ${ClaimScreensService.STOCK_ITEM} AS j FROM s
        WHERE s.claim_id IN (SELECT e.claim_id FROM s e WHERE ${filter})
          AND s.product_id = ${q.productId} AND s.sku = ${q.sku} AND s.e_sup_id = ${q.rowSupplierId}
        ORDER BY s.ord`);
     return rows.map((r) => r.j);
+  }
+
+  /**
+   * Defective stock now (in-stock pieces, base units) of one product per resolved supplier, read inside `db`
+   * (a transaction) - the number a decrease / count is checked against.
+   */
+  async inStockBySupplier(db: { $queryRaw: any }, productId: string): Promise<Map<string, number>> {
+    const rows: { sup: string; h: number }[] = await db.$queryRaw(Prisma.sql`
+      WITH ${this.stockEnriched(null, Prisma.sql`r.product_id = ${productId}`)}
+      SELECT e.e_sup_id AS sup, sum(${hund(Prisma.sql`e.base_qty`)})::float8 AS h FROM s e WHERE ${ClaimScreensService.IN_STOCK} GROUP BY e.e_sup_id`);
+    return new Map(rows.map((r) => [r.sup, Number(r.h) / 100]));
   }
 }
 

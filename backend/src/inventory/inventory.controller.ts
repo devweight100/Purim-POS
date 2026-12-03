@@ -45,7 +45,9 @@ export class InventoryController {
   @RequirePermissions('MANAGE_INVENTORY')
   @Post('adjust')
   adjustStock(@Body() data: any, @Request() req: any) {
-    return this.inventoryService.adjustStock({ ...data, userId: req.user?.id, userName: req.user?.fullName || req.user?.username || data.userName });
+    // referenceType / referenceNo name server-made movements (e.g. CLAIM_STOCK); a client cannot set them
+    const { referenceType: _rt, referenceNo: _rn, ...rest } = data || {};
+    return this.inventoryService.adjustStock({ ...rest, userId: req.user?.id, userName: req.user?.fullName || req.user?.username || rest.userName });
   }
 
   /** Paged stock-card list: `{ data, meta: { page, limit, total, allCount } }` (see InventoryService.getMovementsPage). */

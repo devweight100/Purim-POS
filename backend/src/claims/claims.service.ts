@@ -8,6 +8,7 @@ import { userHasPermission } from '../auth/permissions';
 import { addQty, assertQtyAllowed, decimalQtyAllowed, fromHund, hasMax2Decimals, mulQty, qn, roundQty, subQty, toHund } from '../common/qty';
 import { round2 } from '../../../shared/src/money';
 import { nextDocNumber } from '../common/doc-number';
+import { resolveProductSupplier, resolveSuppliers } from './claim-supplier';
 
 export interface ClaimActor {
   id: string;
@@ -82,6 +83,20 @@ export class ClaimsService {
 
   private actorName(actor?: ClaimActor | null) {
     return actor?.fullName || actor?.username || 'พนักงาน POS';
+  }
+
+  /**
+   * GET /claims rows: supplierId / supplierName = the resolved supplier (claim-supplier.ts: own supplier when it is a
+   * real supplier, else the product's, else 'UNKNOWN' / 'ไม่ระบุผู้จำหน่าย'), the same as the claim-stock and
+   * supplier-return screens and the purchases report. One query for all rows.
+   */
+  private async withResolvedSuppliers<T extends { id: string; productId?: string | null; supplierId?: unknown; supplierName?: unknown }>(rows: T[], db: any = this.prisma): Promise<T[]> {
+    if (!rows.length) return rows;
+    const resolved = await resolveSuppliers(db, rows.map((r) => ({ key: r.id, productId: r.productId, ownSupplierId: r.supplierId })));
+    return rows.map((r) => {
+      const sup = resolved.get(r.id);
+      return sup ? { ...r, supplierId: sup.supplierId, supplierName: sup.supplierName } : r;
+    });
   }
 
   private mapToPrismaClaimStatus(rawStatus?: string): ClaimStatus {
@@ -218,7 +233,7 @@ export class ClaimsService {
     }
 
     return {
-      data: claims.map((claim) => this.mergeClaimWithLogs(claim, logsByClaimId.get(claim.id) || [])),
+      data: await this.withResolvedSuppliers(claims.map((claim) => this.mergeClaimWithLogs(claim, logsByClaimId.get(claim.id) || []))),
       meta: {
         total,
         page,
@@ -261,10 +276,10 @@ export class ClaimsService {
         logsByClaimId.set(log.entityId, arr);
       }
     }
-    return ids.flatMap((id) => {
+    return this.withResolvedSuppliers(ids.flatMap((id) => {
       const claim = claimsById.get(id);
       return claim ? [this.mergeClaimWithLogs(claim, logsByClaimId.get(id) || [])] : [];
-    });
+    }));
   }
 
   /**
@@ -346,7 +361,7 @@ export class ClaimsService {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], // id: same order as claim_facts
     });
 
-    return this.mergeClaimWithLogs(claim, logs);
+    return (await this.withResolvedSuppliers([this.mergeClaimWithLogs(claim, logs)]))[0];
   }
 
   async createClaim(dto: any, actor?: ClaimActor) {
@@ -618,6 +633,8 @@ export class ClaimsService {
       const clientTotalCost = dto.totalCostValue === undefined || dto.totalCostValue === null ? NaN : Number(dto.totalCostValue);
       const resolvedTotalCostValue = Number.isFinite(clientTotalCost) && clientTotalCost >= 0 && clientTotalCost <= MAX_MONEY ? clientTotalCost : Math.round(resolvedUnitCost * quantity * 100) / 100;
 
+      const claimSupplier = await resolveProductSupplier(tx, productId);
+      if (claimSupplier.known) await tx.customerClaim.update({ where: { id: claim.id }, data: { supplierId: claimSupplier.supplierId } });
       const claimMeta = {
         id: claimNumber,
         claimId: claim.id,
@@ -672,8 +689,9 @@ export class ClaimsService {
         isReplacementItem: Boolean(dto.isReplacementItem),
         parentClaimId: dto.parentClaimId || dto.originalClaimId,
         claimedInOrderNumber: fulfilledOrder?.orderNumber || undefined,
-        supplierId: dto.supplierId,
-        supplierName: dto.supplierName,
+        // the server names the supplier (claim-supplier.ts); a supplier sent by the client is not trusted
+        supplierId: claimSupplier.known ? claimSupplier.supplierId : undefined,
+        supplierName: claimSupplier.known ? claimSupplier.supplierName : undefined,
         supplierTrackingNo: dto.supplierTrackingNo,
         costPrice: resolvedUnitCost,
         totalCostValue: resolvedTotalCostValue,

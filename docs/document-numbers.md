@@ -31,6 +31,7 @@ Buddhist-era convention (`18 พ.ย. 69` in tables, `18/11/2569` on A4 document
 | Cashier shift (กะ) | `SH` | `SH2611-0001` | `shifts.shift_number` | `SHF-261100001` |
 | Expense entry (ค่าใช้จ่าย) | `EX` | `EX2611-0001` | `expenses.expense_number` | `EXP-261100001` |
 | Online shop order (ออเดอร์ออนไลน์ / LINE) | `WB` | `WB2611-0001` | `online_orders.order_no` | `WEB-261118-001` (was per day) |
+| Defective stock adjustment (ปรับสต๊อกของเสีย) | `DA` | `DA2612-0001` | `claim_stock_adjustments.adjust_number` | – (new 2026-12-03) |
 
 Existing prefixes were 3-4 letters (`ORD`, `RET`, `REC`, `SRN`, `CLM`, `SHF`, `EXP`, `WEB`); the owner asked for 2 letters.
 `PO` and `PV` were already 2 letters and are kept. `IN` = invoice (the sales bill is also the tax invoice).

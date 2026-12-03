@@ -142,6 +142,9 @@ export class InventoryService {
     unitCost?: number;
     userName?: string;
     userId?: string;
+    /** set by server callers only (the controller does not pass them): what caused this movement */
+    referenceType?: string;
+    referenceNo?: string;
   }, db: any = this.prisma) {
     if (db === this.prisma) return businessTransaction(this.prisma, tx => this.adjustStock(dto, tx));
     // 1. Find product by id or sku
@@ -270,6 +273,7 @@ export class InventoryService {
           costValue: Math.round(costValue * 100) / 100,
           reason: dto.reason || 'ปรับสต็อก',
           userName: dto.userName || 'ผู้ดูแลระบบ',
+          ...(dto.referenceType ? { referenceType: dto.referenceType, referenceNo: dto.referenceNo } : {}),
         }
       }
     });

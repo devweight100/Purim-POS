@@ -248,7 +248,16 @@ export class SupplierReturnsService {
     const claim = await tx.customerClaim.findFirst({
       where: { OR: [{ id: claimIdOrNum }, { claimNumber: claimIdOrNum }] },
     });
-    if (!claim) return;
+    if (!claim) {
+      // a defective-stock adjustment (DA number) in the group goes back to the supplier with the claims
+      if (updates.returnDocId !== undefined) {
+        await tx.claimStockAdjustment.updateMany({
+          where: { OR: [{ id: claimIdOrNum }, { adjustNumber: claimIdOrNum }] },
+          data: { returnDocId: updates.returnDocId, ...(updates.supplierId ? { supplierId: updates.supplierId } : {}) },
+        });
+      }
+      return;
+    }
 
     if (updates.prismaStatus) {
       await tx.customerClaim.update({
