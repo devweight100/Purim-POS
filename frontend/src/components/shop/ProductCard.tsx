@@ -10,7 +10,7 @@ export function QtyStepper({ value, onChange, label, fill = false }: { value: nu
   const set = (n: number) => onChange(Math.max(1, Math.min(ONLINE_LIMITS.maxQtyPerLine, Math.floor(n) || 1)));
   return (
     <div className={`flex items-center gap-2 ${fill ? 'w-full' : ''}`} role="group" aria-label={`จำนวน ${label}`}>
-      <button type="button" onClick={() => set(value - 1)} disabled={value <= 1} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-slate-800 bg-white text-3xl font-bold leading-none text-slate-900 disabled:opacity-40 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400" aria-label="ลดจำนวน">
+      <button type="button" onClick={() => set(value - 1)} disabled={value <= 1} className={`flex h-12 ${fill ? 'w-11' : 'w-12'} shrink-0 items-center justify-center rounded-xl border-2 border-slate-800 bg-white text-3xl font-bold leading-none text-slate-900 disabled:opacity-40 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400`} aria-label="ลดจำนวน">
         −
       </button>
       <input
@@ -23,7 +23,7 @@ export function QtyStepper({ value, onChange, label, fill = false }: { value: nu
         className={`h-12 rounded-xl border-2 border-slate-400 bg-white text-center text-xl font-bold [appearance:textfield] focus:border-emerald-700 focus:outline-none [&::-webkit-inner-spin-button]:appearance-none ${fill ? 'w-0 min-w-0 flex-1' : 'w-16'}`}
         aria-label={`จำนวน ${label}`}
       />
-      <button type="button" onClick={() => set(value + 1)} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-slate-800 bg-white text-3xl font-bold leading-none text-slate-900 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400" aria-label="เพิ่มจำนวน">
+      <button type="button" onClick={() => set(value + 1)} className={`flex h-12 ${fill ? 'w-11' : 'w-12'} shrink-0 items-center justify-center rounded-xl border-2 border-slate-800 bg-white text-3xl font-bold leading-none text-slate-900 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400`} aria-label="เพิ่มจำนวน">
         +
       </button>
     </div>
@@ -114,16 +114,16 @@ export function ProductCard({ product, onZoom }: { product: ShopProduct; onZoom?
         <span className={`pointer-events-none absolute bottom-1.5 left-1.5 rounded-lg px-2 text-base font-bold shadow-sm ${inStock ? 'bg-emerald-100 text-emerald-900' : 'bg-red-600 text-white'}`}>
           {inStock ? 'มีของ' : 'หมด'}
         </span>
-        {product.boughtCount ? (
-          <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-lg bg-slate-900/80 px-2 text-base font-semibold text-white" data-testid="shop-bought">
-            สั่งแล้ว {product.boughtCount} ครั้ง
-          </span>
-        ) : null}
       </div>
       <div className="flex flex-1 flex-col gap-2 p-2.5">
         <h3 className="line-clamp-2 break-words text-lg font-bold leading-snug" title={product.name}>
           {product.name}
         </h3>
+        {product.boughtCount ? (
+          <p className="text-base font-semibold leading-tight text-slate-600" data-testid="shop-bought">
+            <span aria-hidden>↻</span> สั่งแล้ว {product.boughtCount} ครั้ง
+          </p>
+        ) : null}
         <p className="text-xl font-extrabold leading-tight text-emerald-800">
           {baht(unit.price)} <span className="whitespace-nowrap text-base font-semibold text-slate-700">/ {unit.name}</span>
         </p>

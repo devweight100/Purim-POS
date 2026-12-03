@@ -77,8 +77,9 @@ test('customer (phone, test profile): browse a category, search, choose the pack
   await mobileOk(page);
   await shot(page, 'm-01-home.png');
 
-  // category tile -> both products; the out-of-stock one cannot be added
-  await page.getByTestId('shop-category').filter({ hasText: CAT }).click();
+  // category dropdown (2026-12-03 grid, docs/online-shop-catalog-redesign.md) -> both products; the out-of-stock one
+  // cannot be added
+  await page.getByLabel('หมวดหมู่').selectOption({ label: CAT });
   await expect(page.getByRole('heading', { name: new RegExp(CAT) })).toBeVisible();
   const sand = page.getByTestId('shop-product').filter({ hasText: SAND });
   await expect(sand).toContainText('หมด');

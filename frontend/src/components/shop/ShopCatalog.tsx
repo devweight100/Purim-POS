@@ -118,7 +118,7 @@ function Catalog() {
   const catName = category ? cats?.find((c) => c.id === category)?.name : null;
   const title = view === 'favorites' ? 'สินค้าโปรด' : view === 'frequent' ? 'สั่งบ่อย' : q ? `ค้นหา "${q}"` : catName || 'สินค้าทั้งหมด';
   const toggle = (on: boolean) =>
-    `inline-flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl border-2 px-3 text-lg font-bold focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400 ${
+    `inline-flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl border-2 px-2.5 text-lg font-bold focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400 ${
       on ? 'border-emerald-800 bg-emerald-800 text-white' : 'border-slate-400 bg-white text-slate-900 active:bg-slate-100'
     }`;
 
@@ -134,15 +134,16 @@ function Catalog() {
         </p>
       )}
 
-      <div className="sticky top-[66px] z-20 -mx-4 space-y-2 border-b-2 border-slate-200 bg-slate-50/95 px-4 py-2 backdrop-blur" data-testid="shop-toolbar">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* top bar, stays under the header while scrolling: category dropdown + ♥ / ↻ toggles */}
+      <div className="sticky top-[66px] z-20 -mx-4 border-b-2 border-slate-200 bg-slate-50/95 px-4 py-2 backdrop-blur" data-testid="shop-toolbar">
+        <div className="flex items-center gap-2">
           <label htmlFor="shop-category" className="sr-only">หมวดหมู่</label>
-          <div className="relative min-w-0 flex-1 basis-40">
+          <div className="relative min-w-0 flex-1 sm:max-w-sm">
             <select
               id="shop-category"
               value={category}
               onChange={(e) => setGrid({ category: e.target.value })}
-              className="h-12 w-full appearance-none truncate rounded-xl border-2 border-slate-500 bg-white pl-3 pr-9 text-lg font-semibold text-slate-900 focus:border-emerald-700 focus:outline-none focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400"
+              className="h-12 w-full appearance-none truncate rounded-xl border-2 border-slate-500 bg-white pl-3 pr-8 text-lg font-semibold text-slate-900 focus:border-emerald-700 focus:outline-none focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400"
             >
               <option value="">ทั้งหมด</option>
               {cats?.map((c) => (
@@ -151,7 +152,7 @@ function Catalog() {
                 </option>
               ))}
             </select>
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-700" aria-hidden>
+            <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-700" aria-hidden>
               ▼
             </span>
           </div>
@@ -162,7 +163,8 @@ function Catalog() {
             <span aria-hidden>↻</span> สั่งบ่อย
           </button>
         </div>
-        <form
+      </div>
+      <form
           role="search"
           className="flex gap-2"
           onSubmit={(e) => {
@@ -183,8 +185,7 @@ function Catalog() {
           <button type="submit" className="inline-flex min-h-12 shrink-0 items-center justify-center rounded-xl bg-emerald-800 px-4 text-lg font-bold text-white active:bg-emerald-900 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400">
             ค้นหา
           </button>
-        </form>
-      </div>
+      </form>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h1 className="text-2xl font-bold">

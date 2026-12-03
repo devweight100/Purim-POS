@@ -121,7 +121,7 @@ export function ImageZoom({ target, onClose }: { target: ZoomTarget; onClose: ()
       aria-modal="true"
       aria-label={`รูปสินค้า ${target.name}`}
       data-testid="shop-zoom"
-      className="fixed inset-0 z-50 flex flex-col bg-black/95 text-white"
+      className="fixed inset-0 z-50 flex flex-col bg-black text-white"
       onKeyDown={onKey}
     >
       <div className="flex items-center gap-3 px-4 pb-2 pt-[max(env(safe-area-inset-top),12px)]">
