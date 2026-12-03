@@ -728,20 +728,18 @@ export async function processClaim(params: ProcessClaimParams): Promise<ClaimRec
     note: params.note,
     isReplacementItem: params.item.isReplacementWarranty,
     completedDate: initialStatus === 'COMPLETED' ? nowStr : undefined,
-    supplierId: undefined, // will be resolved below
+    // the supplier is named by the server (claim-supplier.ts): never sent from the device
+    supplierId: undefined,
     supplierName: undefined,
     costPrice: 0,
     totalCostValue: 0,
   };
 
   try {
-    // Dynamic lookup of supplier and cost price (imported lazily: supplier-return-service imports this module)
-    const { resolveProductSupplierAndCost } = await import('./supplier-return-service');
-    const suppCost = resolveProductSupplierAndCost(params.item.productId, params.item.sku);
-    claimRecord.supplierId = suppCost.supplierId;
-    claimRecord.supplierName = suppCost.supplierName;
-    claimRecord.costPrice = suppCost.costPrice;
-    claimRecord.totalCostValue = Math.round(suppCost.costPrice * params.quantity * 100) / 100;
+    // cost only (imported lazily: supplier-return-service imports this module)
+    const { resolveProductClaimCost } = await import('./supplier-return-service');
+    claimRecord.costPrice = resolveProductClaimCost(params.item.productId, params.item.sku);
+    claimRecord.totalCostValue = Math.round(claimRecord.costPrice * params.quantity * 100) / 100;
   } catch {}
 
   const body = {
@@ -786,8 +784,6 @@ export async function processClaim(params: ProcessClaimParams): Promise<ClaimRec
     cashierName: claimRecord.cashierName,
     isReplacementItem: params.item.isReplacementWarranty,
     originalClaimId: params.item.originalClaimId,
-    supplierId: claimRecord.supplierId,
-    supplierName: claimRecord.supplierName,
     costPrice: claimRecord.costPrice,
     totalCostValue: claimRecord.totalCostValue,
     skipStockDeduction: Boolean(params.skipStockDeduction),

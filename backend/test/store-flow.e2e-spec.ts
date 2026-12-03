@@ -4904,4 +4904,169 @@ d('store flow (e2e)', () => {
     });
   });
 
+  // ─── claim stock (2026-12-03, docs/claim-stock-supplier-and-adjust.md): the supplier rule + defective stock adjustments ───
+  describe('claim stock: one supplier rule, defective stock adjustments', () => {
+    const cs: Record<string, any> = {};
+    const db = new PrismaClient();
+    afterAll(async () => { await db.$disconnect(); });
+    const stockOf = async (productId: string) => Number((await api('get', `/products/${productId}/stock`, A).expect(200)).body.computedStock);
+    /** claim-stock product rows of the CSX products (every status) */
+    const rows = async (status = 'ALL') => (await api('get', `/claims/claim-stock?status=${status}&search=CSX-&limit=100&recordsLimit=500`, A).expect(200)).body;
+    const row = async (productId: string, status = 'ALL') => (await rows(status)).products.data.filter((p: any) => p.productId === productId);
+    /** a claim as the POS sends it: its supplier resolved on the device (UNKNOWN, or the FIRST supplier of the list) */
+    const posClaim = (p: any, sup: { id: string; name: string }, qty = 1) => api('post', '/claims', C, {
+      productId: p.id, quantity: qty, conversionFactor: 1, claimType: 'WARRANTY', resolutionType: 'SUPPLIER_RMA', problemDescription: 'csx เสีย',
+      defectReason: 'csx เสีย', status: 'PENDING', frontendStatus: 'PENDING_SUPPLIER', productName: p.name, sku: p.sku, unitName: 'ชิ้น',
+      supplierId: sup.id, supplierName: sup.name, costPrice: 0, totalCostValue: 0,
+    }).expect(201);
+
+    beforeAll(async () => {
+      const sup = (name: string, isActive = true) => db.supplier.create({ data: { name, isActive } });
+      cs.first = await sup('CSX ผู้จำหน่ายรายแรก (ไม่เกี่ยว)'); // what the old POS fell back to
+      cs.sA = await sup('CSX บริษัท เอ วัสดุภัณฑ์');
+      cs.sB = await sup('CSX ห้าง บี การไฟฟ้า');
+      cs.sOff = await sup('CSX ผู้จำหน่าย ปิดใช้งาน', false);
+      const prod = (k: string) => db.product.create({ data: { name: `CSX สินค้า ${k}`, sku: `CSX-${k}`, basePrice: 200, priceLevel1: 200, costPrice: 120, unit: 'ชิ้น' } });
+      cs.pEntry = await prod('ENTRY');
+      cs.pBar = await prod('BARCODE');
+      cs.pPo = await prod('PO');
+      cs.pNone = await prod('NONE');
+      // pEntry: preferred entry sA (an inactive preferred entry comes after the active one)
+      await db.productSupplier.create({ data: { productId: cs.pEntry.id, supplierId: cs.sOff.id, isPreferred: true } });
+      await db.productSupplier.create({ data: { productId: cs.pEntry.id, supplierId: cs.sA.id, isPreferred: true, unitCost: 110 } });
+      // pBar: no preferred entry; the entry with supplier barcodes wins over an older one without
+      await db.productSupplier.create({ data: { productId: cs.pBar.id, supplierId: cs.sA.id, createdAt: new Date(Date.now() - 86400000) } });
+      await db.productSupplier.create({ data: { productId: cs.pBar.id, supplierId: cs.sB.id, barcodes: ['8850000000777'] } });
+      // pPo: no entry; newest (not cancelled) PO is from sB
+      const po = (supplierId: string, ago: number, status: any = 'COMPLETED') => db.purchaseOrder.create({ data: {
+        poNumber: `CSX-PO-${ago}-${status}`, supplierId, status, totalAmount: 100, createdAt: new Date(Date.now() - ago * 1000),
+        items: { create: [{ productId: cs.pPo.id, quantity: 1, unitCost: 50, receivedQty: 1, total: 50 }] },
+      } });
+      await po(cs.sA.id, 300);
+      await po(cs.sB.id, 200);
+      await po(cs.first.id, 100, 'CANCELLED');
+      // normal stock of pEntry for "deduct from the normal stock"
+      await api('post', '/inventory/adjust', A, { productId: cs.pEntry.id, type: 'ADD', amount: 5, unitCost: 100, reason: 'csx stock' }).expect(201);
+    });
+
+    it('a claim made like the POS (supplier UNKNOWN / the first supplier) gets the product\'s supplier from the server', async () => {
+      const a = (await posClaim(cs.pEntry, { id: 'UNKNOWN', name: 'ไม่ระบุผู้จำหน่าย' })).body;
+      const b = (await posClaim(cs.pEntry, cs.first)).body; // the old POS fallback: a real but wrong supplier
+      for (const c of [a, b]) {
+        const stored = await db.customerClaim.findUniqueOrThrow({ where: { claimNumber: c.claimNumber } });
+        expect(stored.supplierId).toBe(cs.sA.id);
+        const fact = await db.claimFact.findUniqueOrThrow({ where: { claimId: stored.id } });
+        expect([fact.supplierId, fact.supplierName]).toEqual([cs.sA.id, cs.sA.name]);
+        const one = (await api('get', `/claims/${c.claimNumber}`, A).expect(200)).body;
+        expect([one.supplierId, one.supplierName]).toEqual([cs.sA.id, cs.sA.name]);
+      }
+      const r = await row(cs.pEntry.id);
+      expect(r.map((x: any) => [x.supplierId, x.supplierName, x.claimCount])).toEqual([[cs.sA.id, cs.sA.name, 2]]);
+      // supplier entries with barcodes / newest PO / nothing at all: never the first supplier of the list
+      await posClaim(cs.pBar, { id: 'UNKNOWN', name: 'ไม่ระบุผู้จำหน่าย' });
+      await posClaim(cs.pPo, cs.first);
+      await posClaim(cs.pNone, cs.first);
+      expect((await row(cs.pBar.id)).map((x: any) => x.supplierId)).toEqual([cs.sB.id]);
+      expect((await row(cs.pPo.id)).map((x: any) => x.supplierId)).toEqual([cs.sB.id]);
+      expect((await row(cs.pNone.id)).map((x: any) => [x.supplierId, x.supplierName])).toEqual([['UNKNOWN', 'ไม่ระบุผู้จำหน่าย']]);
+    });
+
+    it('old claims stored with UNKNOWN / an empty or deleted supplier are resolved from the product when read', async () => {
+      let n = 0;
+      for (const own of ['UNKNOWN', '', 'deleted-supplier-id']) {
+        const c = await db.customerClaim.create({ data: { claimNumber: `CSX-OLD-${++n}`, productId: cs.pPo.id, claimType: 'WARRANTY', problemDescription: 'csx old' } });
+        await db.auditLog.create({ data: { action: 'CLAIM_META', entity: 'CustomerClaim', entityId: c.id, details: { frontendStatus: 'PENDING_SUPPLIER', resolutionType: 'SUPPLIER_RMA', supplierId: own, supplierName: 'ไม่ระบุผู้จำหน่าย' } } });
+        // nothing is rewritten: the stored value stays, the screens resolve it
+        expect((await db.claimFact.findUniqueOrThrow({ where: { claimId: c.id } })).supplierId).toBe(own === '' ? null : own);
+      }
+      const r = await row(cs.pPo.id);
+      expect(r.map((x: any) => [x.supplierId, x.claimCount])).toEqual([[cs.sB.id, 4]]);
+      // the claims list / GET /claims rows / supplier returns use the same rule
+      const list = (await api('get', '/claims/list?search=CSX-OLD&limit=50', A).expect(200)).body.data;
+      expect(list.map((c: any) => c.supplierId)).toEqual([cs.sB.id, cs.sB.id, cs.sB.id]);
+      const sum = (await api('get', '/claims/returnable/summary', A).expect(200)).body;
+      expect(sum.suppliers.some((s: any) => s.supplierId === cs.first.id)).toBe(false);
+      const groups = (await api('get', `/claims/returnable/groups?supplierId=${cs.sB.id}&scope=supplier&search=CSX-PO&limit=50`, A).expect(200)).body.data;
+      expect(groups.map((g: any) => [g.productId, g.supplierId, g.claimCount])).toEqual([[cs.pPo.id, cs.sB.id, 4]]);
+    });
+
+    it('the supplier of a claim-stock row can be changed (claims keep it as their own supplier)', async () => {
+      const [r] = await row(cs.pNone.id);
+      await api('patch', '/claims/claim-stock/supplier', A, { productId: cs.pNone.id, sku: r.sku, fromSupplierId: 'UNKNOWN', supplierId: 'nope' }).expect(400);
+      const res = (await api('patch', '/claims/claim-stock/supplier', C, { productId: cs.pNone.id, sku: r.sku, fromSupplierId: 'UNKNOWN', supplierId: cs.sA.id }).expect(200)).body;
+      expect(res).toMatchObject({ moved: 1, claims: 1, supplierId: cs.sA.id });
+      expect((await row(cs.pNone.id)).map((x: any) => x.supplierId)).toEqual([cs.sA.id]);
+      const log = await db.auditLog.findFirst({ where: { action: 'CLAIM_STOCK_SUPPLIER', entityId: cs.pNone.id } });
+      expect(log).toBeTruthy();
+    });
+
+    it('adjusts the defective stock: add (with / without the normal stock), decrease, count; never below 0', async () => {
+      const key = { productId: cs.pEntry.id, supplierId: cs.sA.id };
+      const inStock = async () => (await row(cs.pEntry.id, 'IN_STOCK'))[0]?.inStockPieces ?? 0;
+      expect(await inStock()).toBe(2);
+      // permission = the normal stock adjustment (MANAGE_INVENTORY): the cashier is refused
+      await api('post', '/claims/claim-stock/adjust', C, { ...key, kind: 'ADD', quantity: 1, reason: 'x' }).expect(403);
+      await api('post', '/claims/claim-stock/adjust', A, { ...key, kind: 'ADD', quantity: 1, reason: '  ' }).expect(400);
+      await api('post', '/claims/claim-stock/adjust', A, { ...key, kind: 'MOVE', quantity: 1, reason: 'x' }).expect(400);
+      await api('post', '/claims/claim-stock/adjust', A, { ...key, kind: 'ADD', quantity: 0, reason: 'x' }).expect(400);
+      await api('post', '/claims/claim-stock/adjust', A, { ...key, kind: 'SUB', quantity: 3, reason: 'นับผิด' }).expect(400);
+
+      const normal0 = await stockOf(cs.pEntry.id);
+      const add = (await api('post', '/claims/claim-stock/adjust', A, { ...key, kind: 'ADD', quantity: 1, reason: 'พบของเสียในชั้นวาง' }).expect(201)).body;
+      expect(add).toMatchObject({ kind: 'ADD', quantity: 1, previousQuantity: 2, newQuantity: 3, deductedFromStock: false, supplierId: cs.sA.id });
+      expect(add.adjustNumber).toMatch(/^DA\d{4}-\d{4}$/);
+      expect(await stockOf(cs.pEntry.id)).toBe(normal0);
+
+      const moved = (await api('post', '/claims/claim-stock/adjust', A, { ...key, kind: 'ADD', quantity: 2, reason: 'ของชำรุดจากหน้าร้าน', deductFromStock: true }).expect(201)).body;
+      expect(moved).toMatchObject({ quantity: 2, newQuantity: 5, deductedFromStock: true });
+      expect(await stockOf(cs.pEntry.id)).toBe(normal0 - 2);
+      const mv = (await api('get', `/inventory/movements/page?page=1&limit=5&productId=${cs.pEntry.id}`, A).expect(200)).body.data[0];
+      expect(mv).toMatchObject({ type: 'ADJUST_SUB', quantityChange: -2, referenceType: 'CLAIM_STOCK', referenceNo: moved.adjustNumber });
+      // not enough normal stock: refused, nothing written
+      const before = await db.claimStockAdjustment.count();
+      await api('post', '/claims/claim-stock/adjust', A, { ...key, kind: 'ADD', quantity: 50, reason: 'x', deductFromStock: true }).expect(400);
+      expect(await db.claimStockAdjustment.count()).toBe(before);
+      expect(await stockOf(cs.pEntry.id)).toBe(normal0 - 2);
+
+      await api('post', '/claims/claim-stock/adjust', A, { ...key, kind: 'SUB', quantity: 1, reason: 'ทิ้ง / ทำลาย' }).expect(201);
+      expect(await inStock()).toBe(4);
+      await api('post', '/claims/claim-stock/adjust', A, { ...key, kind: 'SUB', quantity: 5, reason: 'นับผิด' }).expect(400);
+      const set = (await api('post', '/claims/claim-stock/adjust', A, { ...key, kind: 'SET', quantity: 3, reason: 'ตรวจนับจริง' }).expect(201)).body;
+      expect(set).toMatchObject({ kind: 'SET', quantity: -1, previousQuantity: 4, newQuantity: 3 });
+      await api('post', '/claims/claim-stock/adjust', A, { ...key, kind: 'SET', quantity: -1, reason: 'x' }).expect(400);
+      const [r] = await row(cs.pEntry.id, 'IN_STOCK');
+      expect([r.inStockPieces, r.claimCount, r.adjustCount]).toEqual([3, 2, 4]);
+      // stats count the pieces of the adjustments too
+      const stats = (await rows('IN_STOCK')).stats;
+      expect(stats.pieces).toBeGreaterThanOrEqual(3);
+
+      // history (newest first) + audit log
+      const hist = (await api('get', `/claims/claim-stock/adjustments?productId=${cs.pEntry.id}`, C).expect(200)).body;
+      expect(hist.meta.total).toBe(4);
+      expect(hist.data.map((h: any) => [h.kind, h.quantity, h.reason])).toEqual([
+        ['SET', -1, 'ตรวจนับจริง'], ['SUB', -1, 'ทิ้ง / ทำลาย'], ['ADD', 2, 'ของชำรุดจากหน้าร้าน'], ['ADD', 1, 'พบของเสียในชั้นวาง'],
+      ]);
+      expect(hist.data[0].userName).toBeTruthy();
+      expect(await db.auditLog.count({ where: { action: 'CLAIM_STOCK_ADJUST' } })).toBe(4);
+      cs.adjNumbers = hist.data.map((h: any) => h.adjustNumber);
+    });
+
+    it('an adjustment goes back to the supplier with the claims of the product (return note) and comes back on cancel', async () => {
+      const groups = (await api('get', `/claims/returnable/groups?supplierId=${cs.sA.id}&scope=supplier&search=CSX-ENTRY&limit=50`, A).expect(200)).body.data;
+      expect(groups).toHaveLength(1);
+      const g = groups[0];
+      expect(g.totalQuantity).toBe(3);
+      expect([...g.claimIds].sort()).toEqual(expect.arrayContaining(cs.adjNumbers));
+      const note = (await api('post', '/supplier-returns', A, {
+        supplierId: cs.sA.id, deductStock: false,
+        items: [{ productId: cs.pEntry.id, itemType: 'DEFECTIVE', quantity: g.totalQuantity, unitCost: 100, claimId: g.claimIds.join(',') }],
+      }).expect(201)).body;
+      expect((await row(cs.pEntry.id, 'IN_STOCK'))).toEqual([]);
+      expect(await db.claimStockAdjustment.count({ where: { productId: cs.pEntry.id, returnDocId: note.returnNumber } })).toBe(4);
+      await api('post', `/supplier-returns/${note.returnNumber}/cancel`, A, { reason: 'csx' }).expect(201);
+      expect((await row(cs.pEntry.id, 'IN_STOCK'))[0].inStockPieces).toBe(3);
+      expect(await db.claimStockAdjustment.count({ where: { productId: cs.pEntry.id, returnDocId: null } })).toBe(4);
+    });
+  });
+
 });

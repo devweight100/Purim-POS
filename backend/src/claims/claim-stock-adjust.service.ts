@@ -4,7 +4,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { businessTransaction } from '../prisma/business-transaction';
 import { InventoryService } from '../inventory/inventory.service';
 import { nextDocNumber } from '../common/doc-number';
-import { assertQtyAllowed, decimalQtyAllowed, fromHund, hasMax2Decimals, mulQty, toHund } from '../common/qty';
+import { assertQtyAllowed, decimalQtyAllowed, hasMax2Decimals, mulQty } from '../common/qty';
+import { claimStockAdjust, CLAIM_STOCK_ADJUST_KINDS, type ClaimStockAdjustKind } from '../../../shared/src/claim-stock';
 import { ClaimScreensService } from './claim-screens.service';
 import { resolveProductSupplier, resolveSuppliers, UNKNOWN_SUPPLIER_ID, UNKNOWN_SUPPLIER_NAME } from './claim-supplier';
 
@@ -14,8 +15,6 @@ export interface StockActor {
   fullName?: string | null;
 }
 
-export const CLAIM_STOCK_ADJUST_KINDS = ['ADD', 'SUB', 'SET'] as const;
-export type ClaimStockAdjustKind = (typeof CLAIM_STOCK_ADJUST_KINDS)[number];
 const MAX_QTY = 1_000_000;
 
 /**
@@ -93,15 +92,10 @@ export class ClaimStockAdjustService {
 
       await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${'claim-stock:' + product.id}))`);
       const current = (await this.screens.inStockBySupplier(tx, product.id)).get(supKey) || 0;
-      let deltaH: number;
-      if (kind === 'ADD') deltaH = toHund(baseQty);
-      else if (kind === 'SUB') deltaH = -toHund(baseQty);
-      else deltaH = toHund(baseQty) - toHund(current);
-      const newH = toHund(current) + deltaH;
-      if (newH < 0) {
-        throw new BadRequestException(`สต๊อกของเสียไม่พอให้ปรับลด (คงเหลือ ${current} ${product.unit || 'ชิ้น'} ต้องการลด ${fromHund(-deltaH)})`);
-      }
-      const delta = fromHund(deltaH);
+      const step = claimStockAdjust(kind, current, baseQty, product.unit || 'ชิ้น');
+      if (step.error) throw new BadRequestException(step.error);
+      const delta = step.delta;
+      const after = step.after;
       const adjustNumber = await nextDocNumber(tx, 'DEFECT_ADJUST', {
         taken: async (n) => !!(await tx.claimStockAdjustment.findUnique({ where: { adjustNumber: n }, select: { id: true } })),
       });
@@ -132,7 +126,7 @@ export class ClaimStockAdjustService {
       const row = await tx.claimStockAdjustment.create({
         data: {
           adjustNumber, productId: product.id, supplierId: supplier?.id ?? null, kind,
-          quantity: delta, previousQuantity: current, newQuantity: fromHund(newH),
+          quantity: delta, previousQuantity: current, newQuantity: after,
           enteredQuantity: qty, unitName: unit.unitName, unitFactor: unit.factor, unitCost,
           reason, deductedFromStock: deduct, userId: actor?.id ?? null, userName,
         },
@@ -142,7 +136,7 @@ export class ClaimStockAdjustService {
           userId: actor?.id ?? null, action: 'CLAIM_STOCK_ADJUST', entity: 'ClaimStockAdjustment', entityId: row.id,
           details: {
             adjustNumber, productId: product.id, sku: product.sku, productName: product.name, kind,
-            quantityChange: delta, previousQuantity: current, newQuantity: fromHund(newH),
+            quantityChange: delta, previousQuantity: current, newQuantity: after,
             enteredQuantity: qty, unitName: unit.unitName, unitFactor: unit.factor,
             supplierId: supplier?.id ?? null, supplierName: supplier?.name ?? UNKNOWN_SUPPLIER_NAME,
             deductedFromStock: deduct, ...(movedCost !== undefined ? { movedCost } : {}), reason, userName,

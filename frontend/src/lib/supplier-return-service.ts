@@ -227,92 +227,22 @@ export function generateReturnDocNumber(): string {
   return `${prefix}${seq}`;
 }
 
-// ─── Helper to resolve Product's Supplier & Cost ───
-export function resolveProductSupplierAndCost(productId: string, sku?: string): {
-  supplierId: string;
-  supplierName: string;
-  costPrice: number;
-} {
+// ─── Cost of a claimed product (the claim's supplier is named by the server) ───
+/**
+ * Unit cost a new claim is recorded with: the product's typed cost, else its first supplier entry's cost (0 when
+ * the device does not know it - the server then uses the product cost). The claim's SUPPLIER is not resolved here
+ * any more: the POS rarely had the supplier list / entries loaded and sent 'UNKNOWN' or the first supplier of the
+ * list; the server resolves it from the product (backend/src/claims/claim-supplier.ts,
+ * docs/claim-stock-supplier-and-adjust.md).
+ */
+export function resolveProductClaimCost(productId: string, sku?: string): number {
   const storeProducts: Product[] = useProductStore.getState().products || [];
-  const suppliers = loadSuppliers();
-
   const prod = storeProducts.find((p) => p.id === productId || p.sku === sku || p.sku === productId);
-
-  const supplierEntry = Array.isArray(prod?.supplierEntries)
-    ? prod.supplierEntries.find((entry) => entry?.supplierId)
-    : undefined;
-  const barcodeSupplier = Array.isArray(prod?.barcodes)
-    ? prod.barcodes.find((entry) => entry?.supplierId)
-    : undefined;
-
-  const supplierId = prod?.supplierId || barcodeSupplier?.supplierId || supplierEntry?.supplierId;
-  let supplier: ApiSupplier | null | undefined = suppliers.find((s) => s.id === supplierId);
-
-  // Check product.supplier if object or string
-  const productSupplier = prod?.supplier;
-  if (!supplier && productSupplier) {
-    if (typeof productSupplier === 'object' && productSupplier?.id) {
-      const refId = productSupplier.id;
-      supplier = suppliers.find((s) => s.id === refId);
-    } else if (typeof productSupplier === 'string') {
-      const refName = productSupplier.trim().toLowerCase();
-      supplier = suppliers.find((s) => s.name.trim().toLowerCase() === refName);
-    }
-  }
-
-  // Check product.supplierName
-  const productSupplierName = prod?.supplierName;
-  if (!supplier && productSupplierName) {
-    const refName = productSupplierName.trim().toLowerCase();
-    supplier = suppliers.find((s) => s.name.trim().toLowerCase() === refName);
-  }
-
-  // Check purchase orders: the newest PO containing the product (looked up on the server), then loaded POs
-  if (!supplier) {
-    const fromPo = productPoSupplierMem.get(prod?.id || productId);
-    if (fromPo) {
-      supplier = suppliers.find((s) => s.id === fromPo.supplierId);
-      if (!supplier && fromPo.supplierName) {
-        const refName = fromPo.supplierName.trim().toLowerCase();
-        supplier = suppliers.find((s) => s.name.trim().toLowerCase() === refName);
-      }
-    }
-  }
-  if (!supplier) {
-    try {
-      const pos = loadPurchaseOrders();
-      const poWithItem = pos.find((po) =>
-        (po.items || []).some((i) => i.productId === productId || (i.sku || i.product?.sku) === sku || (prod?.name && (i.productName || i.product?.name) === prod.name))
-      );
-      if (poWithItem) {
-        const poSuppId = poWithItem.supplierId || poWithItem.supplier?.id;
-        supplier = suppliers.find((s) => s.id === poSuppId);
-        const poSupplierName = poWithItem.supplierName;
-        if (!supplier && poSupplierName) {
-          const refName = poSupplierName.trim().toLowerCase();
-          supplier = suppliers.find((s) => s.name.trim().toLowerCase() === refName);
-        }
-      }
-    } catch {}
-  }
-
-  // If no supplier matched, assign fallback safely
-  if (!supplier) {
-    supplier = (suppliers && suppliers.length > 0) ? suppliers[0] : (DEFAULT_SUPPLIERS && DEFAULT_SUPPLIERS.length > 0 ? DEFAULT_SUPPLIERS[0] : null);
-  }
-
-  const resolvedSupplierId = supplier?.id || 'UNKNOWN';
-  const resolvedSupplierName = supplier?.name || 'ไม่ระบุผู้จำหน่าย';
-
+  const supplierEntry = Array.isArray(prod?.supplierEntries) ? prod.supplierEntries.find((entry) => entry?.supplierId) : undefined;
   const supplierEntryCost = supplierEntry?.lastCost !== undefined ? Number(supplierEntry.lastCost) : 0;
   // a cost, never the selling price (basePrice / unit price are selling prices - BUG-05 v1.5.3)
   const costPrice = Number(prod?.costPrice || supplierEntryCost || 0);
-
-  return {
-    supplierId: resolvedSupplierId,
-    supplierName: resolvedSupplierName,
-    costPrice: Math.round(costPrice * 100) / 100,
-  };
+  return Math.round(costPrice * 100) / 100;
 }
 
 // ─── Query Products that Belong to a Specific Supplier ───

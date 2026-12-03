@@ -237,9 +237,9 @@ export function resolveProductSupplierAndCost(st: SupplierState, productId: stri
       }
     } catch {}
   }
-  if (!supplier) {
-    supplier = (suppliers && suppliers.length > 0) ? suppliers[0] : null;
-  }
+  // 2026-12-03 (owner, docs/claim-stock-supplier-and-adjust.md): no "first supplier" fallback any more - a claim
+  // without a supplier stays UNKNOWN / 'ไม่ระบุผู้จำหน่าย'. GET /claims rows now carry the server-resolved supplier
+  // (claim-supplier.ts), so the screens below take it from the row; this step only fills the cost.
   const resolvedSupplierId = supplier?.id || 'UNKNOWN';
   const resolvedSupplierName = supplier?.name || 'ไม่ระบุผู้จำหน่าย';
   const supplierEntryCost = supplierEntry?.lastCost !== undefined ? Number(supplierEntry.lastCost) : 0;
