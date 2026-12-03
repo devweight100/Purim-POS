@@ -73,8 +73,11 @@ test('⋯ menu by keyboard: opens on Enter, arrows move, Escape returns to the b
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
   const items = await menu.getByRole('menuitem').allInnerTexts();
-  expect(items.map((t) => t.trim())).toEqual(['แก้ไข', 'สต็อกการ์ด / ประวัติความเคลื่อนไหว', 'ปรับสต็อก', 'สร้างสินค้าคล้ายกัน', 'ปิดการใช้งาน', 'ลบสินค้า']);
+  // Round 6 added the barcode-sticker shortcut right after แก้ไข (docs/round6-pos-stock-barcode-shifts.md)
+  expect(items.map((t) => t.trim())).toEqual(['แก้ไข', 'พิมพ์สติ๊กเกอร์บาร์โค้ด', 'สต็อกการ์ด / ประวัติความเคลื่อนไหว', 'ปรับสต็อก', 'สร้างสินค้าคล้ายกัน', 'ปิดการใช้งาน', 'ลบสินค้า']);
   await expect(menu.getByRole('menuitem', { name: 'แก้ไข' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'พิมพ์สติ๊กเกอร์บาร์โค้ด' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitem', { name: /สต็อกการ์ด/ })).toBeFocused();
   await page.keyboard.press('Escape');

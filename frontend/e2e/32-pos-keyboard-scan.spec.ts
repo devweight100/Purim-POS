@@ -285,12 +285,12 @@ test('Enter submits each POS dialog (qty, price, item discount, bill discount, c
   await expect(scannerInput(page)).toHaveValue('');
   await expect.poll(async () => (await page.evaluate(() => JSON.parse(localStorage.getItem('purim-pos-cart') || '{}').state.items[0].customPrice))).toBe(170);
 
-  // F3 item dialog: discount 5 baht + Enter in the field
+  // F3 item dialog: discount 5 baht per unit + Enter in the field (docs/pos-line-discount-per-unit.md)
   await page.keyboard.press('F3');
   const item = page.getByRole('dialog').filter({ hasText: 'แก้ไขรายการ' });
   await expect(item).toBeVisible();
-  await item.getByRole('button', { name: '฿ บาท' }).click();
-  const disc = item.getByPlaceholder('ระบุจำนวนเงิน (บาท)');
+  await item.getByRole('button', { name: '฿ บาท/หน่วย' }).click();
+  const disc = item.getByLabel('ส่วนลดต่อหน่วย (บาท)');
   await disc.fill('5');
   await disc.press('Enter');
   await expect(item).toBeHidden();

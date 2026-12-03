@@ -41,7 +41,7 @@ The checkout payload never carried the discount kind: each line sends `unitPrice
 ## Where it is entered and shown
 
 - Entered: F3 dialog (`ItemEditPopup`, both layouts) "ส่วนลด/หน่วย (บาท หรือ %)" with a live "ลด ฿5.00 × 3 = ฿15.00" line; list layout discount cell + numpad (title "ส่วนลด/หน่วย", subtitle with unit price limit); the column header reads "ส่วนลด/หน่วย". The bill edit from history goes through the same cart.
-- Shown: list layout cell shows the per-unit value (select "฿/หน่วย" / "%") and, under it, "ลด ฿5.00 × 3 = ฿15.00"; touch layout badge "ลด ฿5.00 × 3 = ฿15.00"; 80 mm receipt line "ส่วนลด ฿5.00 × 3" `-15.00` (fresh receipts; reprints of server bills show "ส่วนลด" with the total, the per-unit value is not stored); A4 receipt discount column total with "(฿5.00/หน่วย)" under it; delivery note slip and A4 the same way.
+- Shown: list layout cell shows the per-unit value (select "฿/หน่วย" / "%") and, under it, "ลด ฿5.00 × 3 = ฿15.00"; touch layout badge "ลด ฿5.00 × 3 = ฿15.00"; 80 mm receipt line "ส่วนลด (฿5.00/หน่วย)" `-15.00` (fresh receipts; reprints of server bills show "ส่วนลด" with the total, the per-unit value is not stored); A4 receipt discount column total with "(฿5.00/หน่วย)" under it; delivery note slip and A4 the same way.
 
 ## Tests
 
