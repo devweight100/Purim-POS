@@ -227,6 +227,38 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - No `desktop/` change (server update only; reload the POS on each terminal so new sales send the per-unit kind).
 - Verified: backend tsc + jest 37 suites / 223 tests + e2e 172/172 on a fresh DB + `prisma migrate diff` empty (41 migrations); frontend tsc + eslint 0 errors (78 warnings) + vitest 59 files / 455 tests + next build; Playwright full suite on a fresh DB 175/175 (new `54-a4-fixed-layout`, 51/52 pass in suite order); desktop npm test 13/13. Before/after screenshots (1366x768, 1920x1080, 1093x614 at DSF 2; no horizontal overflow) in the session scratchpad `a4-fixed/`.
 
+## 2026-12-03 Claim stock: one server supplier rule + defective stock adjustments (docs/claim-stock-supplier-and-adjust.md)
+
+- **Bug "ไม่ระบุผู้จำหน่าย" on every claim-stock row**:
+  - Root cause: the POS resolved the claim supplier on the device without suppliers loaded, so it sent `'UNKNOWN'` or the first supplier of its list. `createClaim` stored that in `CLAIM_META`. The claim screens preferred the stored value over the product's supplier and ended their fallback in "first active supplier".
+  - Fix: one rule in `backend/src/claims/claim-supplier.ts`:
+    1. the claim's own supplier, only when it is a real id;
+    2. else the product's supplier entries (active, preferred, with barcodes, oldest);
+    3. else the newest non-cancelled PO with the product;
+    4. else UNKNOWN. No first-supplier fallback.
+  - Used by claim creation (client supplier ignored), GET /claims + list + details (purchases report), the claim-stock page and supplier-return eligibility. Old UNKNOWN / empty / deleted-supplier claims are resolved at read time (no data rewrite). The POS no longer sends a supplier.
+- **ปรับสต๊อกของเสีย** (additive migration `20261217000000_claim_stock_adjustments`):
+  - Data: table `claim_stock_adjustments` plus view `claim_stock_adjustment_records`, unioned into the claim-stock screens and supplier-return eligibility.
+  - Types: ADD / SUB / SET, in any pack unit, stored in base units, with a required reason (presets + free text) and a selectable supplier (default = resolved).
+  - A product + supplier never goes below 0 (shared `claimStockAdjust`, checked under a per-product advisory lock).
+  - ADD can "หักจากสต๊อกสินค้าปกติ" through the normal FIFO SUB adjustment (refused when short; movement `referenceType CLAIM_STOCK`; counts as P&L write-off).
+  - Permission `MANAGE_INVENTORY`; audit `CLAIM_STOCK_ADJUST`; numbers `DA` (`DOC_PREFIX.DEFECT_ADJUST`).
+  - DA rows go onto supplier return notes with the claims and come back on cancel.
+  - Endpoints: `POST /claims/claim-stock/adjust`, `GET /claims/claim-stock/adjustments`, `GET /claims/claim-stock/current`.
+  - New index `purchase_order_items(product_id)`.
+- **Change supplier of a row**: `PATCH /claims/claim-stock/supplier` (`MANAGE_CLAIMS` or `MANAGE_INVENTORY`, audit `CLAIM_STOCK_SUPPLIER`). It moves the row's open claims (newest `CLAIM_META` + `customer_claims.supplier_id`) and adjustments.
+- **UI** (`/claim-inventory`):
+  - header "ปรับสต๊อกของเสีย" and row icon actions "ปรับสต๊อก" / "เปลี่ยนผู้จำหน่าย" (2×2 in narrow tables);
+  - keyboard-first adjust dialog (focus on type, Enter = next field / confirm on the last, Esc closes, live preview);
+  - searchable supplier dialog;
+  - 4th tab "ประวัติปรับสต๊อก".
+- No `desktop/` change (server update only; reload the POS on each terminal).
+- Verified:
+  - backend tsc + jest 38 suites / 227 tests + e2e 177/177 on a fresh DB (new block "claim stock: one supplier rule, defective stock adjustments") + `prisma migrate diff` empty (42 migrations);
+  - frontend tsc + eslint 0 errors + vitest 61 files / 462 tests + next build + Playwright (new `55-claim-stock-adjust`);
+  - desktop 13/13.
+  - Screenshots before / after (1366×768, 1920×1080, 1093×614) in the session scratchpad `claim-stock/`.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

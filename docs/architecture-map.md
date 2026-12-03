@@ -53,7 +53,8 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 | `pricing.ts` | Line discounts (per unit; `recordedLineDiscount` validates the stored per-unit value, `recordedLineDiscountNote` prints "฿5.00/หน่วย"), bill discounts, wholesale quantity-step tier pricing, VAT (inclusive/exclusive) |
 | `po-calc.ts` | Purchase Order line totals, unit factors (`qty × unit_factor`), bill discounts, and purchase VAT |
 | `loyalty.ts` | Customer point earning (`member rate > 0 ? member rate : shop rate`) and point redemption math |
-| `doc-number.ts` | Document number formats (`IN`, `SH`, `PO`, `PV`, `SR`, `CL`, `OR`, `DN`, `BN`, `DP`, …) |
+| `doc-number.ts` | Document number formats (`IN`, `SH`, `PO`, `PV`, `SR`, `CL`, `OR`, `DN`, `BN`, `DP`, `DA` defect adjust, …) |
+| `claim-stock.ts` | Defective (claim) stock adjust rule `claimStockAdjust` (ADD / SUB / SET in base units, never below 0) + preset reasons; server + adjust dialog preview |
 | `product-names.ts` | Store name (`name`), manufacturer name (`manufacturerName`), supplier product name/SKU limits & search matching |
 | `product-supplier-import.ts` | Supplier + cost + multi-barcode Excel import diffing, barcode splitting (`splitBarcodeList`), and duplicate `(product, supplier)` barcode row merging |
 | `product-delete.ts` | Safe product deletion vs disable vs delete-with-replacement rules |
@@ -94,7 +95,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 | `orders` | `/api/orders` | `checkout` (idempotent via `clientOrderId`, server recomputes price floor/wholesale/discounts/VAT/points, FIFO stock deduction, ledger posting), bill `edit`, `void`, partial `returns` (`OrderReturn`), server-paged `/orders/page` |
 | `customers` | `/api/customers` | Member CRUD, `customer_changes` delta sync, audited manual point adjustments, member Excel import |
 | `debts` | `/api/debts` | Credit bills (`CustomerDebt`), idempotent debt receipts (`/debts/:id/pay` with `clientPaymentId`, optional `shiftId` assignment so cash/transfer receipts attach to a cashier's shift), receipt cancellation |
-| `claims` | `/api/claims` | Customer claims (`CustomerClaim`), replacement stock / cash refund / credit note, `ClaimInventory` |
+| `claims` | `/api/claims` | Customer claims (`CustomerClaim`), replacement stock / cash refund / credit note, `ClaimInventory`; `claim-supplier.ts` = the ONE claim supplier rule (own real id → product supplier entries → newest PO → UNKNOWN, no first-supplier fallback); `claim-stock-adjust.service.ts` = defective stock adjustments (`claim-stock/adjust`, `/adjustments`, `/current`, `PATCH claim-stock/supplier`, docs/claim-stock-supplier-and-adjust.md) |
 | `suppliers` | `/api/suppliers` | Suppliers CRUD (`ProductSupplier` holds per-supplier `unitCost`, `supplierProductName`, `supplierSku`, and `barcodes: String[]`) |
 | `purchase-orders` | `/api/purchase-orders` | PO CRUD, pack-unit lines (`unitName`, `unitFactor`), receiving into FIFO `StockBatch`, cost updates |
 | `payables` | `/api/payables` | Accounts payable (`PaymentVoucher`) grouping supplier PO bills + debit notes |
@@ -112,14 +113,14 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ## 4. Database Schema Overview (`backend/prisma/schema.prisma`)
 
-- **41 applied migrations** in `backend/prisma/migrations/` (latest: `20261216000000_order_item_line_discount_kind` — nullable `order_items.line_discount_type` / `line_discount_value`, the per-unit POS line discount kept for reprints).
+- **42 applied migrations** in `backend/prisma/migrations/` (latest: `20261217000000_claim_stock_adjustments` — table `claim_stock_adjustments` + view `claim_stock_adjustment_records` for defective stock adjustments, index `purchase_order_items(product_id)`).
 - **Standing DB Rule**: Never edit an existing migration. New migrations must be **additive and safe for live rows** (`NULL` or safe `DEFAULT`). Run `npx prisma generate` and verify `prisma migrate diff` is empty against a freshly migrated DB. `backend/scripts/prepare-database.js` runs `prisma migrate deploy` automatically during server updates.
-- **Core Model Groups (53 models)**:
+- **Core Model Groups (56 models)**:
   1. **Auth & Audit**: `User`, `ApprovalRequest`, `AuditLog`, `DocumentCounter`
   2. **Shifts & Drawer**: `Shift`, `CashMovement`
   3. **Catalog & FIFO Stock**: `Category`, `Product` (includes `priceLevel1..5`, `costPrice`, `minStockAlert`, `isBundle`, `isService`, `isActive`), `ProductBarcode`, `ProductPackagingUnit`, `ProductWholesalePrice`, `ProductImage`, `ProductBundleItem`, `ProductSupplier` (`barcodes String[]`, `unitCost`), `ProductReplacement`, `StockBatch`, `ProductChange` (trigger-populated for delta sync)
   4. **Sales & AR**: `Order`, `OrderItem` (keeps `snapshotName`/`snapshotSku`, display-only `lineDiscountType`/`lineDiscountValue`), `Payment`, `OrderReturn`, `OrderReturnItem`, `Customer`, `CustomerChange`, `CustomerDebt`, `DebtPayment`
-  5. **Claims**: `CustomerClaim`, `ClaimInventory`, `ClaimFact`, `ReplacementWarranty`
+  5. **Claims**: `CustomerClaim`, `ClaimInventory`, `ClaimFact`, `ReplacementWarranty`, `ClaimStockAdjustment` (DA numbers, signed base qty)
   6. **Purchasing & AP**: `Supplier`, `PurchaseOrder`, `PurchaseOrderItem`, `PurchaseOrderItemTotal`, `PaymentVoucher`, `PaymentVoucherItem`, `PaymentVoucherDebit`, `SupplierReturnNote`, `SupplierReturnNoteItem`, `SupplierReturnNoteDeduction`
   7. **Finance**: `BankAccount`, `MoneyAccount`, `MoneyTransaction`, `ExpenseCategory`, `Expense`, `RecurringExpense`, `BankReconciliation`
   8. **LINE Online Shop**: `OnlineShopConfig`, `LineGroup`, `ShopVisitor`, `LineLinkRequest`, `OnlineOrder`, `OnlineOrderItem`, `OnlineOrderLineLog`
@@ -143,7 +144,8 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
      - `/products` — server-paged product & price-level table, `ProductFormDialog` (collapsible sections, 5-step wholesale, per-supplier barcodes & costs), Product Excel import/export, Supplier/Cost/Barcode Excel import/export (`SupplierExcelDialog`)
      - `/barcode-labels` — **Thermal Barcode Label Studio** for `ES-9920` (`StickerCard.tsx`, `barcode-label-config.ts`: `BARCODE` vs `SKU`, retail + wholesale from `ราคา 2–5` / `ราคาส่งตามจำนวน` / both, font sizes, block ordering, live WYSIWYG preview, `@page` zero-margin print & PDF)
      - `/inventory` — stock levels, manual adjustments, paged stock-card movements
-     - `/categories`, `/claim-inventory`
+     - `/categories`
+     - `/claim-inventory` — สต๊อกของเสีย: products / suppliers / claim records / ประวัติปรับสต๊อก tabs, `components/claims/ClaimStockAdjustDialog.tsx` (keyboard adjust), `ClaimStockSupplierDialog.tsx` (change a row's supplier), `ClaimStockAdjustHistory.tsx`, `lib/claim-stock-service.ts` (docs/claim-stock-supplier-and-adjust.md)
    - **งานขาย & ลูกค้า**:
      - `/online-orders` — full-screen step workflow for LINE orders (claim, picking slip, handoff to POS)
      - `/orders` — server-paged sales bill history (**visual priority**: `ลูกค้า` → `ยอดสุทธิ` → `วันที่/เวลา`, with `เลขที่บิล` de-emphasized), A4 Receipt/Tax Invoice & 80mm slip reprint, returns & void
@@ -203,8 +205,9 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ## 8. Recent Rounds Snapshot (Up to `2026-12-03`)
 
-- **Latest Git tag on `origin`**: `v1.5.17` → **Next release tag**: `v1.5.18` (no `desktop/` changes pending; server update only, includes additive migrations `20261215000000_product_min_stock_alert` and `20261216000000_order_item_line_discount_kind`).
+- **Latest Git tag on `origin`**: `v1.5.17` → **Next release tag**: `v1.5.18` (no `desktop/` changes pending; server update only, includes additive migrations `20261215000000_product_min_stock_alert` , `20261216000000_order_item_line_discount_kind` and `20261217000000_claim_stock_adjustments`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-03`)**:
+  - `2026-12-03`: claim stock — one server-side claim supplier rule (fixes "ไม่ระบุผู้จำหน่าย" on every row), defective stock adjustments ADD / SUB / SET with DA numbers, row supplier change (`docs/claim-stock-supplier-and-adjust.md`, migration `20261217000000_claim_stock_adjustments`).
   - `2026-12-03`: per-unit line discount stored (additive migration) and shown on every reprint / bill history (`docs/pos-line-discount-per-unit.md`); all A4 documents on the shared fixed frame (`docs/a4-fixed-layout.md`).
   - Unified product supplier + per-supplier barcodes + cost in `ProductFormDialog` & Supplier Excel import/export (`docs/product-supplier-excel.md`), including automatic barcode merging when duplicate rows in Excel map to the same supplier.
   - POS `Ctrl+M` member shortcut fix, live debtor & held-bill count badges, A4 Receipt / Billing Note (`ใบวางบิล`) printing, and multi-page PO A4 preview (`docs/pos-debt-a4-po-preview.md`).
