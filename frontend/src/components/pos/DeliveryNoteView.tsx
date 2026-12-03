@@ -6,6 +6,8 @@ import { Printer, Truck } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { A4StoreHeader } from '@/components/common/A4StoreHeader';
+import { A4CarriedForward, A4Clamp, A4PagedDocument } from '@/components/common/A4PagedDocument';
+import { charsPerLine, estimateLines, PX_MM, type A4FrameLayout } from '@/lib/a4-layout';
 import { formatCurrency, formatDocDate } from '@/lib/utils';
 import { formatQty } from '@/lib/qty';
 import { loadStoreSettings, type StoreSettings } from '@/lib/store-settings-storage';
@@ -105,104 +107,138 @@ export const DeliveryNoteSlip = React.forwardRef<HTMLDivElement, { data: Deliver
 );
 DeliveryNoteSlip.displayName = 'DeliveryNoteSlip';
 
+/*
+ * Fixed A4 frame (docs/a4-fixed-layout.md): full header (shop, title, customer / document boxes, note) and full footer
+ * (unpaid box, totals, signatures) on every sheet at the same place; the line table between them has a fixed height.
+ */
+const DN_FIXED_PX = 32 + 60 + 56 + 84 + 72 + 92;
+export function deliveryNoteA4Layout(d: DeliveryNoteData): A4FrameLayout {
+  const extra = [d.billDiscount > 0, d.pointsDiscount > 0, d.claimDiscount > 0, d.deliveryFee !== null || !!d.feePending].filter(Boolean).length;
+  return { paddingMm: 10, headerMm: 62 + (d.note ? 8 : 0), footerMm: 62 + Math.max(0, extra - 1) * 6, tableHeadMm: 8, fontPx: 12, linePx: 16, rowPadPx: 9 };
+}
+/** Planned lines of each delivery-note line: wrapped name + its note; a per-unit discount note needs 2. */
+export function deliveryNoteRowLines(lines: DeliveryNoteData['lines']): number[] {
+  const cpl = charsPerLine(190 - DN_FIXED_PX * PX_MM, 12.5, 18);
+  return lines.map((l) => Math.max(
+    estimateLines(l.name, cpl, 3) + (l.note ? estimateLines(`หมายเหตุ: ${l.note}`, cpl + 4, 2) : 0),
+    l.discount > 0 && l.discountNote ? 2 : 1,
+  ));
+}
+
 export const DeliveryNoteA4 = React.forwardRef<HTMLDivElement, { data: DeliveryNoteData; settings: StoreSettings }>(
   ({ data: d, settings }, ref) => (
-    <div
-      ref={ref}
-      data-delivery-note="a4"
-      className="a4-container w-[210mm] max-w-[210mm] min-h-[297mm] bg-white p-[10mm] text-slate-900 font-sans border border-slate-300 box-border text-[12px] space-y-3"
-    >
-      <div className="flex justify-between items-start gap-4 pb-2.5 border-b-2 border-slate-800">
-        <A4StoreHeader settings={noTax(settings)} className="max-w-[440px]" />
-        <div className="text-right border-2 border-slate-800 p-2.5 rounded-lg min-w-[210px]">
-          <div className="text-[18px] font-bold">{DELIVERY_NOTE_TITLE}</div>
-          <div className="text-[11px]">(ไม่ใช่ใบเสร็จรับเงิน)</div>
-          {!!d.printCount && <div className="text-[11px] font-bold">พิมพ์ครั้งที่ {d.printCount + 1}</div>}
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="border border-slate-300 rounded-lg p-2.5 space-y-0.5">
-          <div className="font-bold border-b border-slate-200 pb-1 mb-1">ลูกค้า / ผู้รับของ</div>
-          <div className="text-[13px] font-bold">{d.customerName || 'ลูกค้าทั่วไป'}</div>
-          {d.phone && <div>โทร: {d.phone}</div>}
-          {d.address && <div className="whitespace-pre-wrap break-words">ที่อยู่: {d.address}</div>}
-          {d.fulfillment && <div>การรับของ: {d.fulfillment === 'DELIVERY' ? 'ร้านไปส่ง' : 'รับเองที่ร้าน'}</div>}
-        </div>
-        <div className="border border-slate-300 rounded-lg p-2.5 space-y-0.5">
-          <div className="font-bold border-b border-slate-200 pb-1 mb-1">ข้อมูลเอกสาร</div>
-          <div className="flex justify-between gap-2"><span>อ้างอิง</span><b>{refLine(d)}</b></div>
-          <div className="flex justify-between gap-2"><span>วันที่พิมพ์</span><span>{formatDocDate(d.printedAt, { time: true })}</span></div>
-          {d.heldAt && (
-            <div className="flex justify-between gap-2">
-              <span>{d.source === 'online' ? 'วันที่สั่ง' : 'พักบิลเมื่อ'}</span>
-              <span>{formatDocDate(d.heldAt, { time: true })}</span>
+    <div ref={ref} data-delivery-note="a4">
+      <A4PagedDocument
+        layout={deliveryNoteA4Layout(d)}
+        rowLines={deliveryNoteRowLines(d.lines)}
+        amounts={d.lines.map((l) => l.lineTotal)}
+        pageTestId="delivery-note-a4-page"
+        pageClassName="text-[12px] !shadow-none"
+        header={() => (
+          <div className="space-y-3">
+            <div className="flex justify-between items-start gap-4 pb-2.5 border-b-2 border-slate-800">
+              <A4StoreHeader settings={noTax(settings)} className="max-w-[440px]" />
+              <div className="text-right border-2 border-slate-800 p-2.5 rounded-lg min-w-[210px]">
+                <div className="text-[18px] font-bold">{DELIVERY_NOTE_TITLE}</div>
+                <div className="text-[11px]">(ไม่ใช่ใบเสร็จรับเงิน)</div>
+                {!!d.printCount && <div className="text-[11px] font-bold">พิมพ์ครั้งที่ {d.printCount + 1}</div>}
+              </div>
             </div>
-          )}
-          <div className="flex justify-between gap-2"><span>พนักงาน</span><span>{d.cashierName || '-'}</span></div>
-        </div>
-      </div>
-      {d.note && <div className="whitespace-pre-wrap break-words">หมายเหตุ: {d.note}</div>}
-      <table className="w-full border-collapse border border-slate-400 text-[12px]">
-        <thead className="bg-slate-100">
-          <tr>
-            <th className="border border-slate-400 px-1.5 py-1 w-[32px]">#</th>
-            <th className="border border-slate-400 px-2 py-1 text-left">รายการ</th>
-            <th className="border border-slate-400 px-1.5 py-1 w-[60px] text-right">จำนวน</th>
-            <th className="border border-slate-400 px-1.5 py-1 w-[56px]">หน่วย</th>
-            <th className="border border-slate-400 px-1.5 py-1 w-[84px] text-right">ราคา/หน่วย</th>
-            <th className="border border-slate-400 px-1.5 py-1 w-[72px] text-right">ส่วนลด</th>
-            <th className="border border-slate-400 px-1.5 py-1 w-[92px] text-right">จำนวนเงิน</th>
-          </tr>
-        </thead>
-        <tbody>
-          {d.lines.map((l, i) => (
-            <tr key={i} data-delivery-line="">
-              <td className="border border-slate-300 px-1.5 py-1 text-center">{i + 1}</td>
-              <td className="border border-slate-300 px-2 py-1 break-words">
-                {l.name}
-                {l.note && <div className="text-[11px] text-slate-600">หมายเหตุ: {l.note}</div>}
-              </td>
-              <td className="border border-slate-300 px-1.5 py-1 text-right tabular-nums">{formatQty(l.quantity, { grouping: true })}</td>
-              <td className="border border-slate-300 px-1.5 py-1 text-center">{l.unitName}</td>
-              <td className="border border-slate-300 px-1.5 py-1 text-right tabular-nums">{slipMoney(l.unitPrice)}</td>
-              <td className="border border-slate-300 px-1.5 py-1 text-right tabular-nums">{l.discount > 0 ? slipMoney(l.discount) : '-'}
-                {l.discount > 0 && l.discountNote ? <span className="block text-[10px] text-slate-600">({l.discountNote})</span> : null}</td>
-              <td className="border border-slate-300 px-1.5 py-1 text-right tabular-nums">{slipMoney(l.lineTotal)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="grid grid-cols-2 gap-4 break-inside-avoid">
-        <div className="border-2 border-slate-800 rounded-lg p-3 text-center self-start" data-delivery-unpaid="">
-          <div className="text-[15px] font-bold">ยังไม่ได้ชำระเงิน</div>
-          <div>{unpaidText(d)}</div>
-          <div className="text-[22px] font-bold tabular-nums">{formatCurrency(d.total)}</div>
-        </div>
-        <div className="space-y-1">
-          <div className="flex justify-between"><span>รวมค่าสินค้า ({d.lines.length} รายการ)</span><span className="tabular-nums">{slipMoney(d.goodsTotal)}</span></div>
-          {d.billDiscount > 0 && <div className="flex justify-between"><span>ส่วนลดท้ายบิล</span><span className="tabular-nums">-{slipMoney(d.billDiscount)}</span></div>}
-          {d.pointsDiscount > 0 && <div className="flex justify-between"><span>ส่วนลดจากแต้ม</span><span className="tabular-nums">-{slipMoney(d.pointsDiscount)}</span></div>}
-          {d.claimDiscount > 0 && <div className="flex justify-between"><span>ส่วนลดสินค้าเคลม</span><span className="tabular-nums">-{slipMoney(d.claimDiscount)}</span></div>}
-          {d.deliveryFee !== null && <div className="flex justify-between"><span>ค่าส่ง</span><span className="tabular-nums">{slipMoney(d.deliveryFee)}</span></div>}
-          {d.feePending && <div className="flex justify-between"><span>ค่าส่ง</span><span>ร้านแจ้งภายหลัง</span></div>}
-          <div className="flex justify-between border-t-2 border-slate-800 pt-1 text-[15px] font-bold">
-            <span>ยอดรวมทั้งสิ้น</span>
-            <span className="tabular-nums">{slipMoney(d.total)}</span>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="border border-slate-300 rounded-lg p-2.5 space-y-0.5">
+                <div className="font-bold border-b border-slate-200 pb-1 mb-1">ลูกค้า / ผู้รับของ</div>
+                <div className="text-[13px] font-bold truncate">{d.customerName || 'ลูกค้าทั่วไป'}</div>
+                {d.phone && <div>โทร: {d.phone}</div>}
+                {d.address && <A4Clamp lines={2} className="whitespace-pre-wrap">ที่อยู่: {d.address}</A4Clamp>}
+                {d.fulfillment && <div>การรับของ: {d.fulfillment === 'DELIVERY' ? 'ร้านไปส่ง' : 'รับเองที่ร้าน'}</div>}
+              </div>
+              <div className="border border-slate-300 rounded-lg p-2.5 space-y-0.5">
+                <div className="font-bold border-b border-slate-200 pb-1 mb-1">ข้อมูลเอกสาร</div>
+                <div className="flex justify-between gap-2"><span>อ้างอิง</span><b>{refLine(d)}</b></div>
+                <div className="flex justify-between gap-2"><span>วันที่พิมพ์</span><span>{formatDocDate(d.printedAt, { time: true })}</span></div>
+                {d.heldAt && (
+                  <div className="flex justify-between gap-2">
+                    <span>{d.source === 'online' ? 'วันที่สั่ง' : 'พักบิลเมื่อ'}</span>
+                    <span>{formatDocDate(d.heldAt, { time: true })}</span>
+                  </div>
+                )}
+                <div className="flex justify-between gap-2"><span>พนักงาน</span><span>{d.cashierName || '-'}</span></div>
+              </div>
+            </div>
+            {d.note && <A4Clamp lines={2} className="whitespace-pre-wrap">หมายเหตุ: {d.note}</A4Clamp>}
           </div>
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-10 pt-10 break-inside-avoid text-center">
-        <div>
-          <div className="border-b border-dotted border-slate-800 h-8" />
-          <div className="mt-1">ผู้ส่งของ</div>
-          <div className="text-[11px] text-slate-600">วันที่ ......../......../........</div>
-        </div>
-        <div>
-          <div className="border-b border-dotted border-slate-800 h-8" />
-          <div className="mt-1">ผู้รับของ</div>
-          <div className="text-[11px] text-slate-600">วันที่ ......../......../........</div>
-        </div>
-      </div>
+        )}
+        tableBoxClassName="border border-slate-400"
+        theadClassName="bg-slate-100"
+        tableHead={(
+          <>
+            <th className="border border-slate-400 px-1.5 py-0" style={{ width: 32 }}>#</th>
+            <th className="border border-slate-400 px-2 py-0 text-left">รายการ</th>
+            <th className="border border-slate-400 px-1.5 py-0 text-right" style={{ width: 60 }}>จำนวน</th>
+            <th className="border border-slate-400 px-1.5 py-0" style={{ width: 56 }}>หน่วย</th>
+            <th className="border border-slate-400 px-1.5 py-0 text-right" style={{ width: 84 }}>ราคา/หน่วย</th>
+            <th className="border border-slate-400 px-1.5 py-0 text-right" style={{ width: 72 }}>ส่วนลด</th>
+            <th className="border border-slate-400 px-1.5 py-0 text-right" style={{ width: 92 }}>จำนวนเงิน</th>
+          </>
+        )}
+        renderRow={(i, lines) => {
+          const l = d.lines[i];
+          const noteLines = l.note ? Math.min(2, Math.max(1, lines - 1)) : 0;
+          return (
+            <>
+              <td data-delivery-line="" className="border border-slate-300 px-1.5 py-1 align-top text-center">{i + 1}</td>
+              <td className="border border-slate-300 px-2 py-1 align-top">
+                <A4Clamp lines={Math.max(1, lines - noteLines)}>{l.name}</A4Clamp>
+                {l.note && <A4Clamp lines={noteLines} className="text-[11px] text-slate-600">หมายเหตุ: {l.note}</A4Clamp>}
+              </td>
+              <td className="border border-slate-300 px-1.5 py-1 align-top text-right tabular-nums">{formatQty(l.quantity, { grouping: true })}</td>
+              <td className="border border-slate-300 px-1.5 py-1 align-top text-center truncate">{l.unitName}</td>
+              <td className="border border-slate-300 px-1.5 py-1 align-top text-right tabular-nums">{slipMoney(l.unitPrice)}</td>
+              <td className="border border-slate-300 px-1.5 py-1 align-top text-right tabular-nums">{l.discount > 0 ? slipMoney(l.discount) : '-'}
+                {l.discount > 0 && l.discountNote ? <span className="block text-[10px] leading-[16px] text-slate-600 truncate">({l.discountNote})</span> : null}</td>
+              <td className="border border-slate-300 px-1.5 py-1 align-top text-right tabular-nums">{slipMoney(l.lineTotal)}</td>
+            </>
+          );
+        }}
+        fillerCells={Array.from({ length: 7 }, () => 'border-x border-slate-300')}
+        footer={(page) => (
+          <div className="space-y-2 pt-3">
+            <div className="grid grid-cols-2 gap-4 break-inside-avoid">
+              <div className="border-2 border-slate-800 rounded-lg p-3 text-center self-start" data-delivery-unpaid="">
+                <div className="text-[15px] font-bold">ยังไม่ได้ชำระเงิน</div>
+                <div>{unpaidText(d)}</div>
+                <div className="text-[22px] font-bold tabular-nums">{formatCurrency(d.total)}</div>
+              </div>
+              {!page.isLast ? <A4CarriedForward page={page} className="self-start" label="รวมค่าสินค้ายกไป (Carried Forward)" /> : (
+              <div className="space-y-1">
+                <div className="flex justify-between"><span>รวมค่าสินค้า ({d.lines.length} รายการ)</span><span className="tabular-nums">{slipMoney(d.goodsTotal)}</span></div>
+                {d.billDiscount > 0 && <div className="flex justify-between"><span>ส่วนลดท้ายบิล</span><span className="tabular-nums">-{slipMoney(d.billDiscount)}</span></div>}
+                {d.pointsDiscount > 0 && <div className="flex justify-between"><span>ส่วนลดจากแต้ม</span><span className="tabular-nums">-{slipMoney(d.pointsDiscount)}</span></div>}
+                {d.claimDiscount > 0 && <div className="flex justify-between"><span>ส่วนลดสินค้าเคลม</span><span className="tabular-nums">-{slipMoney(d.claimDiscount)}</span></div>}
+                {d.deliveryFee !== null && <div className="flex justify-between"><span>ค่าส่ง</span><span className="tabular-nums">{slipMoney(d.deliveryFee)}</span></div>}
+                {d.feePending && <div className="flex justify-between"><span>ค่าส่ง</span><span>ร้านแจ้งภายหลัง</span></div>}
+                <div className="flex justify-between border-t-2 border-slate-800 pt-1 text-[15px] font-bold">
+                  <span>ยอดรวมทั้งสิ้น</span>
+                  <span className="tabular-nums">{slipMoney(d.total)}</span>
+                </div>
+              </div>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-10 pt-4 break-inside-avoid text-center">
+              <div>
+                <div className="border-b border-dotted border-slate-800 h-8" />
+                <div className="mt-1">ผู้ส่งของ</div>
+                <div className="text-[11px] text-slate-600">วันที่ ......../......../........</div>
+              </div>
+              <div>
+                <div className="border-b border-dotted border-slate-800 h-8" />
+                <div className="mt-1">ผู้รับของ</div>
+                <div className="text-[11px] text-slate-600">วันที่ ......../......../........</div>
+              </div>
+            </div>
+          </div>
+        )}
+      />
     </div>
   ),
 );
