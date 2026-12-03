@@ -17,10 +17,12 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { formatCurrency, formatDocDate, thaiBahtText } from '@/lib/utils';
+import { formatCurrency, formatDocDate } from '@/lib/utils';
 import { SupplierReturnNote } from '@/lib/types';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
 import { A4StoreHeader } from '@/components/common/A4StoreHeader';
+import { A4CarriedForward, A4Clamp, A4PagedDocument, a4WordsText } from '@/components/common/A4PagedDocument';
+import { charsPerLine, estimateLines, PX_MM, type A4FrameLayout } from '@/lib/a4-layout';
 import { printDocumentIframe, exportElementToPdf } from '@/lib/pdf-print-service';
 import { BarcodeView } from '@/components/common/BarcodeView';
 import { toast } from 'sonner';
@@ -32,6 +34,26 @@ interface SupplierReturnPdfModalProps {
   returnNote: SupplierReturnNote | null;
   /** the note after "ใช้ชื่อร้าน / ใช้ชื่อผู้ผลิต" was changed here (saved on the server) */
   onNoteChange?: (note: SupplierReturnNote) => void;
+}
+
+/*
+ * Fixed A4 frame (docs/a4-fixed-layout.md): full header (shop, title, supplier box) and full footer (credit total,
+ * notes / deductions, signatures) on EVERY sheet at the same place; the item table between them has a fixed height.
+ */
+export const SUPPLIER_RETURN_A4_LAYOUT: A4FrameLayout = { paddingMm: 10, headerMm: 68, footerMm: 82, tableHeadMm: 9, fontPx: 12, linePx: 16, rowPadPx: 7 };
+const SR_REASON_PX = 192;
+
+/** Planned lines of each return row: name (up to 3) + SKU line + claim line; the reason column may need more. */
+export function supplierReturnRowLines(items: Array<{ printedName: string; itemType: string; claimId?: string; defectReason?: string; returnReason?: string }>): number[] {
+  const fixedPx = 48 + SR_REASON_PX + 80 + 96 + 112;
+  const nameCpl = charsPerLine(190 - fixedPx * PX_MM, 12.5, 24);
+  const reasonCpl = charsPerLine(SR_REASON_PX * PX_MM, 12, 20);
+  return items.map((i) => {
+    const defective = i.itemType === 'DEFECTIVE';
+    const nameCol = estimateLines(i.printedName, nameCpl, 3) + 1 + (defective && i.claimId ? 1 : 0);
+    const reason = `คืนสต็อก ${defective ? i.defectReason || 'สินค้าชำรุดจากการใช้งาน' : i.returnReason || 'สินค้าปกติขายไม่ออก / คืนสต็อก'}`;
+    return Math.max(nameCol, estimateLines(reason, reasonCpl, 3));
+  });
 }
 
 export function SupplierReturnPdfModal({
@@ -92,6 +114,9 @@ export function SupplierReturnPdfModal({
     : overstockItems.reduce((s, i) => s + i.totalCost, 0);
 
   const totalItemCost = defectiveTotal + overstockTotal;
+  // defective lines first, then overstock (numbered in this order)
+  const orderedItems = [...defectiveItems, ...overstockItems];
+  const rowLines = supplierReturnRowLines(orderedItems);
 
   // Print via iframe with 100% WYSIWYG style preservation
   const handlePrint = () => {
@@ -141,14 +166,17 @@ export function SupplierReturnPdfModal({
 
         {/* Scrollable Printable Document Preview (A4 Sheet Preview) */}
         <div className="flex-1 overflow-y-auto pr-1 py-4 flex justify-center bg-slate-200/70 rounded-2xl border border-slate-300">
-          <div
+          <A4PagedDocument
             ref={docRef}
-            className="a4-page a4-doc-sheet w-[210mm] max-w-[210mm] min-h-[297mm] bg-white border border-slate-300 rounded-sm p-[10mm] shadow-2xl text-slate-800 text-[11.5px] flex flex-col justify-between box-border select-none"
-            style={{ width: '210mm', maxWidth: '210mm', minHeight: '297mm', boxSizing: 'border-box' }}
-          >
-            <div className="space-y-3.5">
+            layout={SUPPLIER_RETURN_A4_LAYOUT}
+            rowLines={rowLines}
+            amounts={orderedItems.map((i) => i.totalCost)}
+            pageTestId="supplier-return-a4-page"
+            pageClassName="text-slate-800 select-none"
+            header={() => (
+              <div className="space-y-2">
             {/* Store & Document Header */}
-            <div className="flex justify-between items-start border-b-2 border-slate-800 pb-3.5">
+            <div className="flex justify-between items-start border-b-2 border-slate-800 pb-2">
               <A4StoreHeader settings={storeSettings} showHeaderText={false} className="max-w-[58%]" />
 
               <div className="text-right space-y-0.5">
@@ -164,13 +192,13 @@ export function SupplierReturnPdfModal({
                   )}
                 </div>
                 <div className="pt-1 flex justify-end">
-                  <BarcodeView value={returnNote.id} height={32} />
+                  <BarcodeView value={returnNote.id} height={26} />
                 </div>
               </div>
             </div>
 
             {/* Supplier & Store Information Grid */}
-            <div className="grid grid-cols-2 gap-3 bg-slate-50/90 p-3 rounded-lg border border-slate-200 text-[10.5px]">
+            <div className="grid grid-cols-2 gap-3 bg-slate-50/90 px-3 py-2 rounded-lg border border-slate-200 text-[10.5px]">
               <div className="space-y-0.5">
                 <span className="text-[9.5px] font-bold text-slate-500 uppercase tracking-wider block">
                   ส่งคืนถึงบริษัทผู้จำหน่าย (Supplier):
@@ -210,81 +238,53 @@ export function SupplierReturnPdfModal({
               </div>
             </div>
 
-            {/* ─── FIXED-HEIGHT RETURN ITEMS TABLE FRAME (Expanded by 5 lines to fill A4 sheet) ─── */}
-            <div className="border border-slate-300 rounded-xl overflow-hidden min-h-[155mm] flex flex-col justify-between bg-white">
-              <table className="w-full h-full flex-1 border-collapse text-xs">
-                <thead className="bg-slate-100 text-slate-800 font-bold border-b-2 border-slate-300">
-                  <tr>
-                    <th className="py-2.5 px-2 text-center w-12 border-r border-slate-300">ลำดับ</th>
-                    <th className="py-2.5 px-3 text-center border-r border-slate-300">รายการสินค้า / รหัสสินค้า (SKU)</th>
-                    <th className="py-2.5 px-2.5 text-center w-48 border-r border-slate-300">หมวดหมู่ / อาการชำรุด / เหตุผล</th>
-                    <th className="py-2.5 px-2 text-center w-20 border-r border-slate-300">จำนวน</th>
-                    <th className="py-2.5 px-2.5 text-center w-24 border-r border-slate-300">ราคาทุน (฿)</th>
-                    <th className="py-2.5 px-3 text-center w-28">รวมทุน (฿)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {/* Category 1: Defective Items */}
-                  {defectiveItems.map((item, idx) => (
-                    <tr key={`def-${idx}`} className="hover:bg-slate-50/50">
-                      <td className="py-2 px-2 text-center font-mono text-slate-500 border-r border-slate-300">{idx + 1}</td>
-                      <td className="py-2 px-3 border-r border-slate-300">
-                        <p className="font-bold text-slate-900 leading-tight" data-testid="sr-pdf-line-name">{item.printedName}</p>
-                        <p className="text-[10px] text-slate-500 font-mono">SKU: {item.sku}{item.docCode ? ` · รหัสผู้ขาย: ${item.docCode}` : ''}</p>
-                        {item.claimId && (
-                          <p className="text-[9.5px] text-indigo-600 font-mono font-medium">ใบเคลม: #{item.claimId}</p>
-                        )}
-                      </td>
-                      <td className="py-2 px-2.5 text-rose-700 font-medium leading-tight border-r border-slate-300">
-                        <span className="inline-block bg-rose-50 text-rose-700 border border-rose-200 text-[10px] px-1.5 py-0.5 rounded font-bold mr-1">ชำรุด</span>
-                        {item.defectReason || 'สินค้าชำรุดจากการใช้งาน'}
-                      </td>
-                      <td className="py-2 px-2 text-center font-mono font-bold border-r border-slate-300">
-                        {formatQty(item.quantity, { grouping: true })} {item.unitName || 'ชิ้น'}
-                      </td>
-                      <td className="py-2 px-2.5 text-right font-mono border-r border-slate-300">{formatCurrency(item.unitCost)}</td>
-                      <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
-                        {formatCurrency(item.totalCost)}
-                      </td>
-                    </tr>
-                  ))}
-
-                  {/* Category 2: Overstock Items */}
-                  {overstockItems.map((item, idx) => (
-                    <tr key={`ovs-${idx}`} className="hover:bg-slate-50/50">
-                      <td className="py-2 px-2 text-center font-mono text-slate-500 border-r border-slate-300">{defectiveItems.length + idx + 1}</td>
-                      <td className="py-2 px-3 border-r border-slate-300">
-                        <p className="font-bold text-slate-900 leading-tight" data-testid="sr-pdf-line-name">{item.printedName}</p>
-                        <p className="text-[10px] text-slate-500 font-mono">SKU: {item.sku}{item.docCode ? ` · รหัสผู้ขาย: ${item.docCode}` : ''}</p>
-                      </td>
-                      <td className="py-2 px-2.5 text-sky-800 font-medium leading-tight border-r border-slate-300">
-                        <span className="inline-block bg-sky-50 text-sky-700 border border-sky-200 text-[10px] px-1.5 py-0.5 rounded font-bold mr-1">คืนสต็อก</span>
-                        {item.returnReason || 'สินค้าปกติขายไม่ออก / คืนสต็อก'}
-                      </td>
-                      <td className="py-2 px-2 text-center font-mono font-bold border-r border-slate-300">
-                        {formatQty(item.quantity, { grouping: true })} {item.unitName || 'ชิ้น'}
-                      </td>
-                      <td className="py-2 px-2.5 text-right font-mono border-r border-slate-300">{formatCurrency(item.unitCost)}</td>
-                      <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
-                        {formatCurrency(item.totalCost)}
-                      </td>
-                    </tr>
-                  ))}
-
-                  {/* Empty Space Row: Vertical lines extend down to the bottom border with ZERO horizontal lines */}
-                  <tr className="h-full">
-                    <td className="py-2 px-2 border-r border-slate-300">&nbsp;</td>
-                    <td className="py-2 px-3 border-r border-slate-300">&nbsp;</td>
-                    <td className="py-2 px-2.5 border-r border-slate-300">&nbsp;</td>
-                    <td className="py-2 px-2 border-r border-slate-300">&nbsp;</td>
-                    <td className="py-2 px-2.5 border-r border-slate-300">&nbsp;</td>
-                    <td className="py-2 px-3">&nbsp;</td>
-                  </tr>
-                </tbody>
-              </table>
-
-              {/* Bottom of the table frame: Total Summary Bar */}
-              <div className="border-t-2 border-slate-300 bg-slate-50 p-3 space-y-1.5 shrink-0">
+              </div>
+            )}
+            tableBoxClassName="border border-slate-300 rounded-xl overflow-hidden bg-white"
+            theadClassName="bg-slate-100 text-slate-800 font-bold border-b-2 border-slate-300"
+            tableHead={(
+              <>
+                <th className="py-0 px-2 text-center border-r border-slate-300" style={{ width: 48 }}>ลำดับ</th>
+                <th className="py-0 px-3 text-center border-r border-slate-300">รายการสินค้า / รหัสสินค้า (SKU)</th>
+                <th className="py-0 px-2.5 text-center border-r border-slate-300" style={{ width: SR_REASON_PX }}>หมวดหมู่ / อาการชำรุด / เหตุผล</th>
+                <th className="py-0 px-2 text-center border-r border-slate-300" style={{ width: 80 }}>จำนวน</th>
+                <th className="py-0 px-2.5 text-center border-r border-slate-300" style={{ width: 96 }}>ราคาทุน (฿)</th>
+                <th className="py-0 px-3 text-center" style={{ width: 112 }}>รวมทุน (฿)</th>
+              </>
+            )}
+            rowClassName={() => 'border-t border-slate-200'}
+            renderRow={(idx, lines) => {
+              const item = orderedItems[idx];
+              const defective = item.itemType === 'DEFECTIVE';
+              const nameLines = Math.max(1, lines - 1 - (defective && item.claimId ? 1 : 0));
+              return (
+                <>
+                  <td className="py-[3px] px-2 border-r border-slate-300 align-top text-center font-mono text-slate-500">{idx + 1}</td>
+                  <td className="py-[3px] px-2 border-r border-slate-300 align-top px-3">
+                    <A4Clamp lines={nameLines} className="font-bold text-slate-900"><span data-testid="sr-pdf-line-name">{item.printedName}</span></A4Clamp>
+                    <p className="text-[10px] text-slate-500 font-mono truncate">SKU: {item.sku}{item.docCode ? ` · รหัสผู้ขาย: ${item.docCode}` : ''}</p>
+                    {defective && item.claimId && (
+                      <p className="text-[9.5px] text-indigo-600 font-mono font-medium truncate">ใบเคลม: #{item.claimId}</p>
+                    )}
+                  </td>
+                  <td className={`py-[3px] px-2 border-r border-slate-300 align-top px-2.5 font-medium ${defective ? 'text-rose-700' : 'text-sky-800'}`}>
+                    <A4Clamp lines={lines}>
+                      <span className={`inline-block border text-[10px] px-1.5 rounded font-bold mr-1 leading-[14px] ${defective ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}>{defective ? 'ชำรุด' : 'คืนสต็อก'}</span>
+                      {defective ? item.defectReason || 'สินค้าชำรุดจากการใช้งาน' : item.returnReason || 'สินค้าปกติขายไม่ออก / คืนสต็อก'}
+                    </A4Clamp>
+                  </td>
+                  <td className="py-[3px] px-2 border-r border-slate-300 align-top text-center font-mono font-bold whitespace-nowrap">
+                    {formatQty(item.quantity, { grouping: true })} {item.unitName || 'ชิ้น'}
+                  </td>
+                  <td className="py-[3px] px-2 border-r border-slate-300 align-top px-2.5 text-right font-mono whitespace-nowrap">{formatCurrency(item.unitCost)}</td>
+                  <td className="py-[3px] px-2 border-r border-slate-300 align-top px-3 border-r-0 text-right font-mono font-bold text-slate-900 whitespace-nowrap">{formatCurrency(item.totalCost)}</td>
+                </>
+              );
+            }}
+            fillerCells={['border-r border-slate-300', 'border-r border-slate-300', 'border-r border-slate-300', 'border-r border-slate-300', 'border-r border-slate-300', '']}
+            footer={(page) => (
+              <div className="space-y-2">
+              <div className="border-2 border-slate-300 rounded-xl bg-slate-50 p-3 space-y-1.5 mt-2">
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-slate-700 font-medium">
                     จำนวนสินค้ารวม: <b className="text-slate-900 font-mono font-bold">{formatQty(returnNote.totalQuantity, { grouping: true })} ชิ้น</b>
@@ -293,9 +293,10 @@ export function SupplierReturnPdfModal({
                     )}
                   </span>
                   <span className="font-bold text-indigo-900 text-xs font-sans">
-                    ({thaiBahtText(returnNote.totalCreditAmount)})
+                    ({a4WordsText(page, returnNote.totalCreditAmount)})
                   </span>
                 </div>
+                {!page.isLast ? <A4CarriedForward page={page} /> : (
                 <div className="flex justify-between items-center pt-1 border-t border-slate-200">
                   <span className="font-black text-slate-900 text-sm">
                     มูลค่าลดหนี้สุทธิที่หักจริง (Total Credit Amount):
@@ -304,9 +305,8 @@ export function SupplierReturnPdfModal({
                     {formatCurrency(returnNote.totalCreditAmount)}
                   </span>
                 </div>
+                )}
               </div>
-            </div>
-
             {/* Notes & Deductions Summary Row */}
             <div className="grid grid-cols-2 gap-3 pt-0.5">
               <div className="space-y-1 bg-slate-50 p-2.5 rounded-lg border border-slate-200 text-[10.5px]">
@@ -337,11 +337,8 @@ export function SupplierReturnPdfModal({
                 )}
               </div>
             </div>
-
-            </div>
-
             {/* Signature Blocks (Pinned at bottom of A4) */}
-            <div className="mt-auto pt-6 pb-2 border-t border-slate-300 grid grid-cols-2 gap-8 text-center text-xs">
+            <div className="pt-4 pb-1 border-t border-slate-300 grid grid-cols-2 gap-8 text-center text-xs">
               <div className="space-y-4">
                 <p className="font-bold text-slate-700">ผู้ส่งคืนสินค้า (ตัวแทนร้านปุริม)</p>
                 <div className="border-b border-dashed border-slate-400 w-44 mx-auto"></div>
@@ -353,7 +350,9 @@ export function SupplierReturnPdfModal({
                 <p className="text-slate-500 text-[10.5px]">วันที่: ......./......./............</p>
               </div>
             </div>
-          </div>
+              </div>
+            )}
+          />
         </div>
 
         {/* Footer Actions */}
