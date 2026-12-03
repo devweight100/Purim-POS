@@ -105,9 +105,19 @@ test('/orders and POS Ctrl+H: Customer, Total, and Date/Time lead columns; Bill 
   await expect(page).toHaveURL(/\/pos/);
 
   // 1. POS Ctrl+H OrderHistoryModal
-  const openShiftDlg = page.getByRole('dialog').filter({ hasText: 'เปิดกะ' });
-  if (await openShiftDlg.isVisible().catch(() => false)) {
-    await page.keyboard.press('Escape');
+  const shiftDlg = page.getByRole('dialog').filter({ hasText: 'ระบุเงินในลิ้นชัก' });
+  await shiftDlg.or(page.locator('input[data-barcode-input]')).first().waitFor({ state: 'attached', timeout: 20_000 });
+  if (await shiftDlg.isVisible()) {
+    // an earlier spec may have left this admin's shift open on another terminal: reuse it, else open one
+    const reuse = shiftDlg.getByRole('button', { name: 'ใช้กะนี้ต่อที่เครื่องนี้' }).first();
+    if (await reuse.isVisible()) {
+      await reuse.click();
+    } else {
+      const total = shiftDlg.getByLabel('ยอดเงินรวมในลิ้นชัก', { exact: true });
+      await total.fill('500');
+      await total.press('Enter');
+    }
+    await expect(shiftDlg).toBeHidden();
   }
   await page.keyboard.press('Control+h');
   const hist = page.getByRole('dialog').filter({ hasText: 'ประวัติการขาย' });
