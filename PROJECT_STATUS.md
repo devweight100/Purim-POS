@@ -227,6 +227,16 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - No `desktop/` change (server update only; reload the POS on each terminal so new sales send the per-unit kind).
 - Verified: backend tsc + jest 37 suites / 223 tests + e2e 172/172 on a fresh DB + `prisma migrate diff` empty (41 migrations); frontend tsc + eslint 0 errors (78 warnings) + vitest 59 files / 455 tests + next build; Playwright full suite on a fresh DB 175/175 (new `54-a4-fixed-layout`, 51/52 pass in suite order); desktop npm test 13/13. Before/after screenshots (1366x768, 1920x1080, 1093x614 at DSF 2; no horizontal overflow) in the session scratchpad `a4-fixed/`.
 
+## 2026-12-03 LINE shop storefront: photo grid of all products, category dropdown, ♥ โปรด, ↻ สั่งบ่อย, photo zoom (docs/online-shop-catalog-redesign.md)
+
+- Owner: "เข้าไปแล้วให้แสดงสินค้าทั้งหมดเลย หมวดหมู่เป็นตัวเลือกแบบ dropdown ด้านบน ... การ์ดเน้นรูป ... จิ้มรูปแล้วขยาย ... ปุ่ม favourite ... หัวข้อสั่งบ่อย". `/shop` (and the old `/shop/products`) is now one grid of every public product (2 per row on phones, up to 5 on PCs; 24 per server page, infinite scroll), sticky top bar `[หมวดหมู่ ▼] [♥ โปรด] [↻ สั่งบ่อย]` (toggles; pressed again = all), search kept; state in the address (`?category=&view=&q=`). Cards: square photo (tap = full-screen zoom viewer: swipe / ‹ › / ← → between photos, pinch / double-tap / wheel / + − zoom, closes by ปิด, Esc or the back gesture), ♥ at the corner, มีของ / หมด on the photo, name, price, unit radios, quantity, "+ ใส่ตะกร้า"; drawn "ไม่มีรูป" placeholder. The category tiles home page is gone.
+- ♥ on the server per linked member: additive migration `20261220000000_customer_favorite_products` (unique customer + product, cascade; `product-replace.ts` moves favourites to the replacement). Not linked -> link prompt.
+- สั่งบ่อย in SQL: online orders of the LINE account / member (not cancelled, not paid through a POS bill) + COMPLETED POS bills of the member, count of documents desc then last purchase, public products only, `product_replacements` mapped, paged.
+- New public routes (all under `/api/public/shop/`, allow lists unchanged): `GET /products?view=`, `GET /favorites`, `POST /favorites/:productId`, `POST /favorites/:productId/remove` (POST: the gateway passes GET / HEAD / POST only), `GET /frequent`, `GET /products/:id/images`, `GET /images/:id?size=full`. Members get `favorite` per product, the frequent view `boughtCount`; no cost / stock numbers. Shared rule `shared/src/shop-catalog.ts`.
+- All shop pages now keep 16 px from the window edge (was 12 px).
+- No `desktop/` change (server update only; includes the new migration).
+- Verified (worktree, fresh DBs): backend tsc + jest 38 suites / 228 tests + e2e 176/176 (new block "catalogue grid", 4 tests) + `prisma migrate diff` empty; frontend tsc + eslint 0 errors (78 warnings, none new) + vitest 60 files / 460 tests + next build; Playwright full suite 181/181 (new `55-shop-catalog` (6), `15-online-shop` uses the dropdown). Before/after screenshots (phone 390x844 and 1366x768, 1920x1080, 1093x614, DSF 2, no horizontal overflow) in the session scratchpad `shop-redesign/`.
+
 ## Production Readiness Work In Progress
 
 ### Product Data
