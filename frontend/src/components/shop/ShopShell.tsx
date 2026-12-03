@@ -57,12 +57,15 @@ export function ShopShell({ children }: { children: React.ReactNode }) {
   }, [waiting, refreshMe]);
 
   const isHome = path === '/shop' || path === '/shop/';
+  // the product grid uses the whole width of a tablet / PC (2 -> 5 columns); the other shop pages stay narrow
+  const wide = isHome || /^\/shop\/products\/?$/.test(path);
+  const width = wide ? 'max-w-6xl' : 'max-w-xl';
   const showCartBar = hydrated && status === 'ready' && count > 0 && !/^\/shop\/(cart|checkout|orders)/.test(path);
 
   return (
     <div className="shop-root min-h-dvh w-full bg-slate-50 text-[18px] leading-relaxed text-slate-900">
       <header className="sticky top-0 z-30 border-b-2 border-emerald-900 bg-emerald-800 text-white">
-        <div className="mx-auto flex max-w-xl items-center gap-2 px-3 py-2">
+        <div className={`mx-auto flex ${width} items-center gap-2 px-4 py-2`}>
           {!isHome ? (
             <button type="button" onClick={() => (window.history.length > 1 ? router.back() : router.push('/shop'))} className="flex min-h-12 min-w-12 items-center justify-center rounded-xl text-2xl font-bold active:bg-emerald-900 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400" aria-label="ย้อนกลับ">
               ‹
@@ -88,7 +91,7 @@ export function ShopShell({ children }: { children: React.ReactNode }) {
           ราคาสำหรับสมาชิก: <b>{me.member.levelName}</b>
         </p>
       )}
-      <main className={`mx-auto w-full max-w-xl px-3 pb-6 pt-3 ${showCartBar ? 'pb-28' : ''}`}>
+      <main className={`mx-auto w-full ${width} px-4 pb-6 pt-3 ${showCartBar ? 'pb-28' : ''}`}>
         {status === 'loading' && <p className="py-16 text-center text-xl font-semibold text-slate-700">กำลังเปิดร้าน…</p>}
         {status === 'closed' && (
           <div className="py-16 text-center">
@@ -111,8 +114,8 @@ export function ShopShell({ children }: { children: React.ReactNode }) {
         {status === 'ready' && children}
       </main>
       {showCartBar && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-slate-300 bg-white/95 px-3 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 shadow-[0_-4px_16px_rgba(0,0,0,0.12)]">
-          <Link href="/shop/cart" data-testid="shop-cart-bar" className={`${btn.primary} mx-auto flex w-full max-w-xl justify-between`}>
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-slate-300 bg-white/95 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 shadow-[0_-4px_16px_rgba(0,0,0,0.12)]">
+          <Link href="/shop/cart" data-testid="shop-cart-bar" className={`${btn.primary} mx-auto flex w-full ${width} justify-between`}>
             <span>🛒 ดูตะกร้า ({count} รายการ)</span>
             <span>{baht(total)}</span>
           </Link>

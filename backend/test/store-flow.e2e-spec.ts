@@ -2491,6 +2491,171 @@ d('store flow (e2e)', () => {
       await api('put', '/online-shop/config', A, { liffId: '', loginChannelId: '' }).expect(200);
     });
 
+    describe('catalogue grid: ♥ favourites per member + "สั่งบ่อย" from online orders and POS bills (2026-12-03)', () => {
+      const g: Record<string, any> = {};
+      const ip = { 'x-forwarded-for': '203.0.113.77' }; // own rate-limit bucket (orders per IP)
+      const P = (method: 'get' | 'post', path: string, token?: string, body?: any) => pub(method, path, token, body, ip);
+      const names = (r: any) => r.body.items.map((i: any) => i.name);
+      const linkMember = async (devId: string, name: string, phone: string, priceLevel = 1) => {
+        const member = (await api('post', '/customers', A, { name, phone, priceLevel }).expect(201)).body;
+        const token = (await P('post', '/session', undefined, { dev: { id: devId, name } }).expect(201)).body.token;
+        await P('post', '/link', token, { phone: phone.replace(/-/g, '') }).expect(201);
+        const req = (await api('get', '/online-shop/link-requests', A).expect(200)).body.find((x: any) => x.lineUserId === `dev-${devId}`);
+        await api('post', `/online-shop/link-requests/${req.id}/decide`, A, { approve: true, customerId: member.id }).expect(201);
+        return { member, token };
+      };
+
+      beforeAll(async () => {
+        g.tag = 'กริด' + String(Date.now()).slice(-5);
+        const cat = (await api('post', '/categories', A, { name: `หมวด ${g.tag}` }).expect(201)).body.id;
+        const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+        const mk = async (name: string, extra: any = {}) => (await api('post', '/products', A, { name: `${name} ${g.tag}`, unit: 'ชิ้น', categoryId: cat, basePrice: 100, priceLevel1: 100, priceLevel2: 90, costPrice: 61.37, ...extra }).expect(201)).body;
+        g.a = await mk('ค้อนกริด', {
+          images: [
+            { dataUrl: `data:image/png;base64,${PNG}`, thumbDataUrl: `data:image/png;base64,${PNG}`, name: 'a1.png', isCover: false },
+            { dataUrl: `data:image/png;base64,${PNG}`, thumbDataUrl: `data:image/png;base64,${PNG}`, name: 'a2.png', isCover: true },
+          ],
+        });
+        g.b = await mk('ตลับเมตรกริด');
+        g.c = await mk('ไขควงกริด');
+        g.d = await mk('เลื่อยกริด');
+        g.r = await mk('คีมเก่ากริด'); // no stock: replaced later
+        g.hidden = await mk('เลิกขายกริด');
+        await api('patch', `/products/${g.hidden.id}`, A, { isActive: false }).expect(200);
+        for (const p of [g.a, g.b, g.c, g.d]) await api('post', '/inventory/adjust', A, { productId: p.id, type: 'SET', amount: 100, reason: 'e2e grid' }).expect(201);
+        ({ member: g.m1, token: g.t1 } = await linkMember('gridm1', 'สมาชิกกริดหนึ่ง', '086-700-0001', 2));
+        ({ member: g.m2, token: g.t2 } = await linkMember('gridm2', 'สมาชิกกริดสอง', '086-700-0002'));
+        g.guest = (await P('post', '/session', undefined, { dev: { id: 'gridguest' } }).expect(201)).body.token;
+        const db = new PrismaClient();
+        try {
+          g.service = (await db.product.findFirst({ where: { isService: true }, select: { id: true } }))!.id;
+        } finally {
+          await db.$disconnect();
+        }
+      });
+
+      it('♥: linked members only, public products only, never another member\'s list; inactive favourites hidden; remove', async () => {
+        await P('post', `/favorites/${g.a.id}`).expect(401);
+        await P('get', '/favorites').expect(401);
+        // a LINE account not linked to a member is asked to link first
+        const notLinked = (await P('post', `/favorites/${g.a.id}`, g.guest).expect(403)).body;
+        expect(notLinked).toMatchObject({ code: 'LINK_REQUIRED' });
+        await P('get', '/favorites', g.guest).expect(403);
+        await P('get', '/products?view=favorites', g.guest).expect(403);
+        // not public: inactive, the ค่าส่ง service product, unknown
+        await P('post', `/favorites/${g.hidden.id}`, g.t1).expect(404);
+        await P('post', `/favorites/${g.service}`, g.t1).expect(404);
+        await P('post', '/favorites/nope', g.t1).expect(404);
+        expect((await P('post', `/favorites/${g.a.id}`, g.t1).expect(201)).body).toEqual({ productId: g.a.id, favorite: true });
+        await new Promise((r) => setTimeout(r, 20));
+        await P('post', `/favorites/${g.b.id}`, g.t1).expect(201);
+        await P('post', `/favorites/${g.a.id}`, g.t1).expect(201); // again: still one row
+        const fav = await P('get', '/favorites', g.t1).expect(200);
+        expect(names(fav)).toEqual([g.b.name, g.a.name]); // newest first
+        expect(fav.body).toMatchObject({ total: 2, view: 'favorites', level: 2 });
+        expect(fav.body.items.every((i: any) => i.favorite === true)).toBe(true);
+        expect(fav.body.items[0].units[0]).toMatchObject({ price: 90, levelPrice: true }); // member level
+        expect(fav.headers['cache-control']).toContain('no-store');
+        expect(JSON.stringify(fav.body)).not.toMatch(/cost|61\.37|"stock"/i);
+        expect(names(await P('get', '/products?view=favorites', g.t1).expect(200))).toEqual([g.b.name, g.a.name]);
+        // the ♥ state on the normal grid (members only; guests get no such field)
+        const grid = (await P('get', `/products?q=${encodeURIComponent(g.tag)}`, g.t1).expect(200)).body.items;
+        expect(Object.fromEntries(grid.map((i: any) => [i.name, i.favorite]))).toEqual({ [g.a.name]: true, [g.b.name]: true, [g.c.name]: false, [g.d.name]: false, [g.r.name]: false });
+        expect((await P('get', `/products?q=${encodeURIComponent(g.tag)}`, g.guest).expect(200)).body.items.every((i: any) => !('favorite' in i))).toBe(true);
+        // another member sees only their own (empty) list
+        expect((await P('get', '/favorites', g.t2).expect(200)).body).toMatchObject({ items: [], total: 0 });
+        expect((await P('get', `/products?q=${encodeURIComponent(g.tag)}`, g.t2).expect(200)).body.items.every((i: any) => i.favorite === false)).toBe(true);
+        // a favourite that is no longer sold is not shown (and comes back when sold again)
+        await api('patch', `/products/${g.b.id}`, A, { isActive: false }).expect(200);
+        expect(names(await P('get', '/favorites', g.t1).expect(200))).toEqual([g.a.name]);
+        await api('patch', `/products/${g.b.id}`, A, { isActive: true }).expect(200);
+        expect(names(await P('get', '/favorites', g.t1).expect(200))).toEqual([g.b.name, g.a.name]);
+        // category + search narrow the list too
+        expect(names(await P('get', `/favorites?q=${encodeURIComponent('ค้อนกริด')}`, g.t1).expect(200))).toEqual([g.a.name]);
+        // remove
+        expect((await P('post', `/favorites/${g.a.id}/remove`, g.t1).expect(201)).body).toEqual({ productId: g.a.id, favorite: false });
+        expect(names(await P('get', '/favorites', g.t1).expect(200))).toEqual([g.b.name]);
+        await P('post', `/favorites/${g.a.id}/remove`, g.guest).expect(403);
+        // kept per member: a second LINE account linked to the same member sees the same list
+        const t1b = (await P('post', '/session', undefined, { dev: { id: 'gridm1b' } }).expect(201)).body.token;
+        await P('post', '/link', t1b, { phone: '0867000001' }).expect(201);
+        const req = (await api('get', '/online-shop/link-requests', A).expect(200)).body.find((x: any) => x.lineUserId === 'dev-gridm1b');
+        await api('post', `/online-shop/link-requests/${req.id}/decide`, A, { approve: true, customerId: g.m1.id }).expect(201);
+        expect(names(await P('get', '/favorites', t1b).expect(200))).toEqual([g.b.name]);
+      });
+
+      it('a product deleted with a replacement: its favourites move to the replacement', async () => {
+        await P('post', `/favorites/${g.r.id}`, g.t2).expect(201);
+        await api('post', `/products/${g.r.id}/replace`, A, { replacementId: g.d.id }).expect(201);
+        expect(names(await P('get', '/favorites', g.t2).expect(200))).toEqual([g.d.name]);
+        await P('post', `/favorites/${g.d.id}/remove`, g.t2).expect(201);
+      });
+
+      it('สั่งบ่อย: online orders + POS bills of the member, most often first; cancelled / voided left out; paid online order counted once; public products only', async () => {
+        await P('get', '/frequent').expect(401);
+        const order = async (token: string, items: { p: any; q?: number }[]) =>
+          (await P('post', '/orders', token, { contactName: 'สมาชิกกริด', contactPhone: '0867000001', fulfillment: 'PICKUP', items: items.map((i) => ({ productId: i.p.id, unitId: null, quantity: i.q || 1 })) }).expect(201)).body;
+        await order(g.t1, [{ p: g.a, q: 2 }, { p: g.b }]);
+        await order(g.t1, [{ p: g.a }]);
+        const cancelled = await order(g.t1, [{ p: g.c }]);
+        await P('post', `/orders/${cancelled.id}/cancel`, g.t1).expect(201);
+        const paidOnline = await order(g.t1, [{ p: g.c }]);
+        const db = new PrismaClient();
+        try {
+          let open = await db.shift.findFirst({ where: { status: 'OPEN', user: { username: 'cashier1' } } });
+          if (!open) open = (await api('post', '/shifts/open', C, { startingCash: 500, terminalId: 'e2e-grid' }).expect(201)).body.shift;
+          const bill = async (lines: { p: any; q?: number }[], extra: any = {}) => {
+            const items = lines.map((l) => ({ productId: l.p.id, quantity: l.q || 1, unitPrice: 90 }));
+            const total = items.reduce((s, i) => s + i.quantity * 90, 0);
+            return (await api('post', '/orders/checkout', C, { clientOrderId: randomUUID(), shiftId: open!.id, customerId: g.m1.id, items, payments: [{ method: 'CASH', amount: total }], ...extra }).expect(201)).body;
+          };
+          await bill([{ p: g.a }, { p: g.c }]);
+          const voided = await bill([{ p: g.c }, { p: g.d }]);
+          await api('post', `/orders/${voided.id}/void`, A, { reason: 'e2e grid void' }).expect(201);
+          await bill([{ p: g.b }]); // b: 1 online order + 1 POS bill
+          // the online order paid through a POS bill: counted once (the bill)
+          await api('post', `/online-shop/orders/${paidOnline.id}/accept`, C, {}).expect(201);
+          const pos = (await api('post', `/online-shop/orders/${paidOnline.id}/pos`, C, {}).expect(201)).body;
+          await bill([{ p: g.c }], { onlineOrderId: paidOnline.id, items: pos.lines.map((l: any) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice, unitId: l.unitId, unitName: l.unitName, conversionFactor: l.factor })), payments: [{ method: 'CASH', amount: pos.lines.reduce((s: number, l: any) => s + l.quantity * l.unitPrice, 0) }] });
+          // a product bought before but no longer sold online
+          await db.product.update({ where: { id: g.hidden.id }, data: { isActive: true } });
+          await api('post', '/inventory/adjust', A, { productId: g.hidden.id, type: 'SET', amount: 5, reason: 'e2e grid' }).expect(201);
+          await bill([{ p: g.hidden }]);
+          await db.product.update({ where: { id: g.hidden.id }, data: { isActive: false } });
+        } finally {
+          await db.$disconnect();
+        }
+        const f = await P('get', '/frequent', g.t1).expect(200);
+        // a: 2 online orders + 1 bill = 3; b: 1 online order + 1 bill = 2; c: 1 bill + the bill that paid the online order = 2
+        // (the cancelled order and the voided bill are not counted); c and b tie at 2: c was bought last -> first
+        expect(f.body.items.map((i: any) => [i.name, i.boughtCount])).toEqual([[g.a.name, 3], [g.c.name, 2], [g.b.name, 2]]);
+        expect(f.body).toMatchObject({ view: 'frequent', total: 3, level: 2 });
+        expect(f.headers['cache-control']).toContain('no-store');
+        expect(JSON.stringify(f.body)).not.toMatch(/cost|61\.37|"stock"/i);
+        expect(names(await P('get', '/products?view=frequent', g.t1).expect(200))).toEqual([g.a.name, g.c.name, g.b.name]);
+        expect(names(await P('get', '/frequent?limit=1&page=2', g.t1).expect(200))).toEqual([g.c.name]);
+        expect(names(await P('get', `/frequent?q=${encodeURIComponent('ตลับเมตรกริด')}`, g.t1).expect(200))).toEqual([g.b.name]);
+        // another member: nothing; a LINE account not linked: its own online orders only
+        expect((await P('get', '/frequent', g.t2).expect(200)).body.items).toEqual([]);
+        await order(g.guest, [{ p: g.d }]);
+        expect(names(await P('get', '/frequent', g.guest).expect(200))).toEqual([g.d.name]);
+      });
+
+      it('zoom viewer photos: cover first, full size through the public prefix; not for products that are not public', async () => {
+        const r = (await P('get', `/products/${g.a.id}/images`).expect(200)).body;
+        expect(r.images).toHaveLength(2);
+        expect(r.images[0].url).toMatch(/^\/api\/public\/shop\/images\/[0-9a-f-]{36}\?size=full$/);
+        const cover = (await P('get', `/products?q=${encodeURIComponent('ค้อนกริด')}`).expect(200)).body.items[0].imageUrl;
+        expect(r.images[0].thumbUrl).toBe(cover);
+        const full = await (http as any).get(r.images[0].url).set('cf-ray', 'x').expect(200);
+        expect(full.headers['content-type']).toBe('image/png');
+        await P('get', `/products/${g.hidden.id}/images`).expect(404);
+        await P('get', `/products/${g.service}/images`).expect(404);
+        // the new paths are public-shop paths: reachable through the tunnel, nothing else is
+        await (http as any).get(`/api/public/shop/products/${g.a.id}/images`).set('cf-ray', 'x').expect(200);
+      });
+    });
+
     describe('claim lock + one POS bill per online order (owner 2026-11-16)', () => {
       const staff: Record<string, { token: string; id: string; name: string }> = {};
       const mkUser = async (key: string, role: 'CASHIER' | 'MANAGER', perms: string[]) => {

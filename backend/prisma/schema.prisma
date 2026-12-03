@@ -243,6 +243,7 @@ model Product {
   stockBatches    StockBatch[]
   orderItems      OrderItem[]
   onlineOrderItems OnlineOrderItem[]
+  favoritedBy     CustomerFavoriteProduct[]
   suppliers       ProductSupplier[]
   claims          CustomerClaim[]
   claimInventory  ClaimInventory[]
@@ -752,6 +753,7 @@ model Customer {
   claims    CustomerClaim[]
   onlineOrders OnlineOrder[]
   shopVisitors ShopVisitor[]
+  favoriteProducts CustomerFavoriteProduct[]
 
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "customers_name_trgm_idx")
   @@index([phone(ops: raw("gin_trgm_ops"))], type: Gin, map: "customers_phone_trgm_idx")
@@ -1398,6 +1400,23 @@ model ShopVisitor {
 
   @@index([customerId])
   @@map("shop_visitors")
+}
+
+/// Online shop "♥ โปรด": products a linked member marked as favourite (docs/online-shop-catalog-redesign.md).
+/// Kept per member (customer), so every LINE account linked to the member sees the same list. A product deleted with a
+/// replacement moves its favourites to the replacement (product-replace.ts); a plain delete removes them (cascade).
+model CustomerFavoriteProduct {
+  id         String   @id @default(uuid())
+  customerId String   @map("customer_id")
+  productId  String   @map("product_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, productId])
+  @@index([productId])
+  @@map("customer_favorite_products")
 }
 
 model LineLinkRequest {

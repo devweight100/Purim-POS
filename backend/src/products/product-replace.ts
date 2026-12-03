@@ -214,6 +214,13 @@ export async function replaceProduct(
   // so none can clash. Pack barcodes go with the old packs (their unit does not exist on the replacement).
   moved.barcodes = opts.moveBarcodes ? await tx.$executeRaw(Prisma.sql`UPDATE product_barcodes SET product_id = ${R} WHERE product_id = ${id}`) : 0;
 
+  // 5b. online shop favourites ("♥ โปรด") follow the replacement (a member who already has it keeps one row); the old
+  // rows go with the product (cascade)
+  moved.favorites = await tx.$executeRaw(Prisma.sql`
+    INSERT INTO customer_favorite_products (id, customer_id, product_id, created_at)
+    SELECT gen_random_uuid()::text, f.customer_id, ${R}, f.created_at FROM customer_favorite_products f WHERE f.product_id = ${id}
+    ON CONFLICT (customer_id, product_id) DO NOTHING`);
+
   // 6. tombstone: old id -> replacement; earlier tombstones that pointed at the old id follow it
   await tx.$executeRaw(Prisma.sql`UPDATE product_replacements SET replacement_product_id = ${R} WHERE replacement_product_id = ${id}`);
   const userName = opts.actor?.fullName || opts.actor?.username || 'ระบบ';

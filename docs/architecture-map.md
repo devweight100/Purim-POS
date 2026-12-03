@@ -60,6 +60,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 | `product-delete.ts` | Safe product deletion vs disable vs delete-with-replacement rules |
 | `member-import.ts` | Customer/member Excel/CSV import normalization & validation |
 | `online-shop.ts` | LINE LIFF online shop cart/order rules and public price visibility |
+| `shop-catalog.ts` | Online shop grid request/address rules (`view` all / favorites / frequent, paging, search words, `?category=&view=&q=`) |
 | `public-exposure.ts` | Allowlist of paths permitted through Cloudflare Tunnel (`/shop`, `/api/public/shop/*`, `/api/public/line/webhook`) |
 | `promptpay.ts` | EMVCo PromptPay QR payload + CRC16 generation with locked amount |
 | `receipt-options.ts` | Receipt & slip header/footer/visibility settings normalization |
@@ -105,7 +106,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 | `reports` | `/api/reports` | **100% SQL-aggregated in PostgreSQL** (`report-sql.ts`: `sales`, `bestsellers`, `inventory`, `payments`, `customers`, `purchases`, `dashboard`). `report-tabs.ts` is the reference spec — **backend E2E parity tests assert `report-sql.ts` === `report-tabs.ts`!** |
 | `exports` | `/api/exports` | Server-gated Excel/CSV data exports requiring a fresh single-use manager PIN token (`x-export-approval`), logged to `AuditLog` |
 | `documents` | `/api/documents` | Global document search (`F3`) across receipts, shifts, POs, claims, returns, debt payments, online orders |
-| `online-shop` | `/api/online-shop`, `/api/public/shop`, `/api/public/line/webhook` | LINE LIFF customer storefront, member linking (`LineLinkRequest`), staff claim-lock for picking, 1-to-1 POS checkout handoff, LINE Messaging API push notifications & staff group reminders |
+| `online-shop` | `/api/online-shop`, `/api/public/shop`, `/api/public/line/webhook` | LINE LIFF customer storefront (photo grid: `GET /public/shop/products?view=all\|favorites\|frequent`, `GET /public/shop/favorites`, `POST /public/shop/favorites/:productId[/remove]`, `GET /public/shop/frequent` (SQL over online orders + COMPLETED POS bills), `GET /public/shop/products/:id/images`, `GET /public/shop/images/:id?size=full`; docs/online-shop-catalog-redesign.md), member linking (`LineLinkRequest`), staff claim-lock for picking, 1-to-1 POS checkout handoff, LINE Messaging API push notifications & staff group reminders |
 | `settings` | `/api/settings` | `StoreSettings` (store profile, VAT, price-level names, loyalty rates, `lowStockThreshold`, receipt options, POS flow flags) |
 | `server-control` & `version` | `/api/server-control`, `/api/version` | Terminal heartbeats (`/monitor`), database backup (`pg_dump`), client version check |
 
@@ -113,7 +114,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ## 4. Database Schema Overview (`backend/prisma/schema.prisma`)
 
-- **42 applied migrations** in `backend/prisma/migrations/` (latest: `20261217000000_claim_stock_adjustments` — table `claim_stock_adjustments` + view `claim_stock_adjustment_records` for defective stock adjustments, index `purchase_order_items(product_id)`).
+- **43 applied migrations** in `backend/prisma/migrations/` (latest: `20261220000000_customer_favorite_products` — online shop ♥ per member; before it `20261217000000_claim_stock_adjustments`, `20261216000000_order_item_line_discount_kind`).
 - **Standing DB Rule**: Never edit an existing migration. New migrations must be **additive and safe for live rows** (`NULL` or safe `DEFAULT`). Run `npx prisma generate` and verify `prisma migrate diff` is empty against a freshly migrated DB. `backend/scripts/prepare-database.js` runs `prisma migrate deploy` automatically during server updates.
 - **Core Model Groups (56 models)**:
   1. **Auth & Audit**: `User`, `ApprovalRequest`, `AuditLog`, `DocumentCounter`
@@ -123,7 +124,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
   5. **Claims**: `CustomerClaim`, `ClaimInventory`, `ClaimFact`, `ReplacementWarranty`, `ClaimStockAdjustment` (DA numbers, signed base qty)
   6. **Purchasing & AP**: `Supplier`, `PurchaseOrder`, `PurchaseOrderItem`, `PurchaseOrderItemTotal`, `PaymentVoucher`, `PaymentVoucherItem`, `PaymentVoucherDebit`, `SupplierReturnNote`, `SupplierReturnNoteItem`, `SupplierReturnNoteDeduction`
   7. **Finance**: `BankAccount`, `MoneyAccount`, `MoneyTransaction`, `ExpenseCategory`, `Expense`, `RecurringExpense`, `BankReconciliation`
-  8. **LINE Online Shop**: `OnlineShopConfig`, `LineGroup`, `ShopVisitor`, `LineLinkRequest`, `OnlineOrder`, `OnlineOrderItem`, `OnlineOrderLineLog`
+  8. **LINE Online Shop**: `OnlineShopConfig`, `LineGroup`, `ShopVisitor`, `LineLinkRequest`, `OnlineOrder`, `OnlineOrderItem`, `OnlineOrderLineLog`, `CustomerFavoriteProduct` (`customer_favorite_products`: ♥ per member + product, unique pair; moved to the replacement by `product-replace.ts`)
 
 ---
 
@@ -159,7 +160,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
    - **ตั้งค่า & ระบบ**: `/settings`, `/users`, `/monitor`
 
 3. **Public LINE Storefront (`app/shop/`, isolated for Cloudflare Tunnel)**:
-   - `/shop`, `/shop/products`, `/shop/cart`, `/shop/checkout`, `/shop/orders`, `/shop/orders/[id]`, `/shop/link`
+   - `/shop` (= `/shop/products`): every product in a photo grid, category dropdown, ♥ โปรด / ↻ สั่งบ่อย toggles, search, full-screen photo zoom (`components/shop/ShopCatalog.tsx`, `ProductCard.tsx`, `ImageZoom.tsx`, `lib/shop/shop-favorites.ts`); `/shop/cart`, `/shop/checkout`, `/shop/orders`, `/shop/orders/[id]`, `/shop/link`
 
 ### 5.2 Key Frontend Subsystems (`frontend/src/lib/` & `components/`)
 - **POS Controller & Scanner (`src/lib/pos/`)**:
@@ -205,9 +206,10 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ## 8. Recent Rounds Snapshot (Up to `2026-12-03`)
 
-- **Latest Git tag on `origin`**: `v1.5.17` → **Next release tag**: `v1.5.18` (no `desktop/` changes pending; server update only, includes additive migrations `20261215000000_product_min_stock_alert`, `20261216000000_order_item_line_discount_kind` and `20261217000000_claim_stock_adjustments`).
+- **Latest Git tag on `origin`**: `v1.5.17` → **Next release tag**: `v1.5.18` (no `desktop/` changes pending; server update only, includes additive migrations `20261215000000_product_min_stock_alert`, `20261216000000_order_item_line_discount_kind`, `20261217000000_claim_stock_adjustments` and `20261220000000_customer_favorite_products`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-03`)**:
   - `2026-12-03`: claim stock — one server-side claim supplier rule (fixes "ไม่ระบุผู้จำหน่าย" on every row), defective stock adjustments ADD / SUB / SET with DA numbers, row supplier change (`docs/claim-stock-supplier-and-adjust.md`, migration `20261217000000_claim_stock_adjustments`).
+  - `2026-12-03`: LINE shop storefront redesign — photo grid of all products, category dropdown, server-side ♥ favourites per member (`customer_favorite_products`), สั่งบ่อย from online orders + POS bills, photo zoom viewer (`docs/online-shop-catalog-redesign.md`).
   - `2026-12-03`: per-unit line discount stored (additive migration) and shown on every reprint / bill history (`docs/pos-line-discount-per-unit.md`); all A4 documents on the shared fixed frame (`docs/a4-fixed-layout.md`).
   - Unified product supplier + per-supplier barcodes + cost in `ProductFormDialog` & Supplier Excel import/export (`docs/product-supplier-excel.md`), including automatic barcode merging when duplicate rows in Excel map to the same supplier.
   - POS `Ctrl+M` member shortcut fix, live debtor & held-bill count badges, A4 Receipt / Billing Note (`ใบวางบิล`) printing, and multi-page PO A4 preview (`docs/pos-debt-a4-po-preview.md`).
