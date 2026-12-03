@@ -24,6 +24,8 @@ export interface A4PagedDocumentProps {
   /** the cells (<td>) of row `index`; `lines` = its planned number of text lines */
   renderRow: (index: number, lines: number, page: A4Page) => React.ReactNode;
   rowClassName?: (index: number) => string;
+  /** data-testid of every item row */
+  rowTestId?: string;
   /** class of each blank filler cell (column borders), one per column */
   fillerCells: string[];
   footer: (page: A4Page) => React.ReactNode;
@@ -38,7 +40,7 @@ export interface A4PagedDocumentProps {
 
 export const A4PagedDocument = React.forwardRef<HTMLDivElement, A4PagedDocumentProps>(function A4PagedDocument(
   {
-    layout, rowLines, amounts, header, tableHead, renderRow, rowClassName, fillerCells, footer,
+    layout, rowLines, amounts, header, tableHead, renderRow, rowClassName, rowTestId, fillerCells, footer,
     tableBoxClassName = 'border border-slate-300 rounded-xl overflow-hidden bg-white',
     tableClassName = '', theadClassName = 'bg-slate-100', pageClassName = '', pageTestId, className = '',
   },
@@ -74,7 +76,7 @@ export const A4PagedDocument = React.forwardRef<HTMLDivElement, A4PagedDocumentP
                   </thead>
                   <tbody>
                     {page.rows.map((i) => (
-                      <tr key={i} data-a4-row={i} className={rowClassName?.(i) ?? ''} style={{ height: `${heights[i]}mm` }}>
+                      <tr key={i} data-a4-row={i} data-testid={rowTestId} className={rowClassName?.(i) ?? ''} style={{ height: `${heights[i]}mm` }}>
                         {renderRow(i, rowLines[i], page)}
                       </tr>
                     ))}

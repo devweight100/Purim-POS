@@ -521,6 +521,7 @@ export function BillingNoteA4Modal({
                 </>
               )}
               rowClassName={(idx) => `border-t border-slate-200 ${idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}`}
+              rowTestId="billing-note-row"
               renderRow={(idx) => {
                 const b = chosenBills[idx];
                 return (
