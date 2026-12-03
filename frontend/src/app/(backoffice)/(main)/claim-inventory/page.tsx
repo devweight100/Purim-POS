@@ -620,7 +620,7 @@ export default function ClaimInventoryPage() {
 
                           {/* 10. Actions */}
                           <td className="w-px whitespace-nowrap">
-                            <div className="flex flex-nowrap items-center justify-end gap-btn @max-[999.98px]/tbl:grid @max-[999.98px]/tbl:grid-cols-2 @max-[999.98px]/tbl:justify-items-end">
+                            <div className="flex flex-nowrap items-center justify-end gap-btn @max-[999.98px]/tbl:grid @max-[999.98px]/tbl:grid-cols-[repeat(2,max-content)] @max-[999.98px]/tbl:justify-items-end">
                               <Button
                                 size="sm"
                                 variant="outline"
