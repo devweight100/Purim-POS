@@ -205,7 +205,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ## 8. Recent Rounds Snapshot (Up to `2026-12-03`)
 
-- **Latest Git tag on `origin`**: `v1.5.17` → **Next release tag**: `v1.5.18` (no `desktop/` changes pending; server update only, includes additive migrations `20261215000000_product_min_stock_alert` , `20261216000000_order_item_line_discount_kind` and `20261217000000_claim_stock_adjustments`).
+- **Latest Git tag on `origin`**: `v1.5.17` → **Next release tag**: `v1.5.18` (no `desktop/` changes pending; server update only, includes additive migrations `20261215000000_product_min_stock_alert`, `20261216000000_order_item_line_discount_kind` and `20261217000000_claim_stock_adjustments`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-03`)**:
   - `2026-12-03`: claim stock — one server-side claim supplier rule (fixes "ไม่ระบุผู้จำหน่าย" on every row), defective stock adjustments ADD / SUB / SET with DA numbers, row supplier change (`docs/claim-stock-supplier-and-adjust.md`, migration `20261217000000_claim_stock_adjustments`).
   - `2026-12-03`: per-unit line discount stored (additive migration) and shown on every reprint / bill history (`docs/pos-line-discount-per-unit.md`); all A4 documents on the shared fixed frame (`docs/a4-fixed-layout.md`).
