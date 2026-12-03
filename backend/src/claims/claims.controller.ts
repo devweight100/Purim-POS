@@ -153,6 +153,13 @@ export class ClaimsController {
     return this.stockAdjust.adjust(body, req.user);
   }
 
+  /** The adjust dialog's current defective stock of a product per supplier: ?productId. */
+  @Get('claim-stock/current')
+  claimStockCurrent(@Query('productId') productId?: unknown) {
+    if (typeof productId !== 'string' || !productId || productId.length > 200) throw new BadRequestException('productId ไม่ถูกต้อง');
+    return this.stockAdjust.current(productId);
+  }
+
   /** Adjustment history (newest first): ?page&limit&productId&search. */
   @Get('claim-stock/adjustments')
   claimStockAdjustments(@Query() q: Record<string, unknown>) {

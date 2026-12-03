@@ -28,7 +28,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { PackageX, Search, RefreshCw, Truck, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ShieldAlert, ArrowLeftRight, Boxes, Eye, FileText } from 'lucide-react';
+import { PackageX, Search, RefreshCw, Truck, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ShieldAlert, ArrowLeftRight, Boxes, Eye, FileText, SlidersHorizontal, History } from 'lucide-react';
+import { useAuthStore } from '@/lib/store/auth-store';
+import { hasPermission } from '@/lib/permissions';
+import { ClaimStockAdjustDialog, type ClaimStockAdjustTarget } from '@/components/claims/ClaimStockAdjustDialog';
+import { ClaimStockSupplierDialog, type ClaimStockSupplierTarget } from '@/components/claims/ClaimStockSupplierDialog';
+import { ClaimStockAdjustHistory } from '@/components/claims/ClaimStockAdjustHistory';
 import { LoadErrorState, errorMessage } from '@/components/common/LoadErrorState';
 
 // Item representation for Claim Stock
@@ -54,6 +59,7 @@ interface ClaimStockItem {
   totalClaimValue: number; // claim value (selling price)
   status: string;          // PENDING_SUPPLIER, SENT_TO_SUPPLIER, etc.
   returnDocId?: string;    // RTN-xxxx if assigned to a return note
+  kind?: 'CLAIM' | 'ADJUST'; // ADJUST = a defective-stock adjustment (DA-...)
 }
 
 interface ProductClaimSummary {
@@ -73,6 +79,7 @@ interface ProductClaimSummary {
   totalClaimValue: number;
   latestClaimDate: string;
   claimCount: number;
+  adjustCount?: number;
 }
 
 interface SupplierClaimSummary {
@@ -103,7 +110,7 @@ const RECORDS_PAGE = 50;
 export default function ClaimInventoryPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [suppliersList, setSuppliersList] = useState<Array<{ id: string; name: string; phone?: string }>>([]);
+  const [suppliersList, setSuppliersList] = useState<Array<{ id: string; name: string; phone?: string; isActive?: boolean }>>([]);
   const [screen, setScreen] = useState<ClaimStockScreen | null>(null);
   
   // Filters
@@ -112,7 +119,16 @@ export default function ClaimInventoryPage() {
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'IN_STOCK' | 'RETURNED' | 'ALL'>('IN_STOCK');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
-  const [activeTab, setActiveTab] = useState<'products' | 'suppliers' | 'records'>('products');
+  const [activeTab, setActiveTab] = useState<'products' | 'suppliers' | 'records' | 'adjustments'>('products');
+  const { user } = useAuthStore();
+  // same permission as the normal stock adjustment (the server checks it too)
+  const canAdjust = hasPermission(user, 'MANAGE_INVENTORY');
+  const canChangeSupplier = hasPermission(user, ['MANAGE_CLAIMS', 'MANAGE_INVENTORY']);
+  const [adjustOpen, setAdjustOpen] = useState(false);
+  const [adjustTarget, setAdjustTarget] = useState<ClaimStockAdjustTarget | null>(null);
+  const [supplierOpen, setSupplierOpen] = useState(false);
+  const [supplierTarget, setSupplierTarget] = useState<ClaimStockSupplierTarget | null>(null);
+  const [historyKey, setHistoryKey] = useState(0);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -133,7 +149,7 @@ export default function ClaimInventoryPage() {
   // supplier list of the filter (phones come with the server rows)
   useEffect(() => {
     fetchSuppliers()
-      .then((loaded) => setSuppliersList((loaded || []).map((s) => ({ id: s.id, name: s.name, phone: s.phone ?? undefined }))))
+      .then((loaded) => setSuppliersList((loaded || []).map((s) => ({ id: s.id, name: s.name, phone: s.phone ?? undefined, isActive: s.isActive }))))
       .catch((err) => setLoadError(errorMessage(err, 'ไม่สามารถโหลดข้อมูลสต๊อกของเคลมได้')));
   }, []);
 
@@ -185,6 +201,16 @@ export default function ClaimInventoryPage() {
   const fetchData = () => {
     setLoading(true);
     setReloadKey((k) => k + 1);
+    setHistoryKey((k) => k + 1);
+  };
+
+  const openAdjust = (p: ProductClaimSummary | null) => {
+    setAdjustTarget(p ? { productId: p.productId, productName: p.productName, sku: p.sku, supplierId: p.supplierId } : null);
+    setAdjustOpen(true);
+  };
+  const openSupplierChange = (p: ProductClaimSummary) => {
+    setSupplierTarget({ productId: p.productId, productName: p.productName, sku: p.sku, supplierId: p.supplierId, supplierName: p.supplierName });
+    setSupplierOpen(true);
   };
 
   const productSummaries = screen?.products.data || [];
@@ -237,6 +263,18 @@ export default function ClaimInventoryPage() {
             <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
             รีเฟรช
           </Button>
+
+          {canAdjust && (
+            <Button
+              variant="outline"
+              onClick={() => openAdjust(null)}
+              className="border-indigo-200 text-indigo-700 hover:bg-indigo-50 sm:text-sm gap-1.5"
+              data-testid="claim-stock-adjust-open"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>ปรับสต๊อกของเสีย</span>
+            </Button>
+          )}
 
           <Link href="/supplier-returns">
             <Button
@@ -452,6 +490,14 @@ export default function ClaimInventoryPage() {
               <FileText className="w-4 h-4" />
               <span>ประวัติใบเคลมย่อย ({filteredCount})</span>
             </TabsTrigger>
+
+            <TabsTrigger
+              value="adjustments"
+              className="text-xs sm:text-sm font-bold data-[state=active]:bg-white data-[state=active]:text-indigo-900 rounded-lg px-3 py-1.5 gap-1.5"
+            >
+              <History className="w-4 h-4" />
+              <span>ประวัติปรับสต๊อก</span>
+            </TabsTrigger>
           </TabsList>
 
           <span className="text-xs font-bold text-slate-500 tabular-nums">
@@ -527,7 +573,7 @@ export default function ClaimInventoryPage() {
                             </span>
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
                               <span className="text-sub text-muted-foreground doc-no whitespace-nowrap">
-                                รวม {item.claimCount} ใบเคลม
+                                รวม {item.claimCount} ใบเคลม{item.adjustCount ? ` · ปรับสต๊อก ${item.adjustCount} ครั้ง` : ''}
                               </span>
                               {item.category && (
                                 <span className="max-w-full truncate text-sub text-muted-foreground" title={item.category}>{item.category}</span>
@@ -586,6 +632,34 @@ export default function ClaimInventoryPage() {
                                 <Eye className="w-3.5 h-3.5 text-indigo-600" />
                                 <span data-act-label>ใบเคลม ({item.claimCount})</span>
                               </Button>
+
+                              {canAdjust && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => openAdjust(item)}
+                                  className="border-slate-300 hover:bg-slate-50 text-fg gap-1"
+                                  title="ปรับสต๊อกของเสียของสินค้านี้"
+                                  aria-label="ปรับสต๊อก"
+                                >
+                                  <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600" />
+                                  <span data-act-label>ปรับสต๊อก</span>
+                                </Button>
+                              )}
+
+                              {canChangeSupplier && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => openSupplierChange(item)}
+                                  className="border-slate-300 hover:bg-slate-50 text-fg gap-1"
+                                  title="เปลี่ยนผู้จำหน่ายของของเสียรายการนี้"
+                                  aria-label="เปลี่ยนผู้จำหน่าย"
+                                >
+                                  <Truck className="w-3.5 h-3.5 text-indigo-600" />
+                                  <span data-act-label>ผู้จำหน่าย</span>
+                                </Button>
+                              )}
 
                               <Link href="/supplier-returns">
                                 <Button
@@ -921,7 +995,27 @@ export default function ClaimInventoryPage() {
             )}
           </div>
         </TabsContent>
+
+        {/* TAB 4: defective-stock adjustment history (docs/claim-stock-supplier-and-adjust.md) */}
+        <TabsContent value="adjustments" className="m-0 space-y-3">
+          {activeTab === 'adjustments' && <ClaimStockAdjustHistory search={debouncedSearch} reloadKey={historyKey} />}
+        </TabsContent>
       </Tabs>
+
+      <ClaimStockAdjustDialog
+        open={adjustOpen}
+        onOpenChange={setAdjustOpen}
+        target={adjustTarget}
+        suppliers={suppliersList}
+        onSaved={fetchData}
+      />
+      <ClaimStockSupplierDialog
+        open={supplierOpen}
+        onOpenChange={setSupplierOpen}
+        target={supplierTarget}
+        suppliers={suppliersList}
+        onSaved={fetchData}
+      />
 
       {/* ─── DETAIL MODAL: SHOW ALL CLAIMS FOR A SELECTED PRODUCT ─── */}
       <Dialog open={isDetailModalOpen} onOpenChange={setIsDetailModalOpen}>
@@ -985,6 +1079,9 @@ export default function ClaimInventoryPage() {
                         </td>
                         <td className="doc-no whitespace-nowrap font-medium">
                           {c.claimId}
+                          {c.kind === 'ADJUST' && (
+                            <span className="block text-sub font-normal text-muted-foreground">ปรับสต๊อกของเสีย</span>
+                          )}
                         </td>
                         <td className="text-center doc-no whitespace-nowrap text-muted-foreground">
                           {formatDate(c.claimDate)}

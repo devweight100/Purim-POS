@@ -55,6 +55,26 @@ export class ClaimStockAdjustService {
     return hit;
   }
 
+  /**
+   * The adjust dialog's starting point: the product's resolved supplier and its defective stock per supplier
+   * (base units, not yet on a return note). supplierId 'UNKNOWN' = rows without a supplier.
+   */
+  async current(productId: string) {
+    const product = await this.prisma.product.findUnique({ where: { id: productId }, select: { id: true, unit: true } });
+    if (!product) throw new NotFoundException('ไม่พบสินค้า');
+    const [resolved, map] = await Promise.all([
+      resolveProductSupplier(this.prisma, product.id),
+      this.screens.inStockBySupplier(this.prisma, product.id),
+    ]);
+    return {
+      productId: product.id,
+      baseUnitName: product.unit || 'ชิ้น',
+      supplierId: resolved.supplierId,
+      supplierName: resolved.supplierName,
+      bySupplier: [...map.entries()].map(([supplierId, quantity]) => ({ supplierId, quantity })),
+    };
+  }
+
   async adjust(dto: any, actor?: StockActor | null) {
     if (!dto || typeof dto !== 'object' || Array.isArray(dto)) throw new BadRequestException('ข้อมูลการปรับสต๊อกของเสียไม่ถูกต้อง');
     if (typeof dto.productId !== 'string' || !dto.productId.trim() || dto.productId.length > 200) throw new BadRequestException('กรุณาเลือกสินค้า');

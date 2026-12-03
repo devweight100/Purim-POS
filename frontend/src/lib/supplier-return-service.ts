@@ -1,5 +1,5 @@
 import {
-  ClaimRecord, SupplierReturnNote, SupplierReturnItem, SupplierReturnItemType, Product,
+  SupplierReturnNote, SupplierReturnItem, SupplierReturnItemType, Product,
   ApiSupplier, ApiPurchaseOrder, ApiSupplierReturnNote, ApiListResponse, apiListRows,
 } from './types';
 import { sellableProducts, useProductStore } from './store/product-store';
