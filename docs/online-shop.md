@@ -128,3 +128,12 @@ See `Installer/Server/คู่มือร้านออนไลน์ LINE (
 Back office order window is full screen with a step indicator and ONE next-step button (รับงาน → เริ่มจัดของ →
 จัดของเสร็จ → ออกไปส่ง (delivery) → ส่งเสร็จ); รับเงิน always in the same place; rare actions in "อื่นๆ". UI only, server
 rules unchanged. See `docs/online-orders-flow.md`.
+
+## Storefront redesign: photo grid, ♥ โปรด, ↻ สั่งบ่อย, photo zoom (owner 2026-12-03)
+The shop now opens on every product in a photo grid (2 per row on phones) with a category dropdown and the toggles
+"♥ โปรด" (favourites, kept on the server per linked member, table `customer_favorite_products`, migration
+`20261220000000_customer_favorite_products`) and "↻ สั่งบ่อย" (bought before: online orders + POS bills, SQL); tapping a
+photo opens a full-screen zoom viewer. New public routes (all under `/api/public/shop/`, no allow list changed):
+`GET /favorites`, `POST /favorites/:productId`, `POST /favorites/:productId/remove`, `GET /frequent`,
+`GET /products?view=`, `GET /products/:id/images`, `GET /images/:id?size=full`. The category tiles home page is replaced.
+Details: `docs/online-shop-catalog-redesign.md`.
