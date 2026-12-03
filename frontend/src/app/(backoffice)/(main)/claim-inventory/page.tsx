@@ -367,7 +367,7 @@ export default function ClaimInventoryPage() {
       <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2.5">
         <div className="flex flex-col lg:flex-row gap-2 items-stretch lg:items-center justify-between">
           {/* Search Box */}
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-60">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <Input
               type="text"
@@ -500,7 +500,7 @@ export default function ClaimInventoryPage() {
             </TabsTrigger>
           </TabsList>
 
-          <span className="text-xs font-bold text-slate-500 tabular-nums">
+          <span className="hidden xl:inline text-xs font-bold text-slate-500 tabular-nums">
             แสดง {productTotal} สินค้าเคลม
           </span>
         </div>
@@ -518,7 +518,7 @@ export default function ClaimInventoryPage() {
                     <TableHead data-mid="hide" className="text-center w-10">#</TableHead>
                     <TableHead className="text-left">บาร์โค้ด / SKU</TableHead>
                     <TableHead className="text-left min-w-44 xl:min-w-56">ชื่อสินค้าเคลม / หมวดหมู่</TableHead>
-                    <TableHead className="text-left min-w-44">บริษัทผู้จำหน่าย</TableHead>
+                    <TableHead className="text-left min-w-32 xl:min-w-44">บริษัทผู้จำหน่าย</TableHead>
                     <TableHead className="text-right">จำนวนเคลม</TableHead>
                     <TableHead data-mid="hide" className="text-right">ทุน/หน่วย</TableHead>
                     <TableHead className="text-right">มูลค่าทุนรวม</TableHead>
@@ -587,7 +587,7 @@ export default function ClaimInventoryPage() {
                           </td>
 
                           {/* 5. Supplier */}
-                          <td className="min-w-44">
+                          <td className="min-w-32 xl:min-w-44">
                             <div className="font-medium text-fg flex items-center gap-1.5">
                               <Truck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                               <span className="line-clamp-2 break-words" title={item.supplierName}>{item.supplierName}</span>
@@ -638,12 +638,11 @@ export default function ClaimInventoryPage() {
                                   size="sm"
                                   variant="outline"
                                   onClick={() => openAdjust(item)}
-                                  className="border-slate-300 hover:bg-slate-50 text-fg gap-1"
+                                  className="border-slate-300 hover:bg-slate-50 text-fg w-8 px-0"
                                   title="ปรับสต๊อกของเสียของสินค้านี้"
                                   aria-label="ปรับสต๊อก"
                                 >
                                   <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600" />
-                                  <span data-act-label>ปรับสต๊อก</span>
                                 </Button>
                               )}
 
@@ -652,12 +651,11 @@ export default function ClaimInventoryPage() {
                                   size="sm"
                                   variant="outline"
                                   onClick={() => openSupplierChange(item)}
-                                  className="border-slate-300 hover:bg-slate-50 text-fg gap-1"
+                                  className="border-slate-300 hover:bg-slate-50 text-fg w-8 px-0"
                                   title="เปลี่ยนผู้จำหน่ายของของเสียรายการนี้"
                                   aria-label="เปลี่ยนผู้จำหน่าย"
                                 >
                                   <Truck className="w-3.5 h-3.5 text-indigo-600" />
-                                  <span data-act-label>ผู้จำหน่าย</span>
                                 </Button>
                               )}
 

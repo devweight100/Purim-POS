@@ -11,6 +11,7 @@ import { formatQty } from '@/lib/qty';
 import { CLAIM_STOCK_KIND_LABEL, fetchClaimStockAdjustments, type ClaimStockAdjustRow } from '@/lib/claim-stock-service';
 
 const PAGE = 20;
+const KIND_SHORT: Record<string, string> = { ADD: 'ปรับเพิ่ม', SUB: 'ปรับลด', SET: 'ตั้งยอดนับจริง' };
 const KIND_TONE: Record<string, ChipTone> = { ADD: 'success', SUB: 'warning', SET: 'info' };
 
 /** ประวัติปรับสต๊อกของเสีย: who / when / type / quantity / reason of every defective-stock adjustment, newest first. */
@@ -53,34 +54,33 @@ export function ClaimStockAdjustHistory({ search, reloadKey }: { search: string;
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="text-left">เลขที่ / วันที่</TableHead>
+              <TableHead className="text-left">เลขที่ / วันที่ / ผู้ทำ</TableHead>
               <TableHead className="text-left min-w-44">สินค้า</TableHead>
               <TableHead className="text-left">ผู้จำหน่าย</TableHead>
               <TableHead className="text-center">ประเภท</TableHead>
-              <TableHead className="text-right">จำนวน</TableHead>
-              <TableHead className="text-right">ก่อน ➔ หลัง</TableHead>
+              <TableHead className="text-right">จำนวน (ก่อน ➔ หลัง)</TableHead>
               <TableHead className="text-left min-w-40">เหตุผล</TableHead>
-              <TableHead className="text-left">ผู้ทำรายการ</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody className="divide-y divide-slate-100">
             {loading && rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="text-center text-subtle">
+                <TableCell colSpan={6} className="text-center text-subtle">
                   <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-indigo-500" />
                   กำลังโหลดประวัติ...
                 </TableCell>
               </TableRow>
             ) : rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="text-center text-subtle">ยังไม่มีประวัติการปรับสต๊อกของเสีย</TableCell>
+                <TableCell colSpan={6} className="text-center text-subtle">ยังไม่มีประวัติการปรับสต๊อกของเสีย</TableCell>
               </TableRow>
             ) : (
               rows.map((r) => (
                 <tr key={r.id} className="hover:bg-slate-50/70">
                   <td className="whitespace-nowrap">
                     <span className="doc-no text-fg block">{r.adjustNumber}</span>
-                    <span className="text-sub text-muted-foreground">{formatListDateTime(r.createdAt)}</span>
+                    <span className="text-sub text-muted-foreground block">{formatListDateTime(r.createdAt)}</span>
+                    <span className="text-sub text-muted-foreground block">โดย {r.userName}</span>
                   </td>
                   <td className="min-w-44">
                     <span className="font-medium text-fg line-clamp-2 break-words" title={r.productName}>{r.productName}</span>
@@ -90,7 +90,7 @@ export function ClaimStockAdjustHistory({ search, reloadKey }: { search: string;
                     <span className="line-clamp-2 break-words" title={r.supplierName}>{r.supplierName}</span>
                   </td>
                   <td className="text-center whitespace-nowrap">
-                    <StatusChip tone={KIND_TONE[r.kind] || 'neutral'}>{CLAIM_STOCK_KIND_LABEL[r.kind] || r.kind}</StatusChip>
+                    <StatusChip tone={KIND_TONE[r.kind] || 'neutral'}>{KIND_SHORT[r.kind] || CLAIM_STOCK_KIND_LABEL[r.kind] || r.kind}</StatusChip>
                     {r.deductedFromStock && <span className="block text-sub text-muted-foreground mt-0.5">หักจากสต๊อกปกติ</span>}
                   </td>
                   <td className={`text-right tabular-nums whitespace-nowrap font-medium ${r.quantity < 0 ? 'text-danger' : 'text-fg'}`}>
@@ -100,15 +100,14 @@ export function ClaimStockAdjustHistory({ search, reloadKey }: { search: string;
                         ({formatQty(r.enteredQuantity)} {r.unitName})
                       </span>
                     )}
-                  </td>
-                  <td className="text-right tabular-nums whitespace-nowrap text-muted-foreground">
-                    {formatQty(r.previousQuantity, { grouping: true })} ➔ <span className="text-fg">{formatQty(r.newQuantity, { grouping: true })}</span>
+                    <span className="block text-sub font-normal text-muted-foreground">
+                      {formatQty(r.previousQuantity, { grouping: true })} ➔ {formatQty(r.newQuantity, { grouping: true })}
+                    </span>
                   </td>
                   <td className="min-w-40">
                     <span className="line-clamp-2 break-words" title={r.reason}>{r.reason}</span>
                     {r.returnDocId && <span className="block text-sub text-muted-foreground">ส่งคืนใน {r.returnDocId}</span>}
                   </td>
-                  <td className="whitespace-nowrap">{r.userName}</td>
                 </tr>
               ))
             )}
