@@ -75,9 +75,40 @@ export class OnlineShopPublicController {
     return this.shop.catalogue(ctxOf(req), q);
   }
 
+  /** photos of one product for the zoom viewer (docs/online-shop-catalog-redesign.md) */
+  @Get('products/:id/images')
+  productImages(@Request() req: any, @Param('id') id: string) {
+    return this.shop.productImages(ctxOf(req), id);
+  }
+
+  /** "♥ โปรด" grid (the same as /products?view=favorites): linked members only */
+  @Get('favorites')
+  favorites(@Request() req: any, @Query() q: any) {
+    return this.shop.catalogue(ctxOf(req), { ...q, view: 'favorites' });
+  }
+
+  /** ♥ on. POST (not PUT / DELETE): the tunnel gateway passes only GET / HEAD / POST / OPTIONS. */
+  @Post('favorites/:productId')
+  addFavorite(@Request() req: any, @Param('productId') productId: string) {
+    return this.shop.addFavorite(ctxOf(req), productId);
+  }
+
+  /** ♥ off */
+  @Post('favorites/:productId/remove')
+  removeFavorite(@Request() req: any, @Param('productId') productId: string) {
+    return this.shop.removeFavorite(ctxOf(req), productId);
+  }
+
+  /** "↻ สั่งบ่อย" grid (the same as /products?view=frequent) */
+  @Get('frequent')
+  frequent(@Request() req: any, @Query() q: any) {
+    return this.shop.catalogue(ctxOf(req), { ...q, view: 'frequent' });
+  }
+
+  /** product photo: thumbnail, or ?size=full for the zoom viewer */
   @Get('images/:id')
-  async image(@Request() req: any, @Param('id') id: string, @Res() res: Response) {
-    const img = await this.shop.image(ctxOf(req), id);
+  async image(@Request() req: any, @Param('id') id: string, @Query('size') size: string, @Res() res: Response) {
+    const img = await this.shop.image(ctxOf(req), id, size);
     if (!img) throw new NotFoundException('ไม่พบรูป');
     res.setHeader('Content-Type', img.contentType);
     res.removeHeader('Vary'); // the same photo for everyone

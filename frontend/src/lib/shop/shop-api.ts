@@ -41,6 +41,26 @@ export interface ShopProduct {
   imageUrl: string | null;
   units: ShopUnit[];
   inStock: boolean;
+  /** linked members only: in the member's ♥ list */
+  favorite?: boolean;
+  /** "สั่งบ่อย" view: how many bills / orders contained it */
+  boughtCount?: number;
+}
+
+/** One page of the catalogue grid (GET /products, /favorites, /frequent). */
+export interface ShopProductPage {
+  items: ShopProduct[];
+  total: number;
+  hasMore: boolean;
+  page: number;
+  /** price level the server priced the page at */
+  level?: number;
+  view?: 'all' | 'favorites' | 'frequent';
+}
+
+/** Photos of one product for the zoom viewer (GET /products/:id/images). */
+export interface ShopProductImages {
+  images: { id: string; thumbUrl: string; url: string }[];
 }
 
 export interface ShopCategory {
@@ -118,7 +138,7 @@ export function saveToken(t: string | null, expiresAt?: string) {
 }
 
 export class ShopError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
   }
 }
@@ -137,7 +157,7 @@ export async function shopFetch<T>(path: string, init: { method?: string; body?:
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const msg = Array.isArray(data?.message) ? data.message.join(', ') : data?.message;
-    throw new ShopError(typeof msg === 'string' && msg ? msg : 'เกิดข้อผิดพลาด กรุณาลองใหม่', res.status);
+    throw new ShopError(typeof msg === 'string' && msg ? msg : 'เกิดข้อผิดพลาด กรุณาลองใหม่', res.status, typeof data?.code === 'string' ? data.code : undefined);
   }
   return data as T;
 }

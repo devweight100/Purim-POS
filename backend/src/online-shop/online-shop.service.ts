@@ -31,6 +31,7 @@ import {
 } from '../../../shared/src/online-shop';
 import { buildPromptPayPayload, isValidPromptPayAmount, maskPromptPayId, normalizePromptPayId, PromptPayIdType } from '../../../shared/src/promptpay';
 import { round2 } from '../../../shared/src/money';
+import { parseShopCatalogQuery, SHOP_CATALOG_LIMITS } from '../../../shared/src/shop-catalog';
 import { nextDocNumber } from '../common/doc-number';
 
 export const DELIVERY_SKU = 'SYS-DELIVERY-FEE';
@@ -229,14 +230,16 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     return out;
   }
 
-  /** Paged catalogue: name / SKU search (every word), category; price at the visitor's level; in-stock flag only. */
+  /**
+   * Paged catalogue grid (docs/online-shop-catalog-redesign.md): name / SKU search (every word), category, and the view
+   * "all" | "favorites" (the linked member's ♥, newest first) | "frequent" (bought before, most often first); price at
+   * the visitor's level; in-stock flag only. Every view shows only public products (active, not a service product).
+   */
   async catalogue(ctx: PublicCtx, query: any) {
     this.hit(ctx);
     await this.requireOpen();
-    const page = Math.max(1, Math.min(10_000, Math.floor(Number(query?.page) || 1)));
-    const limit = Math.max(1, Math.min(40, Math.floor(Number(query?.limit) || 20)));
-    const words = text(query?.q, 80).split(/\s+/).filter(Boolean).slice(0, 5);
-    const categoryId = typeof query?.categoryId === 'string' ? query.categoryId.slice(0, 64) : '';
+    const { page, limit, words, categoryId, view } = parseShopCatalogQuery(query);
+    const who = await this.levelOf(ctx.session);
     const conds: Prisma.Sql[] = [Prisma.sql`p.is_active`, Prisma.sql`NOT p.is_service`];
     for (const w of words) {
       const like = '%' + escLike(w) + '%';
@@ -244,29 +247,124 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     }
     if (categoryId === 'none') conds.push(Prisma.sql`p.category_id IS NULL`);
     else if (categoryId) conds.push(Prisma.sql`p.category_id = ${categoryId}`);
+    let withSql = Prisma.empty;
+    let joinSql = Prisma.empty;
+    let boughtSql = Prisma.sql`NULL::int AS bought`;
+    let orderSql = Prisma.sql`p.name, p.id`;
+    if (view === 'favorites') {
+      const customerId = this.requireMember(ctx, who);
+      joinSql = Prisma.sql`JOIN customer_favorite_products f ON f.product_id = p.id AND f.customer_id = ${customerId}`;
+      orderSql = Prisma.sql`f.created_at DESC, p.id`;
+    } else if (view === 'frequent') {
+      const s = this.requireSession(ctx);
+      withSql = Prisma.sql`WITH bought AS (${this.boughtSql(s.sub, who.customerId)}) `;
+      joinSql = Prisma.sql`JOIN bought b ON b.product_id = p.id`;
+      boughtSql = Prisma.sql`b.times AS bought`;
+      orderSql = Prisma.sql`b.times DESC, b.last_at DESC, p.name, p.id`;
+    }
     const offset = (page - 1) * limit;
     const rows = await this.prisma.$queryRaw<any[]>`
-      SELECT p.id, p.name, p.unit, p.category_id, p.base_price::text, p.price_level_1::text, p.price_level_2::text, p.price_level_3::text,
-             p.price_level_4::text, p.price_level_5::text, p.is_bundle, count(*) OVER ()::int AS total
-      FROM products p WHERE ${Prisma.join(conds, ' AND ')}
-      ORDER BY p.name, p.id LIMIT ${limit} OFFSET ${offset}`;
-    const { level } = await this.levelOf(ctx.session);
-    const items = await this.decorate(rows, level);
+      ${withSql}SELECT p.id, p.name, p.unit, p.category_id, p.base_price::text, p.price_level_1::text, p.price_level_2::text, p.price_level_3::text,
+             p.price_level_4::text, p.price_level_5::text, p.is_bundle, ${boughtSql}, count(*) OVER ()::int AS total
+      FROM products p ${joinSql} WHERE ${Prisma.join(conds, ' AND ')}
+      ORDER BY ${orderSql} LIMIT ${limit} OFFSET ${offset}`;
+    const items = await this.decorate(rows, who.level, who.customerId);
     const total = rows.length ? Number(rows[0].total) : 0;
-    return { items, page, limit, total, hasMore: offset + rows.length < total, level };
+    return { items, page, limit, total, hasMore: offset + rows.length < total, level: who.level, view };
+  }
+
+  /**
+   * "↻ สั่งบ่อย": per product, how many bills / orders of this visitor contained it and when last. Counted: the linked
+   * member's POS bills that stand (COMPLETED: voided / refunded bills are left out) and the visitor's online orders
+   * (own LINE account or the member) that were not cancelled and are not paid through a POS bill (that bill is counted
+   * instead, so an online order paid at the POS counts once). Old product ids map through product_replacements.
+   */
+  private boughtSql(lineUserId: string, customerId: string | null): Prisma.Sql {
+    const online = Prisma.sql`
+      SELECT COALESCE(r.replacement_product_id, ooi.product_id) AS product_id, oo.id AS doc, oo.created_at AS at
+      FROM online_orders oo JOIN online_order_items ooi ON ooi.online_order_id = oo.id
+      LEFT JOIN product_replacements r ON r.old_product_id = ooi.product_id
+      WHERE (oo.line_user_id = ${lineUserId}${customerId ? Prisma.sql` OR oo.customer_id = ${customerId}` : Prisma.empty})
+        AND oo.status <> 'CANCELLED' AND oo.pos_order_id IS NULL`;
+    const pos = customerId
+      ? Prisma.sql`
+      UNION ALL
+      SELECT COALESCE(r.replacement_product_id, oi.product_id), o.id, o.created_at
+      FROM orders o JOIN order_items oi ON oi.order_id = o.id
+      LEFT JOIN product_replacements r ON r.old_product_id = oi.product_id
+      WHERE o.customer_id = ${customerId} AND o.status = 'COMPLETED'`
+      : Prisma.empty;
+    return Prisma.sql`SELECT x.product_id, count(DISTINCT x.doc)::int AS times, max(x.at) AS last_at FROM (${online}${pos}) x GROUP BY x.product_id`;
+  }
+
+  /** ♥ needs a LINE account linked to a member (kept per member, the same on every linked phone). */
+  private requireMember(ctx: PublicCtx, who: { customerId: string | null }): string {
+    this.requireSession(ctx);
+    if (!who.customerId) {
+      throw new ForbiddenException({ statusCode: 403, code: 'LINK_REQUIRED', message: 'ผูกบัญชีลูกค้าประจำก่อน จึงบันทึกสินค้าโปรดได้' });
+    }
+    return who.customerId;
+  }
+
+  /** ♥ on: public products only; one row per member + product. */
+  async addFavorite(ctx: PublicCtx, productId: string) {
+    this.hit(ctx);
+    await this.requireOpen();
+    const customerId = this.requireMember(ctx, await this.levelOf(ctx.session));
+    const id = typeof productId === 'string' ? productId.slice(0, 64) : '';
+    const product = id ? await this.prisma.product.findUnique({ where: { id }, select: { isActive: true, isService: true } }) : null;
+    if (!product?.isActive || product.isService) throw new NotFoundException('ไม่พบสินค้านี้ในร้านออนไลน์');
+    const count = await this.prisma.customerFavoriteProduct.count({ where: { customerId } });
+    if (count >= SHOP_CATALOG_LIMITS.maxFavorites && !(await this.prisma.customerFavoriteProduct.findUnique({ where: { customerId_productId: { customerId, productId: id } } }))) {
+      throw new BadRequestException(`เก็บสินค้าโปรดได้สูงสุด ${SHOP_CATALOG_LIMITS.maxFavorites} รายการ`);
+    }
+    await this.prisma.$executeRaw`
+      INSERT INTO customer_favorite_products (id, customer_id, product_id) VALUES (gen_random_uuid()::text, ${customerId}, ${id})
+      ON CONFLICT (customer_id, product_id) DO NOTHING`;
+    return { productId: id, favorite: true };
+  }
+
+  /** ♥ off (also for a product that is no longer sold). */
+  async removeFavorite(ctx: PublicCtx, productId: string) {
+    this.hit(ctx);
+    await this.requireOpen();
+    const customerId = this.requireMember(ctx, await this.levelOf(ctx.session));
+    const id = typeof productId === 'string' ? productId.slice(0, 64) : '';
+    await this.prisma.customerFavoriteProduct.deleteMany({ where: { customerId, productId: id } });
+    return { productId: id, favorite: false };
+  }
+
+  /** Photos of one public product for the zoom viewer (cover first), thumbnail + full size through the public prefix. */
+  async productImages(ctx: PublicCtx, productId: string) {
+    this.hit(ctx);
+    await this.requireOpen();
+    const id = typeof productId === 'string' ? productId.slice(0, 64) : '';
+    const product = id ? await this.prisma.product.findUnique({ where: { id }, select: { isActive: true, isService: true } }) : null;
+    if (!product?.isActive || product.isService) throw new NotFoundException('ไม่พบสินค้านี้ในร้านออนไลน์');
+    const rows = await this.prisma.productImage.findMany({
+      where: { productId: id },
+      select: { id: true },
+      orderBy: [{ isCover: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      take: 12,
+    });
+    return { images: rows.map((r) => ({ id: r.id, thumbUrl: `/api/public/shop/images/${r.id}`, url: `/api/public/shop/images/${r.id}?size=full` })) };
   }
 
   /** Units + prices, cover photo and stock flags for product rows (raw SQL rows). */
-  private async decorate(rows: any[], level: PriceLevel) {
+  private async decorate(rows: any[], level: PriceLevel, customerId: string | null = null) {
     const ids = rows.map((r) => r.id as string);
     if (!ids.length) return [];
-    const [packs, images, stock] = await Promise.all([
+    const [packs, images, stock, favs] = await Promise.all([
       this.prisma.productPackagingUnit.findMany({ where: { productId: { in: ids } }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] }),
       this.prisma.$queryRaw<{ product_id: string; id: string }[]>`
         SELECT DISTINCT ON (product_id) product_id, id FROM product_images WHERE product_id = ANY(${ids}::text[])
         ORDER BY product_id, is_cover DESC, sort_order, created_at, id`,
       this.stockOf(ids, rows.filter((r) => r.is_bundle).map((r) => r.id)),
+      customerId
+        ? this.prisma.customerFavoriteProduct.findMany({ where: { customerId, productId: { in: ids } }, select: { productId: true } })
+        : Promise.resolve([] as { productId: string }[]),
     ]);
+    const favSet = new Set(favs.map((f) => f.productId));
     const packsOf = new Map<string, typeof packs>();
     for (const u of packs) packsOf.set(u.productId, [...(packsOf.get(u.productId) || []), u]);
     const imageOf = new Map(images.map((i) => [i.product_id, i.id]));
@@ -286,6 +384,9 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
         // levelPrice (members only): false = this unit has no price at the member's level, the retail price is shown
         units: units.map((u) => ({ id: u.id, name: u.name, price: u.price, inStock: qty >= u.factor, ...(level > 1 ? { levelPrice: u.atLevel } : {}) })),
         inStock: units.some((u) => qty >= u.factor),
+        // linked members only: ♥ state; "สั่งบ่อย" view: how many bills / orders contained it
+        ...(customerId ? { favorite: favSet.has(r.id) } : {}),
+        ...(r.bought != null ? { boughtCount: Number(r.bought) } : {}),
       };
     });
   }
@@ -309,12 +410,13 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     return out;
   }
 
-  async image(ctx: PublicCtx, id: string) {
+  async image(ctx: PublicCtx, id: string, size?: string) {
     this.hit(ctx);
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
     const owner = await this.prisma.productImage.findUnique({ where: { id }, select: { product: { select: { isActive: true, isService: true } } } });
     if (!owner?.product.isActive || owner.product.isService) return null;
-    return this.products.getImage(id, 'thumb');
+    // the grid shows the small thumbnail; the zoom viewer asks for the full photo
+    return this.products.getImage(id, size === 'full' ? 'full' : 'thumb');
   }
 
   // ───────────────────────── customer orders ─────────────────────────
