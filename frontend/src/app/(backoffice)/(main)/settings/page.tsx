@@ -54,7 +54,8 @@ import {
 import { LoadErrorState, errorMessage } from "@/components/common/LoadErrorState";
 import { isValidQty, qtyInputMode, qtyStep } from "@/lib/qty";
 import { ReceiptOptionsSection, ReceiptPreview, LayoutTabs, type ReceiptLayout } from "@/components/settings/ReceiptOptionsSection";
-import { formatListDateTime } from '@/lib/utils';
+import { formatListDateTime, formatDocDateTime } from '@/lib/utils';
+import { printDocumentIframe } from '@/lib/pdf-print-service';
 import { VersionDetails } from "@/components/common/VersionInfo";
 import { clearLocalShopData } from '@/lib/local-data-reset';
 import { clearCachedProducts } from '@/lib/offline-db';
@@ -358,6 +359,7 @@ export default function SettingsPage() {
   const [installedPrinters, setInstalledPrinters] = useState<InstalledPrinter[]>([]);
   const [loadingPrinters, setLoadingPrinters] = useState(false);
   const [testingKick, setTestingKick] = useState(false);
+  const [testingPrint, setTestingPrint] = useState(false);
   const [lastKickResult, setLastKickResult] = useState<{
     success: boolean;
     text: string;
@@ -537,6 +539,26 @@ export default function SettingsPage() {
       } finally {
         setLoadingPrinters(false);
       }
+    }
+  };
+
+  // Android: a short 80mm test slip through the same print path as receipts
+  const handleTestPrint = async () => {
+    setTestingPrint(true);
+    try {
+      const slip = document.createElement("div");
+      slip.style.cssText = "width:72mm;padding:4mm;text-align:center;font-size:14px;line-height:1.5";
+      for (const line of [settings.storeName || "Purim POS", "ทดสอบเครื่องพิมพ์", formatDocDateTime(new Date())]) {
+        const row = document.createElement("div");
+        row.textContent = line;
+        slip.appendChild(row);
+      }
+      await printDocumentIframe(slip, "ทดสอบเครื่องพิมพ์", "80mm");
+      toast.success("ส่งพิมพ์ทดสอบไปยังเครื่องพิมพ์ในตัวแล้ว");
+    } catch (e) {
+      toast.error("พิมพ์ทดสอบไม่สำเร็จ: " + ((e as Error | undefined)?.message || ""));
+    } finally {
+      setTestingPrint(false);
     }
   };
 
@@ -1044,7 +1066,9 @@ export default function SettingsPage() {
                 )}
               </div>
               <CardDescription className="text-slate-500 text-xs">
-                กำหนดค่าเครื่องพิมพ์ EPSON TM-T82, การเลือกเครื่องพิมพ์ใน Windows, รูปแบบคำสั่งเตะเปิดลิ้นชัก, และระบบความปลอดภัย
+                {deviceSections.description === 'builtIn'
+                  ? "ใช้เครื่องพิมพ์สลิปในตัวของเครื่องนี้ ทดสอบการพิมพ์และการเปิดลิ้นชัก และตั้งค่าการเปิดลิ้นชักอัตโนมัติ"
+                  : "กำหนดค่าเครื่องพิมพ์ EPSON TM-T82, การเลือกเครื่องพิมพ์ใน Windows, รูปแบบคำสั่งเตะเปิดลิ้นชัก, และระบบความปลอดภัย"}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 pt-4">
@@ -1055,15 +1079,26 @@ export default function SettingsPage() {
                     <Printer className="w-4 h-4 text-sky-600" />
                     <span>เครื่องพิมพ์ในตัว: {installedPrinters[0]?.name ?? (loadingPrinters ? "กำลังค้นหา..." : "ไม่พบเครื่องพิมพ์")}</span>
                   </p>
-                  <Button
-                    type="button"
-                    onClick={handleTestKick}
-                    disabled={testingKick}
-                    className="bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white gap-1.5 cursor-pointer transition-all active:scale-95"
-                  >
-                    <Printer className="w-4 h-4" />
-                    {testingKick ? 'กำลังพิมพ์ทดสอบ...' : 'พิมพ์ทดสอบ'}
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      onClick={handleTestPrint}
+                      disabled={testingPrint}
+                      className="bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white gap-1.5 cursor-pointer transition-all active:scale-95"
+                    >
+                      <Printer className="w-4 h-4" />
+                      {testingPrint ? 'กำลังพิมพ์ทดสอบ...' : 'พิมพ์ทดสอบ'}
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={handleTestKick}
+                      disabled={testingKick}
+                      className="bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white gap-1.5 cursor-pointer transition-all active:scale-95"
+                    >
+                      <Coins className="w-4 h-4" />
+                      {testingKick ? 'กำลังส่งสัญญาณ...' : 'ทดสอบเปิดลิ้นชัก'}
+                    </Button>
+                  </div>
                 </div>
               )}
               {isDesktopApp && deviceSections.windowsPrinterPickers && (
@@ -1209,7 +1244,7 @@ export default function SettingsPage() {
                     </label>
                   </div>
 
-                  {!isAndroid && (
+                  {deviceSections.kickTestInAutomationCard && (
                   <div className="pt-2 border-t border-slate-200">
                     <Button
                       type="button"

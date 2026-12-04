@@ -32,10 +32,10 @@ describe('isAndroidApp / getCustomerDisplay', () => {
 
 describe('deviceSettingsSections (Settings > devices tab)', () => {
   it('keeps every Windows control on Windows and in a browser', () => {
-    expect(deviceSettingsSections(false)).toEqual({ windowsPrinterPickers: true, kickTechnique: true, builtInPrinter: false });
+    expect(deviceSettingsSections(false)).toEqual({ windowsPrinterPickers: true, kickTechnique: true, builtInPrinter: false, kickTestInAutomationCard: true, description: 'windows' });
   });
 
   it('hides the Windows-only controls and shows the built-in printer on Android', () => {
-    expect(deviceSettingsSections(true)).toEqual({ windowsPrinterPickers: false, kickTechnique: false, builtInPrinter: true });
+    expect(deviceSettingsSections(true)).toEqual({ windowsPrinterPickers: false, kickTechnique: false, builtInPrinter: true, kickTestInAutomationCard: false, description: 'builtIn' });
   });
 });

@@ -7,5 +7,9 @@ export function deviceSettingsSections(android: boolean) {
     windowsPrinterPickers: !android,
     kickTechnique: !android,
     builtInPrinter: android,
+    /** the drawer test button in the automation card (Android has its own next to the built-in printer) */
+    kickTestInAutomationCard: !android,
+    /** description under the card title */
+    description: android ? 'builtIn' : 'windows',
   };
 }
