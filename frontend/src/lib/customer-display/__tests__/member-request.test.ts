@@ -4,8 +4,10 @@ import * as customerService from '@/lib/customer-service';
 import { useCartStore } from '@/lib/store/cart-store';
 import { usePaymentDisplay } from '../payment-display-store';
 import { useDisplayMemberStore } from '../use-customer-display';
+import { markPaymentOpen } from '@/lib/pos/scan-burst';
 import {
   acceptMemberRequest,
+  dropMemberRequest,
   handleMemberRequest,
   panelOwnsKeys,
   rejectMemberRequest,
@@ -116,6 +118,41 @@ describe('member request flow', () => {
     await handleMemberRequest('0812345678');
     expect(useMemberRequest.getState().customer).toBeNull();
     expect(useDisplayMemberStore.getState().member).toBeNull();
+  });
+
+  it('ignored while the payment dialog is open on any step (method choice: phase not paying yet)', async () => {
+    const close = markPaymentOpen();
+    try {
+      expect(usePaymentDisplay.getState().phase).toBe('none');
+      await handleMemberRequest('0812345678');
+      expect(useMemberRequest.getState().customer).toBeNull();
+      expect(useDisplayMemberStore.getState().member).toBeNull();
+    } finally {
+      close();
+    }
+  });
+
+  it('a lookup that answers after the payment dialog opened is dropped', async () => {
+    let answer: (v: never) => void = () => {};
+    vi.mocked(customerService.fetchCustomers).mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    const pending = handleMemberRequest('0812345678');
+    const close = markPaymentOpen();
+    try {
+      answer(list as never);
+      await pending;
+      expect(useMemberRequest.getState().customer).toBeNull();
+      expect(useDisplayMemberStore.getState().member).toBeNull();
+    } finally {
+      close();
+    }
+  });
+
+  it('the payment dialog opening drops a pending request; the display goes back to no member', async () => {
+    await request('0812345678');
+    dropMemberRequest();
+    expect(useMemberRequest.getState().customer).toBeNull();
+    expect(useDisplayMemberStore.getState().member).toBeNull();
+    expect(useCartStore.getState().customerId).toBeNull();
   });
 
   it('the bill ending (cart emptied) clears a pending request and a stale notice', async () => {

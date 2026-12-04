@@ -465,6 +465,7 @@ export function PosListLayout({
               </div>
               <input 
                 ref={searchInputRef}
+                data-pos-product-search=""
                 type="text"
                 placeholder="ชื่อ / ซีเรียล / บาร์โค้ด"
                 value={searchQuery}

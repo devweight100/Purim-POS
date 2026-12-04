@@ -8,6 +8,7 @@ import { usePosLevels } from '@/lib/pos/pos-add';
 import { normalizeLevel } from '@shared/price-level';
 import {
   acceptMemberRequest,
+  dropMemberRequest,
   rejectMemberRequest,
   startMemberRequests,
   useMemberRequest,
@@ -22,8 +23,12 @@ const keepFocus = (e: React.MouseEvent) => e.preventDefault();
  * nothing else would use them, the buttons work by mouse / touch. Renders nothing without a request, so nothing at
  * all on the Windows client (no customer display bridge, no request).
  */
-export function MemberRequestPanel() {
+export function MemberRequestPanel({ paymentOpen }: { paymentOpen: boolean }) {
   useEffect(() => startMemberRequests(), []);
+  // the payment dialog opened: the member / price level of the bill is final, a waiting request is dropped
+  useEffect(() => {
+    if (paymentOpen) dropMemberRequest();
+  }, [paymentOpen]);
   const customer = useMemberRequest((s) => s.customer);
   const currentName = useCartStore((s) => (s.customerId && s.customerId !== customer?.id ? s.customerName : null));
   const levels = usePosLevels();

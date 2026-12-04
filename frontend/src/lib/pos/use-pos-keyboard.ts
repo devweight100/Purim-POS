@@ -13,7 +13,7 @@ import { printCartPickingSlip } from './picking';
 import { openCartDeliveryNote } from './delivery-note-actions';
 import { refreshPosData } from './pos-refresh';
 import { usePosStart } from './pos-add';
-import { currentScanBox, editableField, SCAN_TERMINATOR_MAX_GAP_MS } from './scan-burst';
+import { currentScanBox, editableField, isBarcodeField, SCAN_TERMINATOR_MAX_GAP_MS } from './scan-burst';
 import { anyDialogOpen } from './use-pos-scan-burst';
 import { pendingAsks } from '@/lib/ask-dialog';
 import { useUnknownScanStore } from '@/lib/store/unknown-scan-store';
@@ -42,10 +42,13 @@ interface PosKeyboardOptions {
  * What the page looked like when the last key was pressed, taken in the capture phase before any field / the scan box
  * handled it (the scan box empties itself on Enter, so its value is gone by the time the bubble phase runs).
  */
+/** Marks the POS product search box (both layouts): with it empty, Enter / Esc may go to the member panel. */
+const PRODUCT_SEARCH_ATTR = 'data-pos-product-search';
+
 interface KeyContext {
   key: string;
-  /** text of the focused field, else of the scan box */
-  fieldValue: string;
+  /** text of the focused scan box / product search box, else of the scan box; null = another field has the focus */
+  fieldValue: string | null;
   /** a printable key came right before (a scanner's Enter follows its last character within this gap) */
   afterFastKey: boolean;
 }
@@ -61,9 +64,11 @@ function noteKeyContext(e: KeyboardEvent) {
   }
   if (e.key !== 'Enter' && e.key !== 'Escape') return;
   const field = editableField(document.activeElement);
+  // only the scan box and the product search box; Enter / Esc in any other field (bill note ...) keep their meaning
+  const panelField = !field || isBarcodeField(field) || field.hasAttribute(PRODUCT_SEARCH_ATTR);
   keyContext = {
     key: e.key,
-    fieldValue: (field ?? currentScanBox())?.value ?? '',
+    fieldValue: panelField ? ((field ?? currentScanBox())?.value ?? '') : null,
     afterFastKey: now - lastPrintableAt <= SCAN_TERMINATOR_MAX_GAP_MS,
   };
 }
@@ -77,8 +82,9 @@ function focusUsesKey(el: Element | null): boolean {
 
 /**
  * Enter / Esc for the member request panel (customer display keypad, spec 2026-12-04-android-dual-screen-pos 6.3):
- * only when the panel waits, the scan box (or the focused field) is empty, the search dropdown is closed, nothing is
- * open and the key is not a scanner's Enter. Otherwise the key keeps its usual meaning. True when the panel used it.
+ * only when the panel waits, the scan box (or the focused product search box) is empty, the search dropdown is
+ * closed, nothing is open and the key is not a scanner's Enter. Any other focused field (bill note ...) keeps its
+ * Enter / Esc. Otherwise too the key keeps its usual meaning. True when the panel used it.
  */
 function memberPanelKey(e: KeyboardEvent, dialogOpen: boolean): boolean {
   if (e.key !== 'Enter' && e.key !== 'Escape') return false;
@@ -87,7 +93,7 @@ function memberPanelKey(e: KeyboardEvent, dialogOpen: boolean): boolean {
   if (!pending) return false;
   const ctx = keyContext && keyContext.key === e.key ? keyContext : null;
   keyContext = null;
-  if (!ctx || ctx.afterFastKey || focusUsesKey(document.activeElement)) return false;
+  if (!ctx || ctx.fieldValue === null || ctx.afterFastKey || focusUsesKey(document.activeElement)) return false;
   const owns = panelOwnsKeys({
     scanBoxValue: ctx.fieldValue,
     dropdownOpen: !!document.querySelector('[data-pos-search-dropdown]'),

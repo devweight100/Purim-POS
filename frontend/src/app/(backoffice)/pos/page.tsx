@@ -39,7 +39,7 @@ export default function POSPage() {
       <OnlineOrderWatcher />
       <OnlineOrderCartBanner />
       <PosUnknownScanAlert onDismissRefocus={() => focusScanBox()} />
-      <MemberRequestPanel />
+      <MemberRequestPanel paymentOpen={d.showPayment} />
       <a href="#pos-cart" className="lg:hidden fixed bottom-3 left-3 right-3 z-40 rounded-xl bg-sky-700 px-4 py-3 text-center font-bold text-white shadow-lg">ดูตะกร้า / ชำระเงิน</a>
 
       {/* --- MAIN CONTENT --- */}

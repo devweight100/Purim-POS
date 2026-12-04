@@ -211,6 +211,7 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
             value={filter.searchQuery}
             onChange={(e) => filter.setSearchQuery(e.target.value)}
             aria-label="ค้นหาสินค้า (Enter = เพิ่มรายการแรก, ↓ = เลือกจากตาราง)"
+            data-pos-product-search=""
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();

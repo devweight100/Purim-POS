@@ -191,8 +191,22 @@ test('Enter while the F2 quantity dialog is open goes to the dialog', async () =
   await expect(panel(page)).toBeVisible();
   expect((await cart(page)).customerId).toBeNull();
   expect((await cart(page)).items.some((i) => i.quantity === 5)).toBe(true);
-  // back on the scan box with nothing open, Enter now belongs to the panel
   await expect(scannerInput(page)).toBeFocused({ timeout: 3000 });
+});
+
+test('Enter / Esc in another field (the empty bill note) keep their meaning; the member is not applied', async () => {
+  const { page } = ctxPage;
+  const note = page.getByPlaceholder('ระบุโน้ต / หมายเหตุท้ายบิล...');
+  await note.click();
+  await expect(note).toBeFocused();
+  await expect(note).toHaveValue('');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await expect(panel(page)).toBeVisible();
+  expect((await cart(page)).customerId).toBeNull();
+  // back on the scan box with nothing open, Esc now belongs to the panel
+  await scannerInput(page).focus();
   await page.keyboard.press('Escape');
   await expect(panel(page)).toBeHidden();
   expect((await cart(page)).customerId).toBeNull();
@@ -206,21 +220,36 @@ test('not found: no panel, the display says so', async () => {
   await expect(panel(page)).toHaveCount(0);
 });
 
-test('requests are ignored while the payment dialog takes the money; a finished bill clears a pending request', async () => {
+test('the payment dialog drops a pending request and ignores requests on every step; a finished bill clears a pending request', async () => {
   const { page } = ctxPage;
+  const publishedCount = () => page.evaluate(() => (window as unknown as { __published: unknown[] }).__published.length);
+  const membersSince = (n: number) =>
+    page.evaluate((k) => (window as unknown as { __published: { member: unknown }[] }).__published.slice(k).map((s) => s.member), n);
+  // a request waiting when F12 opens the payment dialog is dropped (the bill's member / level is final now)
+  await emit(page, M1.phone);
+  await expect(panel(page)).toBeVisible();
   await page.keyboard.press('F12');
   const pay = page.getByRole('dialog').filter({ hasText: 'เลือกช่องทางการชำระเงิน' });
   await expect(pay).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+  await expect.poll(() => lastMember(page)).toBeNull();
+  // method-choice step: ignored
+  let before = await publishedCount();
+  await emit(page, M1.phone);
+  await page.waitForTimeout(800);
+  await expect(panel(page)).toHaveCount(0);
+  expect(await membersSince(before)).not.toContainEqual({ pending: true });
+  // cash step: ignored
   await pay.getByRole('button', { name: /เงินสด \(Cash\)/ }).focus();
   await page.keyboard.press('Enter');
   const cash = page.locator('#pos-cash-received');
   await expect(cash).toBeVisible();
-  const before = await page.evaluate(() => (window as unknown as { __published: unknown[] }).__published.length);
+  before = await publishedCount();
   await emit(page, M1.phone);
   await page.waitForTimeout(800);
   await expect(panel(page)).toHaveCount(0);
-  const members = await page.evaluate((n) => (window as unknown as { __published: { member: unknown }[] }).__published.slice(n).map((s) => s.member), before);
-  expect(members).not.toContainEqual({ pending: true });
+  expect(await membersSince(before)).not.toContainEqual({ pending: true });
+  expect((await cart(page)).customerId).toBeNull();
   // finish the sale; a request on the success screen's next bill must not survive the bill
   await cash.fill('1000');
   await cash.press('Enter');

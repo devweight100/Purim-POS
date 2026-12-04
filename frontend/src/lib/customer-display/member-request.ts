@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { fetchCustomers, loadCustomers, type Customer } from '@/lib/customer-service';
 import { memberForCode, type MemberLike } from '@/lib/pos/member-scan';
 import { useCartStore } from '@/lib/store/cart-store';
+import { isPaymentOpen } from '@/lib/pos/scan-burst';
 import { maskMemberName } from './mask-name';
 import { usePaymentDisplay } from './payment-display-store';
 import { useDisplayMemberStore } from './use-customer-display';
@@ -49,13 +50,16 @@ export const useMemberRequest = create<MemberRequestState>(() => ({ customer: nu
 /** bumps on every request / bill end, so an older lookup that answers late is dropped */
 let seq = 0;
 
-/** A memberRequest event from the customer display. Ignored while the payment dialog takes the money. */
+/** The payment dialog is open (any step): the bill's member and price level must not change any more. */
+const paymentInProgress = () => isPaymentOpen() || usePaymentDisplay.getState().phase === 'paying';
+
+/** A memberRequest event from the customer display. Ignored while the payment dialog is open (any step). */
 export async function handleMemberRequest(query: string): Promise<void> {
-  if (usePaymentDisplay.getState().phase === 'paying') return;
+  if (paymentInProgress()) return;
   const mine = ++seq;
   // fresh list (a member registered a minute ago); offline: the list already in memory
   const customers = await fetchCustomers().catch(() => loadCustomers());
-  if (mine !== seq || usePaymentDisplay.getState().phase === 'paying') return;
+  if (mine !== seq || paymentInProgress()) return;
   const result = resolveMemberRequest(customers, query);
   if (result.kind === 'match') {
     useMemberRequest.setState({ customer: result.customer });
@@ -84,6 +88,15 @@ export function rejectMemberRequest(): void {
   seq++;
   useMemberRequest.setState({ customer: null });
   useDisplayMemberStore.getState().setMember({ rejected: true });
+}
+
+/** The payment dialog opened: a request still waiting is dropped (the customer screen stops saying "waiting"). */
+export function dropMemberRequest(): void {
+  seq++;
+  if (!useMemberRequest.getState().customer) return;
+  useMemberRequest.setState({ customer: null });
+  const m = useDisplayMemberStore.getState().member;
+  if (m && 'pending' in m) useDisplayMemberStore.getState().setMember(null);
 }
 
 /** The bill ended (sale saved, cart emptied, held): no request or customer-screen notice carries into the next bill. */
