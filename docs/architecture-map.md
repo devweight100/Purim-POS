@@ -170,6 +170,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 - **POS Controller & Scanner (`src/lib/pos/`)**:
   - `use-pos-controller.ts` orchestrates cart, shift gate, customer price level, keyboard shortcuts (`use-pos-keyboard.ts`), and scanner (`use-pos-scanner.ts`).
   - `scan-burst.ts` + `use-pos-scan-burst.ts`: global scanner detector (`>= 4` chars `<= 35 ms` apart + `Enter`/`Tab`) routes scans from *anywhere* on `/pos` into add-to-cart without polluting focused inputs or numpads (**Playwright tests typing human input must type slower than 35ms/char or use `.fill()`**).
+  - `use-pos-focus-guard.ts`: idle POS + lost focus (body / iframe) -> scan box; `routeScan` in `use-pos-controller.ts` is the one place a scan is routed (payment success screen, start dialog, member picker, cart).
   - `PosUnknownScanAlert.tsx` + `unknown-scan-store.ts`: centered `role="alert"` (`pointer-events-none` backdrop, **never** `role="dialog"`) + Web Audio buzzer so missed scans stay visible on screen while subsequent valid scans keep adding to the cart.
 - **Keyboard-First Helpers (`src/lib/keyboard/`, `src/lib/use-row-nav.ts`)**:
   - `pad-field.ts`, `pad-keys.ts`, `PinPad.tsx`: physical-key digit mapping (works even when Windows is set to Thai Kedmanee layout!).
@@ -213,6 +214,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 - **Latest Git tag on `origin`**: `v1.5.18` → **Next release tag**: `v1.5.19` (**`desktop/` change pending: barcode sticker `label` route, 2026-12-04 — every client PC that prints stickers needs the new client**; server update includes additive migrations `20261217000000_claim_stock_adjustments` and `20261220000000_customer_favorite_products`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-04`)**:
+  - `2026-12-04`: POS scans never lost silently (bursts across focus changes, scan-box take-over, focus safety net `use-pos-focus-guard.ts`, scan on the success screen = next bill) + start-of-bill member dialog opens by itself on every new bill (`docs/pos-scan-focus-and-start-member.md`).
   - `2026-12-04`: barcode stickers printed blank — desktop `label` print route with an exact page size per sticker row (`docs/barcode-label-printing.md`).
   - `2026-12-04`: barcode stickers round 2 — every row rendered like the 1-sticker test print (dot-exact capture at any display scaling, stable frame, exact-size SVG page; desktop change) and `DraftNumberInput` (`components/ui/draft-number-input.tsx`, `lib/draft-number.ts`) for the number fields of `/barcode-labels` (`docs/barcode-label-printing.md` §6–8).
   - `2026-12-04`: staff remote access without VPN — `pos.<domain>` behind Cloudflare Access (e-mail one-time PIN), JWT verified in staff gateway / Next proxy / backend, `setup-staff-remote.ps1` + Thai guide (`docs/staff-remote-access.md`). Off unless `STAFF_REMOTE_HOST` is set.
