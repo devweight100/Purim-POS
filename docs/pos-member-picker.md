@@ -147,3 +147,9 @@ after only: `member-picker-after-sale`, `delivery-note-slip`, `delivery-note-a4`
 ## Desktop client
 No desktop change needed: the POS is served by the server; the Electron client prints the delivery note through
 the existing `printSilent` path (80 mm raster job / A4 job) like the picking slip and receipts.
+
+## Update 2026-12-04 (docs/pos-scan-focus-and-start-member.md)
+- With "เลือกลูกค้าก่อนเริ่มบิลทุกครั้ง" also on, the after-sale picker is no longer opened: the start-of-bill dialog
+  (which now opens by itself on every new empty bill, also after a sale) is the one picker. Only this setting on: the
+  after-sale picker as described above.
+- A product scanned on the payment success screen starts the next bill with that product (no picker afterwards).

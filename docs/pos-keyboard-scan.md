@@ -142,3 +142,14 @@ the scan box, next scan added. Screenshots (deviceScaleFactor 2, before / after)
 No desktop change needed: the POS pages are served by the server, the Electron client only loads them; it has no
 scanner / keyboard handling of its own besides the menu accelerators (Ctrl+Shift+...) and F11, which do not touch
 digits / Enter / Tab. Its silent print uses hidden windows (no focus steal); the iframe focus fix is for browsers.
+
+## Update 2026-12-04 (docs/pos-scan-focus-and-start-member.md)
+- A burst continues across a focus change (`SCAN_BRIDGE_MAX_GAP_MS = 250` after `focusin` / `focusout` / window
+  blur / focus); every field it typed into is restored, not only the first.
+- A strict burst that ends in the scan box while the box holds only the end of the code is handled by the detector
+  (whole code); otherwise the scan box keeps its own Enter.
+- The scan box no longer drops a scan silently while a dialog is open (routed like any other scan).
+- Payment dialog: a scan on the success screen of a sale starts the next bill with that product; on the paying screens
+  the notice stays.
+- Focus safety net `use-pos-focus-guard.ts`: idle POS + lost focus (body / none / iframe) -> scan box (window focus,
+  frame focus, removed element, every second); real fields keep their focus; off without a mouse.

@@ -111,3 +111,10 @@ cached in IndexedDB), the start chooser (`/start` is the POS / back-office choos
       walk-in level, 0-price popup (cashier / manager), start dialog on/off by keyboard, setting, list layout
 - [x] screenshots: scratchpad `pos-level/before/*.png`, `pos-level/after/*.png`
 - Fixed on the way: list layout member bar printed a stray "0" when the member had no debt.
+
+## Update 2026-12-04: the start dialog opens at the start of every bill (docs/pos-scan-focus-and-start-member.md)
+- With the setting on, the dialog opens by itself when a new empty bill begins (POS opened, after a sale, clear, hold;
+  not for a recalled held bill / an edited bill / an online order); the first-scan trigger stays as a fallback.
+- A product scanned while it is open = ลูกค้าทั่วไป ราคาปลีก (its Esc) + that product (before: the item waited); a member
+  card scan picks the member; any other code is shown in its search.
+- F9 / F10 / Ctrl+P / Ctrl+H / Ctrl+M on the auto-opened dialog close it without a choice and do their job.
