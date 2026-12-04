@@ -84,6 +84,10 @@ opens at the start of every bill).
 - **Scans while it is open** (`routeScan` -> `startDialogScan`, `addToCart`): a member card (member code / phone, also in
   the Thai layout) picks the member; a **product = ลูกค้าทั่วไป ราคาปลีก + that product** (same as Esc, consistent with the
   after-sale member picker); any other code is shown in the search with "ไม่พบสินค้าหรือสมาชิกรหัส ...".
+- **Catalogue still loading**: the dialog opens as soon as the shift is known, often before the product list is in
+  memory. A scan then that is not a member waits for the load (up to 8 s, re-checked every 200 ms) and goes on as a
+  product (walk-in retail + the product); it is no longer shown in the search as an unknown code (found by the full
+  Playwright run; `61` "catalogue is still loading" fails on the build before this fix).
 - Bill shortcuts on the auto-opened dialog (nothing waiting in it): F9, F10, Ctrl+P, Ctrl+H, Ctrl+M close it without a
   choice and do their job; it opens again when that window closes and the bill is still new and empty.
 - **Fallback kept**: if the dialog is not open, the first item of a new bill still opens it and waits (old behaviour).
@@ -93,9 +97,9 @@ opens at the start of every bill).
 ## Tests
 - vitest: `scan-burst.test.ts` (+3: bridge rule, person not bridged, scan-box take-over rule), `cart-price-level.test.ts`
   (start dialog: first scan waits; product while open = walk-in retail).
-- Playwright `60-pos-scan-focus` (9; 7 fail on the old build, see the table), `61-pos-start-member` (3: auto-open on
+- Playwright `60-pos-scan-focus` (9; 7 fail on the old build, see the table), `61-pos-start-member` (4: auto-open on
   load / after sale / clear / hold, product scan = walk-in, member card, unknown code, F10 + recall, both settings = one
-  dialog, success-screen scan, setting off, settings text). `29` start-dialog test follows the new flow; `52` test 1 waits
+  dialog, success-screen scan, scan while the catalogue loads, setting off, settings text). `29` start-dialog test follows the new flow; `52` test 1 waits
   for the shift check and the catalogue and types at scanner speed.
 - `60-shots-start-member.spec.ts`: screenshot helper (skipped unless `E2E_SHOT_DIR`).
 
