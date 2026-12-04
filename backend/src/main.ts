@@ -8,11 +8,14 @@ import { json, urlencoded } from 'express';
 import compression from 'compression';
 import { isPublicRequest, publicApiAllowed, publicExposureMiddleware, startShopGateway } from './online-shop/public-exposure';
 import { captureLineRawBody } from './online-shop/line-staff.service';
+import { startStaffGateway } from './remote-access/staff-remote';
+import { staffRemoteHosts } from '../../shared/src/cf-access';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
-  // FIRST: requests that came through the Cloudflare Tunnel (online shop) reach only /api/public/shop/*.
+  // FIRST: requests that came through the Cloudflare Tunnel (online shop) reach only /api/public/shop/*;
+  // requests for the staff remote host need a valid Cloudflare Access JWT (docs/staff-remote-access.md).
   // (Also applied by AppModule for every route; this one covers /uploads and unknown paths too.)
   app.use(publicExposureMiddleware);
   
@@ -79,6 +82,19 @@ async function bootstrap() {
   if (Number.isInteger(gatewayPort) && gatewayPort > 0) {
     startShopGateway({
       port: gatewayPort,
+      host: '127.0.0.1',
+      target: process.env.FRONTEND_INTERNAL_URL || `http://127.0.0.1:${process.env.POS_PORT || 3000}`,
+      log: (m) => console.log(m),
+    });
+  }
+
+  // Staff remote access (docs/staff-remote-access.md): only when STAFF_REMOTE_HOST is set. cloudflared points the
+  // staff host (pos.<domain>) at this 127.0.0.1 port; it forwards to the web server only with a valid Cloudflare
+  // Access JWT. STAFF_GATEWAY_PORT=0 turns it off.
+  const staffPort = Number(process.env.STAFF_GATEWAY_PORT ?? 3090);
+  if (staffRemoteHosts(process.env).length && Number.isInteger(staffPort) && staffPort > 0) {
+    startStaffGateway({
+      port: staffPort,
       host: '127.0.0.1',
       target: process.env.FRONTEND_INTERNAL_URL || `http://127.0.0.1:${process.env.POS_PORT || 3000}`,
       log: (m) => console.log(m),

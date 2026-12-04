@@ -74,6 +74,8 @@ const isLoopback = (ip: string) => ip === '127.0.0.1' || ip === '::1' || ip === 
 
 /** Socket address; X-Forwarded-For is honoured only when the request comes from a local reverse proxy. */
 export function telemetryClientIp(req: any): string {
+  // staff remote (Cloudflare Access verified by the middleware): the visitor's real address
+  if (req?.staffRemote?.ip) return String(req.staffRemote.ip);
   const socketIp = String(req?.socket?.remoteAddress || req?.ip || '127.0.0.1').replace('::ffff:', '');
   if (isLoopback(socketIp)) {
     const fwd = req?.headers?.['x-forwarded-for'];

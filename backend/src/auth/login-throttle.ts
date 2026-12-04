@@ -46,7 +46,23 @@ export const loginThrottle = {
   },
 };
 
+/**
+ * The caller's address for logs. A staff remote request (Cloudflare Access verified, docs/staff-remote-access.md)
+ * gives the visitor's real address; LAN requests keep the socket address as before.
+ */
 export function clientIp(req: any): string {
+  if (req?.staffRemote?.ip) return String(req.staffRemote.ip);
   const raw = req?.ip || req?.socket?.remoteAddress || 'unknown';
   return String(raw).replace('::ffff:', '');
+}
+
+/**
+ * Key of the login / PIN brute-force counters. Remote (Access-verified) attempts count per Access e-mail (the
+ * identity Cloudflare checked; IP changes do not reset it) and never share the counters of the shop's LAN, so
+ * failures from outside cannot lock the cashiers in the shop out of PIN login.
+ */
+export function loginSource(req: any): string {
+  const r = req?.staffRemote;
+  if (r) return `remote:${r.email || r.ip || 'unknown'}`;
+  return clientIp(req);
 }

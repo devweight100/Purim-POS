@@ -15,7 +15,7 @@ import { RegisterDto } from './dto/register.dto';
 import { JwtAuthGuard } from './auth.guard';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
-import { clientIp } from './login-throttle';
+import { loginSource } from './login-throttle';
 
 @Controller('auth')
 export class AuthController {
@@ -23,12 +23,12 @@ export class AuthController {
 
   @Post('login')
   async login(@Body() loginDto: LoginDto, @Req() req: any) {
-    return this.authService.login(loginDto, clientIp(req));
+    return this.authService.login(loginDto, loginSource(req), req.staffRemote);
   }
 
   @Post('login-pin')
   async loginWithPin(@Body('pin') pin: string, @Req() req: any) {
-    return this.authService.loginWithPin(pin, clientIp(req));
+    return this.authService.loginWithPin(pin, loginSource(req), req.staffRemote);
   }
 
   // Creating users is an admin-only action (the endpoint used to be public and accepted any role).
@@ -48,7 +48,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Post('change-password')
   changePassword(@Request() req: any, @Body() body: { currentPassword?: string; newPassword?: string; newPin?: string }) {
-    return this.authService.changeOwnCredentials(req.user.id, body, clientIp(req));
+    return this.authService.changeOwnCredentials(req.user.id, body, loginSource(req));
   }
 
   @UseGuards(JwtAuthGuard)

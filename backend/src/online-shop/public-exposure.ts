@@ -1,7 +1,8 @@
 import * as http from 'http';
 import type { NextFunction, Request, Response } from 'express';
 
-import { cleanPath, isPublicHeaders, parseHosts, PUBLIC_API_PREFIX, PUBLIC_MARK, publicApiAllowed, publicPathAllowed } from '../../../shared/src/public-exposure';
+import { cleanPath, parseHosts, PUBLIC_API_PREFIX, PUBLIC_MARK, publicApiAllowed, publicPathAllowed } from '../../../shared/src/public-exposure';
+import { requestExposure, staffRemoteInfo, verifyStaffRemote } from '../remote-access/staff-remote';
 
 export { cleanPath, PUBLIC_API_PREFIX, PUBLIC_MARK, publicApiAllowed, publicPathAllowed };
 
@@ -13,16 +14,38 @@ export function publicHosts(): string[] {
   return parseHosts(process.env.SHOP_PUBLIC_HOST);
 }
 
-/** Came through the Cloudflare Tunnel (rules in shared/src/public-exposure.ts). */
+/**
+ * Not the shop's own network: came through the Cloudflare Tunnel for the online shop, or is addressed to the
+ * staff remote host (rules in shared/src/public-exposure.ts). Used for CORS and the shop's test profile.
+ */
 export function isPublicRequest(headers: HeaderBag): boolean {
-  return isPublicHeaders((n) => (headers[n] === undefined ? undefined : first(headers[n])), publicHosts());
+  return requestExposure(headers) !== 'lan';
 }
 
-/** Express middleware: public requests reach only the public shop API; everything else is 404. */
+/**
+ * Express middleware (first `app.use` in main.ts and AppModule):
+ *  - shop (tunnel) requests reach only the public shop API; everything else is 404
+ *  - staff remote requests (STAFF_REMOTE_HOST) need a valid Cloudflare Access JWT, else 403; once verified the
+ *    request carries `req.staffRemote` (Access e-mail, visitor address) and reaches the whole API as usual
+ *  - LAN requests are unchanged
+ */
 export function publicExposureMiddleware(req: Request, res: Response, next: NextFunction) {
-  if (!isPublicRequest(req.headers as HeaderBag)) return next();
-  if (publicApiAllowed(req.originalUrl || req.url)) return next();
-  res.status(404).json({ statusCode: 404, message: 'Not Found' });
+  const kind = requestExposure(req.headers as HeaderBag);
+  if (kind === 'lan') return next();
+  if (kind === 'shop') {
+    if (publicApiAllowed(req.originalUrl || req.url)) return next();
+    res.status(404).json({ statusCode: 404, message: 'Not Found' });
+    return;
+  }
+  const refuse = () => {
+    if (res.headersSent) return;
+    res.status(403).json({ statusCode: 403, code: 'STAFF_REMOTE_DENIED', message: 'เข้าระบบจากนอกร้านต้องยืนยันอีเมลกับ Cloudflare ก่อน กรุณาเปิดหน้าเว็บใหม่' });
+  };
+  verifyStaffRemote(req.headers as HeaderBag).then((r) => {
+    if (!r.ok) return refuse();
+    (req as Request & { staffRemote?: unknown }).staffRemote = staffRemoteInfo(req.headers as HeaderBag, r.email, req.socket?.remoteAddress);
+    next();
+  }, refuse);
 }
 
 /**

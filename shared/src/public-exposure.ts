@@ -6,6 +6,9 @@
  * Cloudflare adds to proxied requests, or its Host is one of the shop's public host names. Public requests may
  * only reach the shop page, its public API and the static files the page needs. Fail closed: a LAN request that
  * fakes those headers only restricts itself.
+ *
+ * The optional staff remote host (STAFF_REMOTE_HOST, docs/staff-remote-access.md) is the one exception: requests
+ * for it are 'staff' (classifyRequest) and reach the full app only with a valid Cloudflare Access JWT (cf-access.ts).
  */
 export const PUBLIC_MARK = 'x-purim-public';
 export const CF_HEADERS = ['cf-ray', 'cf-connecting-ip', 'cf-visitor', 'cf-ipcountry', 'cf-worker', 'cf-access-jwt-assertion'];
@@ -23,19 +26,42 @@ export function parseHosts(raw: string | null | undefined): string[] {
     .filter(Boolean);
 }
 
-export function isPublicHeaders(get: HeaderGet, publicHosts: string[]): boolean {
+/** Host names a request was addressed to (Host, X-Forwarded-Host), lower-case, without port. */
+export function requestHostNames(get: HeaderGet): string[] {
+  return [get('host') || '', get('x-forwarded-host') || '']
+    .map((h) => h.split(',')[0].trim().toLowerCase().replace(/:\d+$/, ''))
+    .filter(Boolean);
+}
+
+/**
+ * Who a request is for (docs/online-shop.md "Tunnel isolation", docs/staff-remote-access.md):
+ *  - 'shop'  came through the tunnel for the online shop: gateway mark, the shop host name, or any Cloudflare
+ *            header on a request that is not for the staff host. Reaches only the shop allow list.
+ *  - 'staff' addressed to the staff remote host (STAFF_REMOTE_HOST, Cloudflare Access in front). Reaches the
+ *            full app ONLY with a valid Access JWT (cf-access.ts), else 403. Never when the shop gateway marked it
+ *            or when it also names a shop host.
+ *  - 'lan'   everything else (the shop's own network), unchanged.
+ * With no staff host configured the answer is exactly the old shop / LAN rule.
+ */
+export type RequestExposure = 'lan' | 'shop' | 'staff';
+
+export function classifyRequest(get: HeaderGet, shopHosts: string[], staffHosts: string[] = []): RequestExposure {
   const has = (n: string) => {
     const v = get(n);
     return v !== null && v !== undefined;
   };
-  if (has(PUBLIC_MARK)) return true;
-  for (const h of CF_HEADERS) if (has(h)) return true;
-  if (/cloudflare/i.test(get('cdn-loop') || '')) return true;
-  if (publicHosts.length) {
-    const hosts = [get('host') || '', get('x-forwarded-host') || ''].map((h) => h.split(',')[0].trim().toLowerCase().replace(/:\d+$/, ''));
-    if (hosts.some((h) => h && publicHosts.includes(h))) return true;
-  }
-  return false;
+  if (has(PUBLIC_MARK)) return 'shop';
+  const hosts = requestHostNames(get);
+  if (shopHosts.length && hosts.some((h) => shopHosts.includes(h))) return 'shop';
+  if (staffHosts.length && hosts.some((h) => staffHosts.includes(h))) return 'staff';
+  for (const h of CF_HEADERS) if (has(h)) return 'shop';
+  if (/cloudflare/i.test(get('cdn-loop') || '')) return 'shop';
+  return 'lan';
+}
+
+/** Came through the tunnel (shop rule only; the staff host is not considered). */
+export function isPublicHeaders(get: HeaderGet, publicHosts: string[]): boolean {
+  return classifyRequest(get, publicHosts, []) !== 'lan';
 }
 
 /** Path part of a URL without query, decoded once; '' when it cannot be decoded or looks like traversal. */

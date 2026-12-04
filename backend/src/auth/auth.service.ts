@@ -6,6 +6,7 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { UserRole } from '@prisma/client';
 import { loginThrottle } from './login-throttle';
+import type { StaffRemoteInfo } from '../remote-access/staff-remote';
 import { MIN_PASSWORD_LENGTH, normalizePermissions } from './permissions';
 
 const PIN_PATTERN = /^\d{4,6}$/;
@@ -30,7 +31,15 @@ export class AuthService {
     return null;
   }
 
-  async login(loginDto: LoginDto, ip = 'unknown') {
+  /** Logins from outside the shop (staff remote host, Cloudflare Access) are written to the audit log. */
+  private async auditRemoteLogin(userId: string, method: 'password' | 'pin', remote?: StaffRemoteInfo) {
+    if (!remote) return;
+    await this.prisma.auditLog.create({
+      data: { userId, action: 'LOGIN_REMOTE', entity: 'User', entityId: userId, details: { method, via: 'remote', host: remote.host, accessEmail: remote.email, ip: remote.ip } },
+    });
+  }
+
+  async login(loginDto: LoginDto, ip = 'unknown', remote?: StaffRemoteInfo) {
     const throttleKey = `pwd:${ip}:${String(loginDto.username || '').toLowerCase()}`;
     loginThrottle.assertAllowed(throttleKey);
     const user = await this.validateUser(loginDto.username, loginDto.password);
@@ -48,6 +57,7 @@ export class AuthService {
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
     });
+    await this.auditRemoteLogin(user.id, 'password', remote);
 
     return {
       access_token: this.signFor(user),
@@ -60,7 +70,7 @@ export class AuthService {
     return this.jwtService.sign({ username: user.username, sub: user.id, role: user.role, tv: user.tokenVersion ?? 0 });
   }
 
-  async loginWithPin(pin: string, ip = 'unknown') {
+  async loginWithPin(pin: string, ip = 'unknown', remote?: StaffRemoteInfo) {
     const throttleKey = `pin:${ip}`;
     loginThrottle.assertAllowed(throttleKey);
     if (typeof pin !== 'string' || !PIN_PATTERN.test(pin)) {
@@ -83,6 +93,7 @@ export class AuthService {
           where: { id: u.id },
           data: { lastLoginAt: new Date() },
         });
+        await this.auditRemoteLogin(u.id, 'pin', remote);
 
         const { password, pinCode, ...user } = u;
         return {
