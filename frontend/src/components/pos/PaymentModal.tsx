@@ -29,6 +29,7 @@ import { productUnitLookup, withBundleParts } from '@/lib/pos/picking';
 import { getReceiptOptions } from '@/lib/receipt-options';
 import { loadBankAccounts, BankAccount } from '@/lib/bank-account-storage';
 import { PromptPayQr } from '@/components/common/PromptPayQr';
+import { toDisplayPayment, usePaymentDisplay } from '@/lib/customer-display/payment-display-store';
 import { promptPayOf } from '@/lib/promptpay-qr';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
 import { printDocumentIframe } from '@/lib/pdf-print-service';
@@ -790,6 +791,22 @@ export function PaymentModal({
       setSelectedBank((prev) => (accs.length === 1 ? accs[0] : accs.find((a: BankAccount) => a.id === prev?.id) || null));
     }).catch(() => toast.warning('โหลดบัญชีธนาคารจากเซิร์ฟเวอร์ไม่ได้'));
   }, [open, initialMethod, total, orderToEditPayment]);
+
+  // Customer screen: mirror the payment (QR / cash + change) while the dialog is open. Payment edits never write.
+  const isNewSale = open && !orderToEditPayment;
+  useEffect(() => {
+    if (!isNewSale) return;
+    const display = usePaymentDisplay.getState();
+    if (step === 'PROCESS' && method) {
+      display.set(toDisplayPayment({ method: method, total, cashReceived, qrReceived, bank: selectedBank }));
+    } else if (step === 'SUCCESS') {
+      display.markDone();
+    } else {
+      display.clear();
+    }
+  }, [isNewSale, step, method, total, cashReceived, qrReceived, selectedBank]);
+  // closing / cancelling the dialog returns the customer screen to the cart
+  useEffect(() => (isNewSale ? () => usePaymentDisplay.getState().clear() : undefined), [isNewSale]);
 
   const handleFinish = () => {
     operationId.current = null;
