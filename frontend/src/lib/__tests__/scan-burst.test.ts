@@ -6,6 +6,7 @@ import {
   SCAN_MIN_LENGTH,
   SCAN_TERMINATOR_MAX_GAP_MS,
   ScanBurstDetector,
+  burstTakesOverBarcodeField,
   type BurstStep,
 } from '../pos/scan-burst';
 
@@ -117,5 +118,13 @@ describe('scanner burst detector (POS global scan)', () => {
     type(d, '12', 90, { start: 1000 });
     d.step({ key: '3', time: 1180 + 90, bridge: true });
     expect(last(type(d, '45', 90, { start: 1360, end: 'Enter' }))).toMatchObject({ strict: false });
+  });
+
+  it('a burst ending in the scan box is taken over only when the box holds just its end', () => {
+    expect(burstTakesOverBarcodeField('8851234567890', '4567890')).toBe(true); // focus moved into the box mid-scan
+    expect(burstTakesOverBarcodeField('8851234567890', '')).toBe(true);
+    expect(burstTakesOverBarcodeField('8851234567890', '8851234567890')).toBe(false); // the box has it all
+    expect(burstTakesOverBarcodeField('234567890', '8851234567890')).toBe(false); // a pause cut the burst, the box has all
+    expect(burstTakesOverBarcodeField('8851234567890', 'xx')).toBe(false);
   });
 });

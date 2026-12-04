@@ -131,6 +131,16 @@ export function isBarcodeField(el: Element | null): boolean {
 
 export type EditableField = HTMLInputElement | HTMLTextAreaElement;
 
+/**
+ * A strict burst ended in the scan box / a barcode field: does the detector take it over? Only when the field holds
+ * just the END of the code (the focus moved into it during the burst). When it holds the whole code, or more (keys
+ * typed into it across a pause of a busy page), the field's own Enter handles it as always.
+ */
+export function burstTakesOverBarcodeField(code: string, fieldValue: string): boolean {
+  const inBox = fieldValue.trim();
+  return code.length > inBox.length && code.endsWith(inBox);
+}
+
 export function editableField(el: Element | null): EditableField | null {
   if (!el) return null;
   if (el.tagName === 'TEXTAREA') return el as HTMLTextAreaElement;

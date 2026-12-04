@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import {
   PAYMENT_OPEN_SCAN_NOTICE,
   ScanBurstDetector,
+  burstTakesOverBarcodeField,
   editableField,
   isBarcodeField,
   restoreBurstAware,
@@ -77,8 +78,7 @@ export function usePosScanBurst({ enabled, onScan }: { enabled: boolean; onScan:
       // across a pause of a busy page). Only when the focus moved into it during the burst does it hold just the end of
       // the code: then the detector, which saw the whole burst, takes over.
       if (isBarcodeField(active)) {
-        const inBox = (activeField?.value ?? '').trim();
-        if (!step.strict || !(code.length > inBox.length && code.endsWith(inBox))) return;
+        if (!step.strict || !burstTakesOverBarcodeField(code, activeField?.value ?? '')) return;
       }
       const inField = !!activeField || !!(active as HTMLElement | null)?.isContentEditable;
       // the slower legacy rule only counts when nothing is focused and no dialog is open (as before)
