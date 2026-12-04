@@ -241,6 +241,28 @@ test('scan while typing in the customer search adds to the cart; the search keep
   await ctx.close();
 });
 
+test('focus moved into the scan box in the middle of a scan (standby refocus): the whole code is added, no leading keys lost', async ({ browser }) => {
+  const { ctx, page } = await posPage(browser);
+  const box = scannerInput(page);
+  // the scanner starts while nothing has the focus (e.g. right after a dialog closed); after two keys a standby
+  // refocus (payment closed 0/120/400 ms, print-frame rescue, focusScanner after a detected scan) moves the focus
+  // into the scan box, which then only receives the rest of the code (2026-12-04: "ไม่พบบาร์โค้ด 599…" for 88599…)
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.type(P.drill.barcode.slice(0, 2), { delay: 5 });
+  await box.evaluate((el: HTMLInputElement) => el.focus());
+  await page.keyboard.type(P.drill.barcode.slice(2), { delay: 5 });
+  await page.keyboard.press('Enter');
+  await expect.poll(() => qtyOf(page, P.drill.name)).toBe(1);
+  await expect(page.getByTestId('pos-unknown-scan-alert')).toHaveCount(0);
+  await expect(box).toHaveValue('');
+  await expectStandby(page);
+  // a normal scan in the scan box still works as before
+  await scannerBurst(page, P.drill.barcode);
+  await expect.poll(() => qtyOf(page, P.drill.name)).toBe(2);
+  await expect(page.getByTestId('pos-unknown-scan-alert')).toHaveCount(0);
+  await ctx.close();
+});
+
 test('payment dialog open: a scan adds nothing and shows "ปิดหน้ารับเงินก่อนสแกนสินค้า"; the cash field is untouched', async ({ browser }) => {
   const { ctx, page } = await posPage(browser);
   await scan(page, P.cement.barcode);

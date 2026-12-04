@@ -7,6 +7,16 @@
    - **Non-blocking subsequent scans**: The overlay uses a `pointer-events-none` backdrop (`role="alert"`, never `role="dialog"` / `aria-modal`) so focus stays in the scanner box. Scanning valid barcodes immediately afterward adds those items to the cart as normal while keeping the missed-barcode warning sticky in the center of the screen until the cashier explicitly dismisses it (`รับทราบ / ปิดเตือน` or `Esc`).
    - Both Classic Touch mode (`use-pos-scanner.ts` + `use-pos-controller.ts`) and List mode (`PosListLayout.tsx`) trigger the alert and clear the search input when a barcode-like code misses so subsequent scans never concatenate onto the failed code.
 
+   - **2026-12-04 fix (Playwright `52` test 1 failed on a fresh DB, the `88` of the next scan was lost)**: two causes.
+     (a) App: when the focus moved into the scan box in the middle of a scanner burst (here `focusScanner(10)` after
+     the unknown scan the global detector had handled with nothing focused), the scan box got only the rest of the
+     code and reported it as unknown. `use-pos-scan-burst.ts` now takes such a burst itself with the whole code
+     (`docs/pos-keyboard-scan.md`, new test in spec 32). (b) Test: the spec stored the terminal under
+     `pos-terminal-id`, but the app reads `purim_terminal_id`, so the shift opened in `beforeAll` was never found and
+     the open-shift dialog came up after the test had already decided there was none (it waited only for the scan
+     box, which renders before the shift check answers). The spec now uses the right key and waits for the shift
+     dialog or the `ปิดกะ` button, like spec 32's `ensureShift`.
+
 2. **Per-Product Low-Stock Alert (`minStockAlert`) End-to-End**:
    - **Root cause**: `ProductDetailsSection.tsx` already rendered `จำนวนสต๊อกเตือนใกล้หมด`, and `ProductTableRow.tsx` read `lowStockThreshold(p)`, but `products` had no `min_stock_alert` column, `productToApiPayload` dropped `minStockAlert`, and server queries (`ProductsService.page`, `ProductsService.lookup`, `InventoryController.getLowStock`, `report-sql.ts`, `report-tabs.ts`) compared only against the shop-wide `StoreSettings.lowStockThreshold`.
    - **Fix**:

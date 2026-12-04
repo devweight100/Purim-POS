@@ -75,6 +75,14 @@ Found while testing (fixed too):
   the strict rule counts, so a person typing a code + Enter in a field is never treated as a scan.
 - Playwright `keyboard.type()` without a delay types like a scanner: spec 29 (start-of-bill member search, 12 keys at
   0 ms then Enter) now types at a person's speed (60 ms per key).
+- **Focus moved into the scan box during a burst** (2026-12-04): a burst that *started* outside the scan box
+  (body, another field, a dialog) but ends with the focus *in* the scan box is taken by the detector with the whole
+  code; the tail that reached the scan box is cleared. Before, the detector left that Enter to the scan box, which
+  only held the keys typed after the focus moved, so the leading keys were lost ("ไม่พบบาร์โค้ด 599…" for 88599…).
+  The focus moves on its own while a scanner may be typing: standby after payment (0 / 120 / 400 ms), the lost-focus
+  rescue (1.5 / 3 s), `focusScanner(10)` after a scan the detector handled with nothing focused, a dialog closing.
+  A burst that starts in the scan box keeps the old path (the scan box's own Enter). Playwright: spec 32 "focus moved
+  into the scan box in the middle of a scan".
 - A person who types and then scans within 35 ms of their last key joins the burst; the field then goes back to its
   value before that key (accepted: not humanly realistic).
 - Customer pick (Ctrl+M): ↑/↓ moves a highlight, Enter picks it once something was typed or the highlight was moved

@@ -34,6 +34,8 @@ export function usePosScanBurst({ enabled, onScan }: { enabled: boolean; onScan:
     const detector = new ScanBurstDetector();
     /** the field the current run of fast keys started in, and its value before the first of them */
     let snap: { el: EditableField; value: string } | null = null;
+    /** the current run of fast keys started outside a barcode field (body, another field, a dialog ...) */
+    let runFromElsewhere = false;
 
     const onKeyDown = (e: KeyboardEvent) => {
       const active = document.activeElement;
@@ -47,6 +49,7 @@ export function usePosScanBurst({ enabled, onScan }: { enabled: boolean; onScan:
       });
       if (step.kind === 'char') {
         if (step.runStart) {
+          runFromElsewhere = !isBarcodeField(active);
           const field = editableField(active);
           snap = field && !isBarcodeField(field) ? { el: field, value: field.value } : null;
           snapshotBurstAware();
@@ -55,8 +58,13 @@ export function usePosScanBurst({ enabled, onScan }: { enabled: boolean; onScan:
       }
       if (step.kind !== 'end') return;
       const code = step.code.trim();
-      // the scan box / a barcode field handles its own Enter (normal behaviour)
-      if (!code || isBarcodeField(active)) {
+      const fromElsewhere = runFromElsewhere;
+      runFromElsewhere = false;
+      // the scan box / a barcode field handles its own Enter (normal behaviour) ...
+      // ... unless the focus only moved into it during the burst (a standby refocus after a dialog / a detected
+      // scan / the print frame): it then holds just the last part of the code, so the detector takes the whole code
+      const intoBarcodeField = isBarcodeField(active) && step.strict && fromElsewhere;
+      if (!code || (isBarcodeField(active) && !intoBarcodeField)) {
         snap = null;
         return;
       }
@@ -73,6 +81,9 @@ export function usePosScanBurst({ enabled, onScan }: { enabled: boolean; onScan:
         // take the scanned characters out of the field / numpad / PIN pad again
         if (snap && snap.el.isConnected) setFieldValue(snap.el, snap.value);
         restoreBurstAware();
+        // the scan box only keeps scanner input: drop the tail of the code that reached it
+        const box = intoBarcodeField ? editableField(active) : null;
+        if (box) setFieldValue(box, '');
       }
       snap = null;
       if (isPaymentOpen()) {
