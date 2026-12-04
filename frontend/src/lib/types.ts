@@ -1521,6 +1521,10 @@ export interface ApiStoreSettings {
   posAskCustomerAtStart?: boolean;
   walkInLevelNeedsDiscount?: boolean;
   posPickMemberAfterSale?: boolean;
+  /** customer display: idle seconds before ads start (5-3600, default 30) */
+  customerDisplayIdleSec?: number;
+  /** customer display: show ads beside the cart during a sale (default true) */
+  customerDisplayAdsDuringSale?: boolean;
   /** shop names of the price levels (online shop config), read-only */
   levelNames?: Record<string, string>;
   /** levels some active product has a price at (1 always) */

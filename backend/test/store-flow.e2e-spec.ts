@@ -3848,6 +3848,18 @@ d('store flow (e2e)', () => {
       await api('patch', '/settings', A, { posPickMemberAfterSale: false }).expect(200);
       expect((await api('get', '/settings').expect(200)).body).toMatchObject({ posPickMemberAfterSale: false });
     });
+    it('customer display settings (spec 6.5): defaults 30 s / ads during sale on; idle 5-3600 int, boolean only, managers set them', async () => {
+      expect((await api('get', '/settings').expect(200)).body).toMatchObject({ customerDisplayIdleSec: 30, customerDisplayAdsDuringSale: true });
+      await api('patch', '/settings', A, { customerDisplayIdleSec: 4 }).expect(400);
+      await api('patch', '/settings', A, { customerDisplayIdleSec: 3601 }).expect(400);
+      await api('patch', '/settings', A, { customerDisplayIdleSec: 12.5 }).expect(400);
+      await api('patch', '/settings', A, { customerDisplayAdsDuringSale: 'no' }).expect(400);
+      await api('patch', '/settings', lv.S, { customerDisplayIdleSec: 45 }).expect(403);
+      await api('patch', '/settings', A, { customerDisplayIdleSec: 45, customerDisplayAdsDuringSale: false }).expect(200);
+      expect((await api('get', '/settings').expect(200)).body).toMatchObject({ customerDisplayIdleSec: 45, customerDisplayAdsDuringSale: false });
+      await api('patch', '/settings', A, { customerDisplayIdleSec: 30, customerDisplayAdsDuringSale: true }).expect(200);
+      expect((await api('get', '/settings').expect(200)).body).toMatchObject({ customerDisplayIdleSec: 30, customerDisplayAdsDuringSale: true });
+    });
     it('a member bill in the sales history list (GET /orders, read by the POS history): the member comes with the bill', async () => {
       const bill = (await sell(lv.S, [base(20)], { customerId: lv.m3.id }).expect(201)).body;
       const list = (await api('get', '/orders?limit=100', lv.S).expect(200)).body.data;

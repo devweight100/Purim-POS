@@ -1073,6 +1073,8 @@ model StoreSettings {
   posAskCustomerAtStart   Boolean @default(false) @map("pos_ask_customer_at_start") // POS: start-of-bill customer / price level dialog
   walkInLevelNeedsDiscount Boolean @default(false) @map("walk_in_level_needs_discount") // POS: walk-in bill at ราคา 2-5 needs POS_DISCOUNT / manager
   posPickMemberAfterSale  Boolean @default(false) @map("pos_pick_member_after_sale") // POS: open the member picker after every completed sale (docs/pos-member-picker.md)
+  customerDisplayIdleSec  Int     @default(30) @map("customer_display_idle_sec") // customer display: seconds of inactivity before the ad playlist starts
+  customerDisplayAdsDuringSale Boolean @default(true) @map("customer_display_ads_during_sale") // customer display: show ads beside the cart during a sale
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
@@ -1405,6 +1407,32 @@ model ShopVisitor {
 /// Online shop "♥ โปรด": products a linked member marked as favourite (docs/online-shop-catalog-redesign.md).
 /// Kept per member (customer), so every LINE account linked to the member sees the same list. A product deleted with a
 /// replacement moves its favourites to the replacement (product-replace.ts); a plain delete removes them (cascade).
+enum CustomerDisplayMediaKind {
+  IMAGE
+  VIDEO
+}
+
+/// Ad media (images / muted videos) shown on the customer-facing display when the till is idle
+/// (docs/superpowers/specs/2026-12-04-android-dual-screen-pos-design.md section 6.5). The file lives on disk
+/// as <sha256>.<fileExt>; this row is the playlist entry.
+model CustomerDisplayMedia {
+  id           String                   @id @default(uuid())
+  kind         CustomerDisplayMediaKind
+  originalName String                   @map("original_name")
+  mimeType     String                   @map("mime_type")
+  sizeBytes    Int                      @map("size_bytes")
+  sha256       String
+  fileExt      String                   @map("file_ext")
+  durationSec  Int                      @default(8) @map("duration_sec")
+  sortOrder    Int                      @default(0) @map("sort_order")
+  isActive     Boolean                  @default(true) @map("is_active")
+  createdAt    DateTime                 @default(now()) @map("created_at")
+  updatedAt    DateTime                 @updatedAt @map("updated_at")
+
+  @@index([isActive, sortOrder])
+  @@map("customer_display_media")
+}
+
 model CustomerFavoriteProduct {
   id         String   @id @default(uuid())
   customerId String   @map("customer_id")

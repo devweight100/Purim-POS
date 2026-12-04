@@ -115,6 +115,18 @@ export class UpdateSettingsDto {
   @IsBoolean({ message: 'การเปิด/ปิดหน้าเลือกสมาชิกหลังรับชำระเงินไม่ถูกต้อง' })
   posPickMemberAfterSale?: boolean;
 
+  /** Customer display: seconds of inactivity before the ad playlist starts (5-3600). */
+  @ValidateIf((o) => o.customerDisplayIdleSec !== undefined)
+  @IsInt({ message: 'เวลารอก่อนเริ่มโฆษณาต้องเป็นจำนวนเต็มวินาที' })
+  @Min(5, { message: 'เวลารอก่อนเริ่มโฆษณาต้องอยู่ระหว่าง 5-3600 วินาที' })
+  @Max(3600, { message: 'เวลารอก่อนเริ่มโฆษณาต้องอยู่ระหว่าง 5-3600 วินาที' })
+  customerDisplayIdleSec?: number;
+
+  /** Customer display: keep showing ads beside the cart while a sale is in progress. */
+  @ValidateIf((o) => o.customerDisplayAdsDuringSale !== undefined)
+  @IsBoolean({ message: 'การเปิด/ปิดโฆษณาระหว่างขายไม่ถูกต้อง' })
+  customerDisplayAdsDuringSale?: boolean;
+
   /** What slips / A4 documents show ({ slip: { showAddress: false, ... }, a4: {...} }); null = defaults. */
   @ValidateIf((o) => o.receiptOptions !== undefined)
   @ValidateBy({
@@ -136,5 +148,5 @@ export const SETTINGS_FIELDS = [
   'storeName', 'branchName', 'storePhone', 'storeAddress', 'storeEmail', 'logoUrl', 'qrImageUrl', 'qrLabel',
   'taxId', 'receiptHeader', 'receiptFooter', 'vatRate', 'vatEnabled', 'pointsPerBaht', 'pointValue',
   'lowStockThreshold', 'allowDecimalQty', 'cashMovementApprovalLimit', 'loyaltyConfig',
-  'receiptOptions', 'supplierDocNameMode', 'posAskCustomerAtStart', 'walkInLevelNeedsDiscount', 'posPickMemberAfterSale', 'dashboardDueDays',
+  'receiptOptions', 'supplierDocNameMode', 'posAskCustomerAtStart', 'walkInLevelNeedsDiscount', 'posPickMemberAfterSale', 'customerDisplayIdleSec', 'customerDisplayAdsDuringSale', 'dashboardDueDays',
 ] as const;
