@@ -2,6 +2,7 @@
 
 import { DocNameModeToggle } from '@/components/common/DocNameModeToggle';
 import { OnlineShopSettings } from '@/components/settings/OnlineShopSettings';
+import { CustomerDisplaySettings } from '@/components/settings/CustomerDisplaySettings';
 import React, { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1308,6 +1309,8 @@ export default function SettingsPage() {
       )}
 
       {/* ─── ผู้ใช้และสิทธิ์ ─── */}
+      {activeTab === "customerDisplay" && <CustomerDisplaySettings />}
+
       {activeTab === "users" && (
         <div className="max-w-4xl space-y-4" role="tabpanel">
           {canAccessRoute(user, "/users") && (
