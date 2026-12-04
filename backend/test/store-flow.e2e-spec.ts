@@ -5401,6 +5401,21 @@ d('store flow (e2e)', () => {
       expect(events.length).toBeGreaterThan(0);
     });
 
+    it('over the upload limit: 413 with a Thai message and no temp file left; HEIC-branded files are refused', async () => {
+      const before = require('fs').readdirSync(dir).sort();
+      process.env.CUSTOMER_DISPLAY_MAX_UPLOAD_BYTES = String(64 * 1024);
+      try {
+        const r = await upload(A, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200 * 1024, 3)]), 'huge.png').expect(413);
+        expect(r.body.message).toBe('ไฟล์ต้องไม่เกิน 100MB');
+      } finally {
+        delete process.env.CUSTOMER_DISPLAY_MAX_UPLOAD_BYTES;
+      }
+      expect(require('fs').readdirSync(dir).sort()).toEqual(before);
+      const heic = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic'), Buffer.alloc(100)]);
+      await upload(A, heic, 'photo.mp4').expect(400);
+      expect(require('fs').readdirSync(dir).sort()).toEqual(before);
+    });
+
     it('list is open to any staff, order follows PUT order, PATCH validates, same file is shared', async () => {
       const second = (await upload(A, png2, 'two.png').expect(201)).body;
       const video = (await upload(A, mp4, 'v.mp4').expect(201)).body;
@@ -5446,6 +5461,8 @@ d('store flow (e2e)', () => {
       const bad = await http.get(url).set('Range', `bytes=${mp4.length + 10}-`).expect(416);
       expect(bad.headers['content-range']).toBe(`bytes */${mp4.length}`);
       await http.get(url).set('Range', 'bytes=abc').expect(416);
+      await http.get(url.replace(/h=[0-9a-f]{16}/, 'h=0000000000000000')).expect(404); // wrong content hash
+      await http.get(url.split('?')[0]).set('Range', 'bytes=0-1').expect(206); // no h is still fine
       await http.get(url).set('If-None-Match', full.headers.etag).expect(304);
       await http.get('/api/customer-display/media/does-not-exist/file').expect(404);
     });

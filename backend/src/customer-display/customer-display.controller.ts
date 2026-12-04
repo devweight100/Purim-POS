@@ -1,11 +1,39 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { BadRequestException, Body, CallHandler, ExecutionContext, Injectable, NestInterceptor, PayloadTooLargeException, Controller, Delete, Get, Param, Patch, Post, Put, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
-import { diskStorage } from 'multer';
+import multer, { diskStorage } from 'multer';
+import { from, Observable } from 'rxjs';
+import { mergeMap } from 'rxjs/operators';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
-import { CustomerDisplayService, MAX_VIDEO_BYTES, ensureMediaDir } from './customer-display.service';
+import { CustomerDisplayService, ensureMediaDir, maxUploadBytes } from './customer-display.service';
+
+/**
+ * multipart `file` to a temp file in the media dir (disk storage: a 100 MB video is never held in memory). Built per
+ * request so the limit follows the environment; multer's English errors become Thai ones (413 keeps its status).
+ */
+@Injectable()
+export class MediaUploadInterceptor implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const http = context.switchToHttp();
+    const upload = multer({
+      limits: { fileSize: maxUploadBytes(), files: 1 },
+      storage: diskStorage({
+        destination: (_req, _file, cb) => { try { cb(null, ensureMediaDir()); } catch (e) { cb(e as Error, ''); } },
+        filename: (_req, _file, cb) => cb(null, `.upload-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`),
+      }),
+    }).single('file');
+    return from(new Promise<void>((resolve, reject) => {
+      upload(http.getRequest(), http.getResponse(), (err: unknown) => {
+        if (!err) return resolve();
+        const code = (err as { code?: string }).code;
+        if (code === 'LIMIT_FILE_SIZE') return reject(new PayloadTooLargeException('ไฟล์ต้องไม่เกิน 100MB'));
+        if (err instanceof multer.MulterError) return reject(new BadRequestException('อัปโหลดไฟล์ไม่สำเร็จ'));
+        reject(err);
+      });
+    })).pipe(mergeMap(() => next.handle()));
+  }
+}
 
 export class UpdateMediaDto {
   @IsOptional() @IsInt() @Min(3) @Max(120) durationSec?: number;
@@ -31,15 +59,7 @@ export class CustomerDisplayController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN', 'MANAGER')
   @Post('media')
-  @UseInterceptors(
-    FileInterceptor('file', {
-      limits: { fileSize: MAX_VIDEO_BYTES, files: 1 },
-      storage: diskStorage({
-        destination: (_req, _file, cb) => { try { cb(null, ensureMediaDir()); } catch (e) { cb(e as Error, ''); } },
-        filename: (_req, _file, cb) => cb(null, `.upload-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`),
-      }),
-    }),
-  )
+  @UseInterceptors(MediaUploadInterceptor)
   async upload(@UploadedFile() file?: Express.Multer.File) {
     if (!file) throw new BadRequestException('ไม่พบไฟล์ที่อัปโหลด');
     // multer's name is latin1-decoded bytes; the owner's Thai file names arrive as UTF-8

@@ -8,6 +8,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { sniffMedia } from './media-sniff';
 
 export const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+/** Upload limit (CUSTOMER_DISPLAY_MAX_UPLOAD_BYTES lowers it, used by e2e). */
+export function maxUploadBytes(): number {
+  const n = Number(process.env.CUSTOMER_DISPLAY_MAX_UPLOAD_BYTES);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_VIDEO_BYTES) : MAX_VIDEO_BYTES;
+}
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 /** Where the ad files live: <install dir>/data/customer-display (CUSTOMER_DISPLAY_MEDIA_DIR overrides, used by e2e). */
@@ -71,6 +76,7 @@ export class CustomerDisplayService {
    * name / MIME), hashed from a stream, then renamed to <sha256>.<ext>; on any rejection the temp file is deleted.
    */
   async addFromTemp(tmpPath: string, originalName: string) {
+    let renamedTo: string | null = null;
     try {
       const size = (await fs.promises.stat(tmpPath)).size;
       const head = Buffer.alloc(16);
@@ -78,7 +84,7 @@ export class CustomerDisplayService {
       let n = 0;
       try { n = (await fh.read(head, 0, 16, 0)).bytesRead; } finally { await fh.close(); }
       const sniffed = sniffMedia(head.subarray(0, n));
-      if (!sniffed) throw new BadRequestException('รองรับเฉพาะรูป JPG / PNG / WebP และวิดีโอ MP4');
+      if (!sniffed) throw new BadRequestException('รองรับเฉพาะรูป JPG / PNG / WebP และวิดีโอ MP4 เท่านั้น');
       if (sniffed.kind === 'IMAGE' && size > MAX_IMAGE_BYTES) throw new BadRequestException('รูปต้องไม่เกิน 10MB');
       if (size > MAX_VIDEO_BYTES) throw new BadRequestException('ไฟล์ต้องไม่เกิน 100MB');
       const sha256 = await new Promise<string>((resolve, reject) => {
@@ -87,7 +93,7 @@ export class CustomerDisplayService {
       });
       const target = path.join(path.dirname(tmpPath), `${sha256}.${sniffed.ext}`);
       if (fs.existsSync(target)) await fs.promises.unlink(tmpPath);
-      else await fs.promises.rename(tmpPath, target);
+      else { await fs.promises.rename(tmpPath, target); renamedTo = target; }
       const last = await this.prisma.customerDisplayMedia.aggregate({ _max: { sortOrder: true } });
       const row = await this.prisma.customerDisplayMedia.create({
         data: {
@@ -104,6 +110,12 @@ export class CustomerDisplayService {
       return this.view(row);
     } catch (e) {
       await fs.promises.unlink(tmpPath).catch(() => undefined);
+      // the row was not created: do not leave the file we just moved into place behind (unless another row uses it)
+      if (renamedTo) {
+        const hash = path.basename(renamedTo).split('.')[0];
+        const used = await this.prisma.customerDisplayMedia.count({ where: { sha256: hash } }).catch(() => 1);
+        if (!used) await fs.promises.unlink(renamedTo).catch(() => undefined);
+      }
       throw e;
     }
   }

@@ -1,4 +1,4 @@
-import { Controller, Get, Headers, NotFoundException, Param, Res } from '@nestjs/common';
+import { Controller, Get, Headers, NotFoundException, Param, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import * as fs from 'fs';
 import { CustomerDisplayService, mediaFilePath } from './customer-display.service';
@@ -16,12 +16,13 @@ export class CustomerDisplayFilesController {
   @Get(':id/file')
   async file(
     @Param('id') id: string,
+    @Query('h') h: string | undefined,
     @Headers('range') range: string | undefined,
     @Headers('if-none-match') ifNoneMatch: string | undefined,
     @Res() res: Response,
   ) {
     const row = await this.service.find(id);
-    if (!row) throw new NotFoundException('ไม่พบสื่อ');
+    if (!row || (h !== undefined && h !== row.sha256.slice(0, 16))) throw new NotFoundException('ไม่พบสื่อ');
     const file = mediaFilePath(row);
     let size: number;
     try { size = (await fs.promises.stat(file)).size; } catch { throw new NotFoundException('ไม่พบไฟล์'); }

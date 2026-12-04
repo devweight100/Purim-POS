@@ -24,6 +24,11 @@ describe('sniffMedia', () => {
   it('content decides, not the file name: PNG bytes are PNG whatever the caller calls them', () => {
     expect(sniffMedia(pad([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))?.ext).toBe('png');
   });
+  it('MP4 brands: isom / mp42 are video; HEIC, AVIF and QuickTime headers are rejected', () => {
+    const ftyp = (brand: string) => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftyp' + brand), Buffer.alloc(16)]);
+    for (const b of ['isom', 'mp42', 'mp41', 'M4V ', 'dash']) expect(sniffMedia(ftyp(b))?.kind).toBe('VIDEO');
+    for (const b of ['heic', 'mif1', 'avif', 'qt  ', '3gp5']) expect(sniffMedia(ftyp(b))).toBeNull();
+  });
   it('random / text / short bytes are null', () => {
     expect(sniffMedia(Buffer.from('hello world, this is not media at all'))).toBeNull();
     expect(sniffMedia(Buffer.from([1, 2, 3]))).toBeNull();
