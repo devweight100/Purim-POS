@@ -29,8 +29,10 @@
             android:visibility="gone" />
 
         <TextView
+            android:id="@+id/setup_server_label"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:labelFor="@id/setup_server"
             android:text="@string/setup_server_label"
             android:textSize="16sp" />
 

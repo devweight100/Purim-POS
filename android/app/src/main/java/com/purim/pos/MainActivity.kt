@@ -17,6 +17,7 @@ import android.webkit.WebViewClient
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.purim.pos.bridge.BridgeDispatcher
@@ -24,6 +25,10 @@ import com.purim.pos.bridge.BridgeScript
 import com.purim.pos.bridge.NoCustomerDisplay
 import com.purim.pos.bridge.OriginRule
 import com.purim.pos.bridge.PosBridge
+import com.purim.pos.print.A4DialogPrinter
+import com.purim.pos.print.EscPosLanPrinter
+import com.purim.pos.print.PrintService
+import com.purim.pos.print.SlipRenderer
 import java.io.ByteArrayInputStream
 
 /**
@@ -74,8 +79,16 @@ class MainActivity : Activity() {
         val metrics = screenMetrics()
         view.setInitialScale(ViewportPolicy.initialScale(metrics.widthPixels, metrics.density))
 
+        // Task 13 replaces the LAN-only provider with the auto-detected / selected printer
+        val serverBaseUrl = { base.trimEnd('/') + "/" }
+        val printService = PrintService(
+            printer = { EscPosLanPrinter.fromConfig(store.getString(PosBridge.KEY_CONFIG)) },
+            slips = SlipRenderer(this, baseUrl = serverBaseUrl),
+            a4 = A4DialogPrinter(this, serverBaseUrl),
+            log = { Log.i(TAG, it) },
+        )
         val dispatcher = BridgeDispatcher(
-            handlers = PosBridge.coreHandlers(store) { view.post { view.reload() } },
+            handlers = PosBridge.coreHandlers(store) { view.post { view.reload() } } + printService.handlers(),
             display = NoCustomerDisplay { Log.i(TAG, it) },
             log = { Log.i(TAG, it) },
         )
@@ -118,6 +131,8 @@ class MainActivity : Activity() {
     private fun installMessageListener(view: WebView, dispatcher: BridgeDispatcher): Boolean {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
         WebViewCompat.addWebMessageListener(view, MESSAGE_OBJECT, rules) { _, message, sourceOrigin, isMainFrame, replyProxy ->
+            // an ArrayBuffer message has no string data: ignore it instead of crashing the activity
+            if (message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
             dispatcher.onMessage(message.data, isMainFrame, OriginRule.matches(rules, sourceOrigin.toString())) { reply ->
                 view.post { replyProxy.postMessage(reply) }
             }
