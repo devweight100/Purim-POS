@@ -4,7 +4,7 @@
 > จอแคชเชียร์ใช้หน้าขายเดิม จอลูกค้าแสดงรายการสินค้า รูป ยอดรวม และ QR พร้อมเพย์ตอนจ่ายเงิน ลูกค้ากดเบอร์สมาชิกเองได้แต่แคชเชียร์ต้องกดยืนยัน
 > ตอนว่างและระหว่างคิดเงินมีโฆษณา (รูป/วิดีโอ) ที่ร้านอัปโหลดเองจากหลังบ้าน
 
-Status: draft for owner approval · 2026-12-04
+Status: approved by the owner · 2026-12-04
 
 ---
 
@@ -128,7 +128,7 @@ snapshot (not deltas) on every relevant change, coalesced to at most one per ~50
 - `lines[]`: name, qty, unit name, unit price, line total, line discount note, `thumbUrl` (from the product the POS
   already has; `/api/product-images/:id?size=thumb` is public and cacheable)
 - `discount`, `total`, `itemCount`
-- `member`: `null` | `{ maskedName, points? }` | `{ pending: true }` | `{ notFound: true }`
+- `member`: `null` | `{ maskedName, points }` | `{ pending: true }` | `{ notFound: true }`
 - `payment`: `{ method: 'CASH', received, change }` | `{ method: 'QR', amount, qrPayload, accountName }`
   (payload built by the existing `promptPayOf` / `shared/src/promptpay.ts`, never by the display)
 - `ads`: playlist version id (see 6.5)
@@ -172,7 +172,7 @@ max 15). Submit → `memberRequest` → display shows "รอพนักงา�
 - exactly one match → a non-blocking confirm panel on the cashier screen: "ลูกค้าขอใช้สมาชิก: <full name> (<price
   level name>) · Enter = ยืนยัน · Esc = ไม่ใช้"; if a member is already on the bill: "เปลี่ยนจาก X เป็น Y";
 - Enter applies the member through the same code path as choosing them in the member picker (price level, points);
-  Esc rejects; the display shows "ใช้สมาชิกแล้ว: สมชาย ใ***" or "พนักงานไม่ได้ยืนยัน";
+  Esc rejects; the display shows "ใช้สมาชิกแล้ว: สมชาย ใ*** · แต้มสะสม 1,250 แต้ม" (points shown: owner's decision) or "พนักงานไม่ได้ยืนยัน";
 - **a scan while the panel is open goes to the cart as usual** (the panel must not take focus from the scan path; it
   is handled through `routeScan` rules, not as a modal dialog). The panel stays until Enter / Esc / bill finished;
 - one pending request at a time; a new request replaces the old; requests are ignored while in `payment` mode;
