@@ -162,6 +162,11 @@ class CustomerPresentation(
             currentUrl = url
         }
 
+        /** Fallback for a missed `hello` (script injected late on old WebViews): show the current state anyway. */
+        override fun onPageFinished(view: WebView, url: String?) {
+            if (OriginRule.matches(rules, url)) relay.replayLast()
+        }
+
         /** The customer screen never leaves the server origin (nobody can type a URL there, but links are refused too). */
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
             if (request.isForMainFrame) !OriginRule.matches(rules, request.url.toString()) else
@@ -200,8 +205,8 @@ class CustomerPresentation(
         private const val LEGACY_OBJECT = "PurimCustomer"
 
         /**
-         * A cached ad file as a WebView response. Range is served (206 + Content-Range), because the video element
-         * seeks with ranges; a malformed or multi-range header gets the whole file (200), an out-of-bounds one a 416.
+         * A cached ad file as a WebView response (200, full stream, Accept-Ranges: WebView answers the video element's
+         * Range requests from it with 206 itself); a single unsatisfiable range gets 416.
          */
         internal fun cachedResponse(file: java.io.File, rangeHeader: String?): WebResourceResponse? {
             val mime = MediaCache.mimeOf(file) ?: return null // unknown content: let the network answer
@@ -213,25 +218,13 @@ class CustomerPresentation(
                     ByteArrayInputStream(ByteArray(0)),
                 )
             }
-            val range = ByteRange.parse(rangeHeader, size)
-            return if (range == null) {
-                WebResourceResponse(
-                    mime, null, 200, "OK",
-                    mapOf("Accept-Ranges" to "bytes", "Content-Length" to size.toString(), "Cache-Control" to "no-store"),
-                    file.inputStream(),
-                )
-            } else {
-                WebResourceResponse(
-                    mime, null, 206, "Partial Content",
-                    mapOf(
-                        "Accept-Ranges" to "bytes",
-                        "Content-Range" to "bytes ${range.first}-${range.last}/$size",
-                        "Content-Length" to (range.last - range.first + 1).toString(),
-                        "Cache-Control" to "no-store",
-                    ),
-                    ByteRange.open(file, range),
-                )
-            }
+            // Always the whole file from offset 0: WebView applies the request's Range itself (it reads available()
+            // as the full size and skips to the start), so a pre-positioned or truncated stream would break seeking.
+            return WebResourceResponse(
+                mime, null, 200, "OK",
+                mapOf("Accept-Ranges" to "bytes", "Content-Length" to size.toString()),
+                file.inputStream(),
+            )
         }
     }
 }
@@ -254,6 +247,8 @@ class CustomerDisplayHost(
     private val handler = Handler(Looper.getMainLooper())
     private var presentation: CustomerPresentation? = null
     private var listening = false
+    private val backoff = RestartBackoff(now = { android.os.SystemClock.elapsedRealtime() })
+    private val delayedRefresh = Runnable { refresh() }
 
     @Volatile
     private var shown = false
@@ -264,7 +259,7 @@ class CustomerDisplayHost(
         override fun onDisplayAdded(displayId: Int) = refresh()
         override fun onDisplayRemoved(displayId: Int) = refresh()
         override fun onDisplayChanged(displayId: Int) {
-            if (displayId == presentation?.display?.displayId) refresh()
+            if (presentation == null || displayId == presentation?.display?.displayId) refresh()
         }
     }
 
@@ -279,6 +274,7 @@ class CustomerDisplayHost(
 
     /** Activity onStop / onDestroy: dismiss (destroys the customer WebView) and stop listening. */
     fun stop() {
+        handler.removeCallbacks(delayedRefresh)
         if (listening) {
             manager.unregisterDisplayListener(listener)
             listening = false
@@ -286,10 +282,16 @@ class CustomerDisplayHost(
         dismiss()
     }
 
-    /** Re-creates the presentation (renderer crash). */
+    /**
+     * Re-creates the presentation after a renderer crash, delayed with a growing backoff (2 s doubling to 60 s,
+     * reset after a quiet minute) so a page that crashes its renderer on load cannot loop.
+     */
     fun recreate() {
         dismiss()
-        refresh()
+        val delay = backoff.nextDelay()
+        log("display: customer screen restarts in $delay ms")
+        handler.removeCallbacks(delayedRefresh)
+        handler.postDelayed(delayedRefresh, delay)
     }
 
     private fun refresh() {

@@ -34,6 +34,7 @@ import com.purim.pos.display.CustomerDisplayHost
 import com.purim.pos.display.DisplayRelay
 import com.purim.pos.display.HttpDownloader
 import com.purim.pos.display.MediaCache
+import com.purim.pos.display.PrunePlanner
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -109,7 +110,15 @@ class MainActivity : Activity() {
         val mainHandler = Handler(Looper.getMainLooper())
         val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "purim-media").apply { isDaemon = true } }
         mediaExecutor = executor
-        val cache = MediaCache(File(filesDir, "ads"), rules, HttpDownloader(), executor, { Log.i(TAG, it) })
+        val cache = MediaCache(
+            File(filesDir, "ads"), rules, HttpDownloader(), executor, { Log.i(TAG, it) },
+            maxTotalBytes = minOf(MAX_CACHE_BYTES, filesDir.usableSpace / 4),
+        )
+        val pruner = PrunePlanner(
+            executor = executor,
+            schedule = { delayMs, task -> mainHandler.postDelayed(task, delayMs) },
+            prune = { cache.prune(it) },
+        )
         // set below, once the dispatcher exists; both are only used after onCreate returns
         lateinit var dispatcher: BridgeDispatcher
         val host = arrayOfNulls<CustomerDisplayHost>(1)
@@ -117,7 +126,7 @@ class MainActivity : Activity() {
             post = { mainHandler.post(it) },
             log = { Log.i(TAG, it) },
             availability = { host[0]?.available() == true },
-            onSnapshot = { json -> MediaCache.hashesFromSnapshot(json)?.let { cache.pruneAsync(it) } },
+            onSnapshot = pruner::onSnapshot,
         )
         relay.cashierSink = { json ->
             runCatching { JSONObject(json) }.getOrNull()?.let { dispatcher.postToPage(JSONObject().put("t", "displayEvent").put("event", it)) }
@@ -340,6 +349,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val TAG = "PurimPOS"
+        private const val MAX_CACHE_BYTES = 2L * 1024 * 1024 * 1024
         private const val CORNER_DP = 72f
         private const val SETTINGS_HOLD_MS = 3000L
 

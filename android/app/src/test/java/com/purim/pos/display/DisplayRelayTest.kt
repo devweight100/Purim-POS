@@ -123,6 +123,16 @@ class DisplayRelayTest {
     }
 
     @Test
+    fun replayLastPushesTheNewestSnapshotAgain() {
+        relay.publish(snap(1))
+        drain()
+        relay.customerSink = { toCustomer += it }
+        relay.replayLast()
+        drain()
+        assertEquals(listOf(snap(1)), toCustomer)
+    }
+
+    @Test
     fun noSinkIsFine() {
         relay.publish(snap(1))
         relay.fromCustomer(hello)

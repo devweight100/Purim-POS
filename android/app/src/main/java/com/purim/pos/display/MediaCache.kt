@@ -3,12 +3,11 @@ package com.purim.pos.display
 import com.purim.pos.bridge.OriginRule
 import java.io.Closeable
 import java.io.File
-import java.io.FilterInputStream
 import java.io.InputStream
-import java.io.RandomAccessFile
 import java.net.URI
 import java.security.MessageDigest
 import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 import org.json.JSONObject
 
 /** An open HTTP body: declared length (-1 unknown), the stream, and how to release the connection. */
@@ -44,6 +43,8 @@ class MediaCache(
     private val executor: Executor,
     private val log: (String) -> Unit,
     private val maxBytes: Long = MAX_FILE_BYTES,
+    /** Cap on all cached files together; a download that would pass it is skipped. */
+    private val maxTotalBytes: Long = Long.MAX_VALUE,
 ) {
     private val inFlight = HashSet<String>()
 
@@ -63,14 +64,18 @@ class MediaCache(
         val h = hashIfAllowed(url) ?: return
         if (File(dir, h).isFile) return
         synchronized(inFlight) { if (!inFlight.add(h)) return }
-        executor.execute {
-            try {
-                download(url, h)
-            } catch (e: Exception) {
-                log("media: download failed (${e.javaClass.simpleName})")
-            } finally {
-                synchronized(inFlight) { inFlight.remove(h) }
+        try {
+            executor.execute {
+                try {
+                    download(url, h)
+                } catch (e: Exception) {
+                    log("media: download failed (${e.javaClass.simpleName})")
+                } finally {
+                    synchronized(inFlight) { inFlight.remove(h) }
+                }
             }
+        } catch (_: RejectedExecutionException) { // shut down with the activity
+            synchronized(inFlight) { inFlight.remove(h) }
         }
     }
 
@@ -84,8 +89,7 @@ class MediaCache(
         }
     }
 
-    /** Prunes on the executor (the file listing and deletes stay off the calling thread). */
-    fun pruneAsync(keep: Set<String>) = executor.execute { prune(keep) }
+    private fun cachedBytes(): Long = dir.listFiles()?.filter { HASH_RE.matches(it.name) }?.sumOf { it.length() } ?: 0L
 
     private fun hashIfAllowed(url: String): String? {
         if (!OriginRule.matches(rules, url)) return null
@@ -100,6 +104,11 @@ class MediaCache(
                     log("media: $h is ${d.contentLength} bytes, over the cap; not cached")
                     return
                 }
+                val used = cachedBytes()
+                if (used + maxOf(d.contentLength, 0L) > maxTotalBytes) {
+                    log("media: $h would pass the cache size cap; not cached")
+                    return
+                }
                 val digest = MessageDigest.getInstance("SHA-256")
                 var total = 0L
                 part.outputStream().use { out ->
@@ -108,8 +117,8 @@ class MediaCache(
                         val n = d.stream.read(buf)
                         if (n < 0) break
                         total += n
-                        if (total > maxBytes) {
-                            log("media: $h grew past the cap; not cached")
+                        if (total > maxBytes || used + total > maxTotalBytes) {
+                            log("media: $h grew past a size cap; not cached")
                             return
                         }
                         digest.update(buf, 0, n)
@@ -182,63 +191,112 @@ class MediaCache(
 }
 
 /**
- * HTTP byte ranges for serving a cached file to a `<video>` element (seeking needs 206). Only a single
- * `bytes=a-b` / `a-` / `-n` range is honoured; multi-range or malformed headers get the whole file (RFC 9110 allows
- * ignoring Range).
+ * Range handling for cached ad files. WebView applies a request's Range itself to a shouldInterceptRequest response
+ * (Chromium reads `available()` as the full size and skips to the start offset), so the cached file is always handed
+ * over as a whole stream from offset 0 with Accept-Ranges; the only thing decided here is a malformed-but-single range
+ * that can never be satisfied, which is answered with 416.
  */
 object ByteRange {
     private val RE = Regex("^bytes=([0-9]*)-([0-9]*)$")
 
-    /** The inclusive range to serve of a [size]-byte file, or null for "serve it all" (also when unsatisfiable). */
-    fun parse(header: String?, size: Long): LongRange? {
-        val m = RE.matchEntire(header?.trim() ?: return null) ?: return null
-        val first = m.groupValues[1]
-        val last = m.groupValues[2]
-        if (size <= 0 || (first.isEmpty() && last.isEmpty())) return null
-        val start: Long
-        val end: Long
-        if (first.isEmpty()) {
-            val suffix = last.toLongOrNull() ?: return null
-            if (suffix == 0L) return null
-            start = maxOf(0L, size - suffix)
-            end = size - 1
-        } else {
-            start = first.toLongOrNull() ?: return null
-            end = if (last.isEmpty()) size - 1 else minOf(last.toLongOrNull() ?: return null, size - 1)
-        }
-        return if (start in 0..end) start..end else null
-    }
-
-    /** True when the header is a single well-formed range that starts past the end or is inverted (answer 416). */
+    /** True for a single well-formed range that starts past the end, is inverted, or is an empty suffix (`-0`). */
     fun isUnsatisfiable(header: String?, size: Long): Boolean {
         val m = RE.matchEntire(header?.trim() ?: return false) ?: return false
-        val first = m.groupValues[1].toLongOrNull() ?: return false
-        val last = m.groupValues[2].toLongOrNull()
+        val firstText = m.groupValues[1]
+        val lastText = m.groupValues[2]
+        if (firstText.isEmpty()) return lastText.toLongOrNull() == 0L
+        val first = firstText.toLongOrNull() ?: return false
+        val last = lastText.toLongOrNull()
         return first >= size || (last != null && last < first)
     }
+}
 
-    /** A stream of exactly [range] of [file]; closing it closes the file. */
-    fun open(file: File, range: LongRange): InputStream {
-        val raf = RandomAccessFile(file, "r")
-        raf.seek(range.first)
-        var left = range.last - range.first + 1
-        return object : FilterInputStream(null) {
-            override fun read(): Int {
-                if (left <= 0) return -1
-                val v = raf.read()
-                if (v >= 0) left--
-                return v
+/**
+ * Decides when the media cache is pruned. A snapshot's ad hashes are extracted on [executor] (never on the caller's
+ * thread; snapshots arrive up to 20 per second and only the newest is parsed). Pruning waits until the keep-set has
+ * been the same for [stableMs], skips a set equal to the last pruned one, and never prunes on an empty set: the
+ * startup snapshot carries `ads.items = []` before the playlist is fetched, which must not wipe the cache.
+ * (Consequence: removing every ad leaves the old files until another set is published or the app data is cleared.)
+ */
+class PrunePlanner(
+    private val executor: Executor,
+    /** Runs the task after the delay (any thread). */
+    private val schedule: (delayMs: Long, task: () -> Unit) -> Unit,
+    private val prune: (Set<String>) -> Unit,
+    private val stableMs: Long = STABLE_MS,
+) {
+    private val latest = java.util.concurrent.atomic.AtomicReference<String?>(null)
+    private val queued = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var pending: Set<String>? = null
+    private var lastPruned: Set<String>? = null
+    private var generation = 0
+
+    fun onSnapshot(json: String) {
+        latest.set(json)
+        if (!queued.compareAndSet(false, true)) return
+        try {
+            executor.execute {
+                queued.set(false)
+                val j = latest.getAndSet(null) ?: return@execute
+                MediaCache.hashesFromSnapshot(j)?.let { offer(it) }
             }
-
-            override fun read(b: ByteArray, off: Int, len: Int): Int {
-                if (left <= 0) return -1
-                val n = raf.read(b, off, minOf(len.toLong(), left).toInt())
-                if (n > 0) left -= n
-                return n
-            }
-
-            override fun available(): Int = minOf(left, Int.MAX_VALUE.toLong()).toInt()
-            override fun close() = raf.close()
+        } catch (_: RejectedExecutionException) {
+            queued.set(false)
         }
+    }
+
+    internal fun offer(keep: Set<String>) {
+        val gen: Int
+        synchronized(this) {
+            if (keep.isEmpty()) return
+            if (keep == lastPruned) {
+                pending = null
+                generation++
+                return
+            }
+            if (keep == pending) return
+            pending = keep
+            gen = ++generation
+        }
+        try {
+            schedule(stableMs) {
+                try {
+                    executor.execute { fire(gen) }
+                } catch (_: RejectedExecutionException) {
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+        }
+    }
+
+    private fun fire(gen: Int) {
+        val keep = synchronized(this) {
+            if (gen != generation) return
+            pending?.also { lastPruned = it; pending = null }
+        } ?: return
+        prune(keep)
+    }
+
+    companion object {
+        const val STABLE_MS = 60_000L
+    }
+}
+
+/** Delay before re-creating the customer screen after its renderer died: doubles per crash, resets after a quiet minute. */
+class RestartBackoff(
+    private val now: () -> Long,
+    private val initialMs: Long = 2_000,
+    private val maxMs: Long = 60_000,
+    private val stableMs: Long = 60_000,
+) {
+    private var next = initialMs
+    private var last = Long.MIN_VALUE
+
+    @Synchronized
+    fun nextDelay(): Long {
+        val t = now()
+        if (last != Long.MIN_VALUE && t - last >= stableMs) next = initialMs
+        last = t
+        return next.also { next = minOf(next * 2, maxMs) }
     }
 }

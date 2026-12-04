@@ -147,3 +147,22 @@ A missing vendor service is never a crash: status -> `PrinterStatus.Error("à¹„à¸
   rule is enforced in code: `ServerConfig.isCleartextAllowed` (http only to 10/8, 172.16/12, 192.168/16, 127/8,
   `localhost`, single-label PC names (not numbers), `*.local`, IPv6 ::1 / fc00::/7 / fe80::/10). The setup screen refuses an `http://` address outside the LAN and
   the WebView blocks any cleartext request to a non-LAN host.
+
+### Customer display (`display/`)
+
+- The second screen is a `Presentation` on the first presentation display showing `<server>/customer-display`. Its
+  WebView gets only `customerDisplay.send` (`assets/customer-shim.js`; same origin rule, main frame only), no print,
+  drawer, config or update methods. The window is not focusable so the cashier keeps keyboard / scanner / IME focus.
+- `DisplayRelay` keeps the newest snapshot and replays it on the customer page's `hello` and when its page finishes
+  loading. Messages over 512 KB are dropped.
+- `MediaCache` stores ad files in `filesDir/ads/<h>` (`h` = first 16 hex of the sha256, verified after download; total
+  cap = min(2 GB, 25% of free space)). Cached files are returned to the WebView as a whole 200 stream from offset 0
+  with `Accept-Ranges`: WebView applies the video element's Range itself, so never return a pre-positioned stream.
+  Pruning happens only after the ad set has been stable for 60 s and never on an empty set (the startup snapshot has
+  `ads.items = []`).
+- Both WebViews share the app's single WebView renderer process: a renderer crash is reported to both; the customer
+  screen is re-created with a 2 s doubling backoff (max 60 s), the cashier screen recreates its activity.
+- Device checklist: on a WebView without `DOCUMENT_START_SCRIPT` the bridge shims are injected from `onPageStarted`
+  and can run after the page's first scripts (cashier: `electronAPI` read lazily; customer: the page's `hello` may be
+  lost, so the snapshot is also pushed at `onPageFinished`). Verify the customer screen fills on such a device, then
+  plug / unplug the second display, and seek inside an ad video.

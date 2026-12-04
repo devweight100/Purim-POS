@@ -180,30 +180,141 @@ class MediaCacheTest {
     }
 
     @Test
-    fun rangeParsing() {
-        assertEquals(0L..99L, ByteRange.parse("bytes=0-99", 1000))
-        assertEquals(500L..999L, ByteRange.parse("bytes=500-", 1000))
-        assertEquals(900L..999L, ByteRange.parse("bytes=-100", 1000))
-        assertEquals(0L..999L, ByteRange.parse("bytes=0-5000", 1000))
-        assertEquals(0L..999L, ByteRange.parse("bytes=-5000", 1000))
-        assertNull(ByteRange.parse(null, 1000))
-        assertNull("multi-range: answer with the whole file", ByteRange.parse("bytes=0-1,5-9", 1000))
-        assertNull(ByteRange.parse("bytes=abc", 1000))
-        assertNull(ByteRange.parse("items=0-1", 1000))
-    }
-
-    @Test
     fun rangeOutOfBoundsIsUnsatisfiable() {
         assertTrue(ByteRange.isUnsatisfiable("bytes=1000-1010", 1000))
         assertTrue(ByteRange.isUnsatisfiable("bytes=5-2", 1000))
+        assertTrue("an empty suffix", ByteRange.isUnsatisfiable("bytes=-0", 1000))
         assertFalse(ByteRange.isUnsatisfiable("bytes=0-1", 1000))
+        assertFalse(ByteRange.isUnsatisfiable("bytes=-100", 1000))
+        assertFalse(ByteRange.isUnsatisfiable("bytes=0-", 1000))
         assertFalse(ByteRange.isUnsatisfiable(null, 1000))
+        assertFalse(ByteRange.isUnsatisfiable("bytes=abc", 1000))
     }
 
     @Test
-    fun boundedStreamServesExactlyTheRange() {
-        val f = File(dir, "r").also { it.writeBytes(ByteArray(100) { i -> i.toByte() }) }
-        val bytes = ByteRange.open(f, 10L..19L).use { it.readBytes() }
-        assertArrayEquals(ByteArray(10) { i -> (10 + i).toByte() }, bytes)
+    fun totalCapSkipsADownloadThatWouldPassIt() {
+        val first = "first file".toByteArray()
+        val second = "second file".toByteArray()
+        val c = MediaCache(dir, rules, downloader, { it.run() }, { logs += it }, maxTotalBytes = (first.size + second.size - 1).toLong())
+        body = first
+        c.ensureDownload(urlFor(sha16(first)))
+        assertNotNull(c.cachedFile(urlFor(sha16(first))))
+        body = second
+        c.ensureDownload(urlFor(sha16(second)))
+        assertNull(c.cachedFile(urlFor(sha16(second))))
+        assertEquals(listOf(sha16(first)), dir.list()!!.toList())
+    }
+
+    @Test
+    fun totalCapAlsoStopsALyingStream() {
+        body = ByteArray(500) { 1 }
+        declaredLength = 1
+        val c = MediaCache(dir, rules, downloader, { it.run() }, { logs += it }, maxTotalBytes = 100)
+        c.ensureDownload(urlFor(sha16(body)))
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
+    }
+
+    @Test
+    fun executorShutdownDoesNotThrowAndAllowsALaterRetry() {
+        body = "abc".toByteArray()
+        var reject = true
+        val c = MediaCache(dir, rules, downloader, { if (reject) throw java.util.concurrent.RejectedExecutionException() else it.run() }, { logs += it })
+        c.ensureDownload(urlFor(sha16(body)))
+        reject = false
+        c.ensureDownload(urlFor(sha16(body)))
+        assertNotNull("inFlight was cleared by the rejected attempt", c.cachedFile(urlFor(sha16(body))))
+    }
+}
+
+class PrunePlannerTest {
+    private val pruned = mutableListOf<Set<String>>()
+    private val scheduled = mutableListOf<Pair<Long, () -> Unit>>()
+    private val planner = PrunePlanner({ it.run() }, { d, t -> scheduled += d to t }, { pruned += it })
+    private fun snap(vararg h: String) =
+        """{"ads":{"items":[${h.joinToString(",") { """{"url":"/api/customer-display/media/a/file?h=$it"}""" }}]}}"""
+    private fun runScheduled() {
+        val all = scheduled.toList()
+        scheduled.clear()
+        all.forEach { it.second() }
+    }
+
+    @Test
+    fun emptyKeepSetNeverPrunesOrSchedules() {
+        planner.onSnapshot(snap())
+        assertTrue(scheduled.isEmpty())
+        assertTrue(pruned.isEmpty())
+    }
+
+    @Test
+    fun prunesOnlyAfterTheSetHasBeenStableForTheDelay() {
+        planner.onSnapshot(snap("0123456789abcdef"))
+        assertEquals(60_000L, scheduled.single().first)
+        assertTrue(pruned.isEmpty())
+        runScheduled()
+        assertEquals(listOf(setOf("0123456789abcdef")), pruned)
+    }
+
+    @Test
+    fun aChangedSetSupersedesThePendingPrune() {
+        planner.onSnapshot(snap("0123456789abcdef"))
+        planner.onSnapshot(snap("0123456789abcdef", "fedcba9876543210"))
+        runScheduled()
+        assertEquals(listOf(setOf("0123456789abcdef", "fedcba9876543210")), pruned)
+    }
+
+    @Test
+    fun theSameSetIsNotScheduledTwiceNorPrunedAgain() {
+        planner.onSnapshot(snap("0123456789abcdef"))
+        planner.onSnapshot(snap("0123456789abcdef"))
+        assertEquals(1, scheduled.size)
+        runScheduled()
+        planner.onSnapshot(snap("0123456789abcdef"))
+        assertTrue(scheduled.isEmpty())
+        assertEquals(1, pruned.size)
+    }
+
+    @Test
+    fun anEmptyStartupSnapshotDoesNotCancelThePendingSet() {
+        planner.onSnapshot(snap("0123456789abcdef"))
+        planner.onSnapshot(snap())
+        runScheduled()
+        assertEquals(1, pruned.size)
+    }
+
+    @Test
+    fun snapshotsAreParsedOnTheExecutorNotTheCaller() {
+        val queued = ArrayDeque<Runnable>()
+        val p = PrunePlanner({ queued.addLast(it) }, { d, t -> scheduled += d to t }, { pruned += it })
+        p.onSnapshot(snap("0123456789abcdef"))
+        p.onSnapshot(snap("fedcba9876543210"))
+        assertEquals("one parse task for a burst", 1, queued.size)
+        assertTrue(scheduled.isEmpty())
+        queued.removeFirst().run()
+        assertEquals(1, scheduled.size) // only the newest snapshot was parsed
+    }
+
+    @Test
+    fun rejectedExecutorIsIgnored() {
+        val p = PrunePlanner({ throw java.util.concurrent.RejectedExecutionException() }, { _, _ -> }, { pruned += it })
+        p.onSnapshot(snap("0123456789abcdef"))
+        assertTrue(pruned.isEmpty())
+    }
+}
+
+class RestartBackoffTest {
+    @Test
+    fun doublesToTheCapAndResetsAfterAQuietMinute() {
+        var t = 0L
+        val b = RestartBackoff({ t })
+        assertEquals(2_000L, b.nextDelay())
+        t += 1_000
+        assertEquals(4_000L, b.nextDelay())
+        t += 1_000
+        assertEquals(8_000L, b.nextDelay())
+        repeat(4) { t += 1_000; b.nextDelay() }
+        t += 1_000
+        assertEquals(60_000L, b.nextDelay())
+        t += 61_000
+        assertEquals(2_000L, b.nextDelay())
     }
 }

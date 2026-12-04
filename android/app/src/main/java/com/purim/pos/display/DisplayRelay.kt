@@ -45,6 +45,12 @@ class DisplayRelay(
         post { customerSink?.invoke(snapshotJson) }
     }
 
+    /** Pushes the newest snapshot to the customer page again (its page finished loading: covers a missed hello). */
+    fun replayLast() {
+        val snapshot = lastSnapshotJson ?: return
+        post { customerSink?.invoke(snapshot) }
+    }
+
     /** The cashier page has no reason to inject events into itself: ignored. */
     override fun send(eventJson: String) {
         log("display: send from the cashier page ignored")
