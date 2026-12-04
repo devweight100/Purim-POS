@@ -24,13 +24,20 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.purim.pos.bridge.BridgeDispatcher
 import com.purim.pos.bridge.BridgeScript
-import com.purim.pos.bridge.NoCustomerDisplay
 import com.purim.pos.bridge.OriginRule
 import com.purim.pos.bridge.PosBridge
 import com.purim.pos.print.A4DialogPrinter
 import com.purim.pos.print.PrinterProvider
 import com.purim.pos.print.PrintService
 import com.purim.pos.print.SlipRenderer
+import com.purim.pos.display.CustomerDisplayHost
+import com.purim.pos.display.DisplayRelay
+import com.purim.pos.display.HttpDownloader
+import com.purim.pos.display.MediaCache
+import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import android.os.Handler
 import android.os.Looper
@@ -43,6 +50,8 @@ import android.os.Looper
 class MainActivity : Activity() {
     private var webView: WebView? = null
     private var printService: PrintService? = null
+    private var displayHost: CustomerDisplayHost? = null
+    private var mediaExecutor: ExecutorService? = null
     private lateinit var rules: Set<String>
     private val settingsHandler = Handler(Looper.getMainLooper())
     private val openSettings = Runnable { startActivity(SettingsActivity.intent(this)) }
@@ -97,11 +106,39 @@ class MainActivity : Activity() {
             log = { Log.i(TAG, it) },
         )
         this.printService = printService
-        val dispatcher = BridgeDispatcher(
+        val mainHandler = Handler(Looper.getMainLooper())
+        val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "purim-media").apply { isDaemon = true } }
+        mediaExecutor = executor
+        val cache = MediaCache(File(filesDir, "ads"), rules, HttpDownloader(), executor, { Log.i(TAG, it) })
+        // set below, once the dispatcher exists; both are only used after onCreate returns
+        lateinit var dispatcher: BridgeDispatcher
+        val host = arrayOfNulls<CustomerDisplayHost>(1)
+        val relay = DisplayRelay(
+            post = { mainHandler.post(it) },
+            log = { Log.i(TAG, it) },
+            availability = { host[0]?.available() == true },
+            onSnapshot = { json -> MediaCache.hashesFromSnapshot(json)?.let { cache.pruneAsync(it) } },
+        )
+        relay.cashierSink = { json ->
+            runCatching { JSONObject(json) }.getOrNull()?.let { dispatcher.postToPage(JSONObject().put("t", "displayEvent").put("event", it)) }
+        }
+        dispatcher = BridgeDispatcher(
             handlers = PosBridge.coreHandlers(store) { view.post { view.reload() } } + printService.handlers(),
-            display = NoCustomerDisplay { Log.i(TAG, it) },
+            display = relay,
             log = { Log.i(TAG, it) },
         )
+        host[0] = CustomerDisplayHost(
+            activity = this,
+            pageUrl = base.trimEnd('/') + "/customer-display",
+            rules = rules,
+            relay = relay,
+            cache = cache,
+            onAvailabilityChanged = {
+                dispatcher.postToPage(JSONObject().put("t", "display").put("available", relay.available()))
+            },
+            log = { Log.i(TAG, it) },
+        )
+        displayHost = host[0]
         val messageListener = installMessageListener(view, dispatcher)
         if (!messageListener) {
             Log.w(TAG, "WEB_MESSAGE_LISTENER unsupported: bridge messages go through PurimNative.postMessage")
@@ -191,6 +228,16 @@ class MainActivity : Activity() {
         // otherwise stay: Back must never close the cashier screen
     }
 
+    override fun onResume() {
+        super.onResume()
+        displayHost?.start()
+    }
+
+    override fun onStop() {
+        displayHost?.stop() // dismisses the presentation, which destroys the customer WebView
+        super.onStop()
+    }
+
     override fun onPause() {
         settingsHandler.removeCallbacks(openSettings) // a pending 3 s press must not fire into another screen
         super.onPause()
@@ -199,6 +246,10 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         settingsHandler.removeCallbacks(openSettings)
         if (isFinishing) PrinterProvider.get(this).release()
+        displayHost?.stop()
+        displayHost = null
+        mediaExecutor?.shutdown()
+        mediaExecutor = null
         printService?.shutdown()
         printService = null
         webView?.apply {

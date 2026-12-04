@@ -1,0 +1,209 @@
+package com.purim.pos.display
+
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class MediaCacheTest {
+    private lateinit var dir: File
+    private val logs = mutableListOf<String>()
+    private val opened = mutableListOf<String>()
+    private var body = ByteArray(0)
+    private var declaredLength: Long? = null
+    private var fail = false
+    private val rules = setOf("http://192.168.1.10:3000")
+
+    private fun sha16(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }.take(16)
+
+    private val downloader = Downloader { url ->
+        opened += url
+        if (fail) throw IOException("boom")
+        Download(declaredLength ?: body.size.toLong(), ByteArrayInputStream(body)) {}
+    }
+
+    private fun cache(max: Long = 1000) = MediaCache(dir, rules, downloader, { it.run() }, { logs += it }, max)
+
+    @Before
+    fun setUp() {
+        dir = File.createTempFile("ads", "").also { it.delete(); it.mkdirs() }
+    }
+
+    @After
+    fun tearDown() {
+        dir.deleteRecursively()
+    }
+
+    private fun urlFor(h: String, origin: String = "http://192.168.1.10:3000") = "$origin/api/customer-display/media/abc123/file?h=$h"
+
+    @Test
+    fun hashFromUrlParsesAMediaFileUrl() {
+        assertEquals("0123456789abcdef", MediaCache.hashFromUrl(urlFor("0123456789abcdef")))
+        assertEquals("0123456789abcdef", MediaCache.hashFromUrl("/api/customer-display/media/x-1/file?h=0123456789abcdef"))
+        assertEquals("0123456789abcdef", MediaCache.hashFromUrl("/api/customer-display/media/x/file?a=1&h=0123456789abcdef"))
+    }
+
+    @Test
+    fun hashFromUrlRejectsAnythingElse() {
+        assertNull(MediaCache.hashFromUrl(urlFor("0123456789abcde"))) // 15
+        assertNull(MediaCache.hashFromUrl(urlFor("0123456789abcdef0"))) // 17
+        assertNull(MediaCache.hashFromUrl(urlFor("0123456789ABCDEF"))) // upper case is not what the backend sends
+        assertNull(MediaCache.hashFromUrl(urlFor("../../../etc/passw")))
+        assertNull(MediaCache.hashFromUrl(urlFor("..%2f..%2f..%2fabcd")))
+        assertNull(MediaCache.hashFromUrl("http://h/api/customer-display/media/abc/file"))
+        assertNull(MediaCache.hashFromUrl("http://h/api/other/media/abc/file?h=0123456789abcdef"))
+        assertNull(MediaCache.hashFromUrl("http://h/api/customer-display/media/abc/thumb?h=0123456789abcdef"))
+        assertNull(MediaCache.hashFromUrl("http://h/api/customer-display/media/../file?h=0123456789abcdef"))
+        assertNull(MediaCache.hashFromUrl("::::"))
+    }
+
+    @Test
+    fun hashesFromSnapshotReadsAdsItems() {
+        val json = """{"v":1,"ads":{"items":[{"id":"a","url":"/api/customer-display/media/a/file?h=0123456789abcdef"},
+            {"id":"b","url":"/api/customer-display/media/b/file?h=fedcba9876543210"},{"id":"c","url":"junk"}]}}"""
+        assertEquals(setOf("0123456789abcdef", "fedcba9876543210"), MediaCache.hashesFromSnapshot(json))
+        assertEquals(emptySet<String>(), MediaCache.hashesFromSnapshot("""{"ads":{"items":[]}}"""))
+        assertNull(MediaCache.hashesFromSnapshot("not json"))
+        assertNull(MediaCache.hashesFromSnapshot("""{"v":1}"""))
+    }
+
+    @Test
+    fun missingFilePassesThroughAndDownloadsAndVerifiesTheHash() {
+        body = "hello video".toByteArray()
+        val h = sha16(body)
+        val c = cache()
+        assertNull(c.cachedFile(urlFor(h)))
+        c.ensureDownload(urlFor(h))
+        val f = c.cachedFile(urlFor(h))
+        assertNotNull(f)
+        assertEquals(File(dir, h), f)
+        assertArrayEquals(body, f!!.readBytes())
+        assertEquals(listOf(h), dir.list()!!.toList())
+        c.ensureDownload(urlFor(h))
+        assertEquals("a cached file is not downloaded again", 1, opened.size)
+    }
+
+    @Test
+    fun hashMismatchIsDiscarded() {
+        body = "tampered".toByteArray()
+        val h = "0123456789abcdef"
+        val c = cache()
+        c.ensureDownload(urlFor(h))
+        assertNull(c.cachedFile(urlFor(h)))
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
+    }
+
+    @Test
+    fun otherOriginIsNeverFetched() {
+        body = "x".toByteArray()
+        val c = cache()
+        c.ensureDownload(urlFor(sha16(body), origin = "http://evil.example:3000"))
+        assertTrue(opened.isEmpty())
+        assertNull(c.cachedFile(urlFor(sha16(body), origin = "http://evil.example:3000")))
+    }
+
+    @Test
+    fun declaredOversizeIsNotDownloaded() {
+        body = ByteArray(10)
+        declaredLength = 1001
+        val c = cache(max = 1000)
+        c.ensureDownload(urlFor(sha16(body)))
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
+    }
+
+    @Test
+    fun streamLongerThanTheCapIsAbortedAndLeavesNoFile() {
+        body = ByteArray(2000) { 7 }
+        declaredLength = 10 // a lying server
+        val c = cache(max = 1000)
+        c.ensureDownload(urlFor(sha16(body)))
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
+    }
+
+    @Test
+    fun failedDownloadLeavesNothingAndCanRetry() {
+        body = "abc".toByteArray()
+        fail = true
+        val c = cache()
+        c.ensureDownload(urlFor(sha16(body)))
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
+        fail = false
+        c.ensureDownload(urlFor(sha16(body)))
+        assertNotNull(c.cachedFile(urlFor(sha16(body))))
+    }
+
+    @Test
+    fun invalidHashNeverTouchesTheFilesystem() {
+        val c = cache()
+        c.ensureDownload(urlFor("../../evil"))
+        assertNull(c.cachedFile(urlFor("../../evil")))
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun pruneDeletesOthersOnly() {
+        val keep = "0123456789abcdef"
+        val drop = "fedcba9876543210"
+        File(dir, keep).writeText("k")
+        File(dir, drop).writeText("d")
+        File(dir, "notes.txt").writeText("foreign")
+        cache().prune(setOf(keep))
+        assertTrue(File(dir, keep).exists())
+        assertFalse(File(dir, drop).exists())
+        assertTrue("files that are not cache entries are left alone", File(dir, "notes.txt").exists())
+    }
+
+    @Test
+    fun startupRemovesStalePartFiles() {
+        File(dir, "0123456789abcdef.part").writeText("half")
+        cache()
+        assertFalse(File(dir, "0123456789abcdef.part").exists())
+    }
+
+    @Test
+    fun mimeIsSniffedFromTheFileHeader() {
+        fun mime(bytes: ByteArray) = File(dir, "f").also { it.writeBytes(bytes) }.let { MediaCache.mimeOf(it) }
+        assertEquals("image/png", mime(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0, 0, 0, 0, 0, 0, 0, 0)))
+        assertEquals("image/jpeg", mime(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0, 0, 0, 0, 0, 0, 0, 0)))
+        assertEquals("image/webp", mime("RIFF\u0000\u0000\u0000\u0000WEBP".toByteArray(Charsets.ISO_8859_1)))
+        assertEquals("video/mp4", mime("\u0000\u0000\u0000\u0018ftypmp42".toByteArray(Charsets.ISO_8859_1)))
+        assertNull(mime("garbage-bytes".toByteArray()))
+    }
+
+    @Test
+    fun rangeParsing() {
+        assertEquals(0L..99L, ByteRange.parse("bytes=0-99", 1000))
+        assertEquals(500L..999L, ByteRange.parse("bytes=500-", 1000))
+        assertEquals(900L..999L, ByteRange.parse("bytes=-100", 1000))
+        assertEquals(0L..999L, ByteRange.parse("bytes=0-5000", 1000))
+        assertEquals(0L..999L, ByteRange.parse("bytes=-5000", 1000))
+        assertNull(ByteRange.parse(null, 1000))
+        assertNull("multi-range: answer with the whole file", ByteRange.parse("bytes=0-1,5-9", 1000))
+        assertNull(ByteRange.parse("bytes=abc", 1000))
+        assertNull(ByteRange.parse("items=0-1", 1000))
+    }
+
+    @Test
+    fun rangeOutOfBoundsIsUnsatisfiable() {
+        assertTrue(ByteRange.isUnsatisfiable("bytes=1000-1010", 1000))
+        assertTrue(ByteRange.isUnsatisfiable("bytes=5-2", 1000))
+        assertFalse(ByteRange.isUnsatisfiable("bytes=0-1", 1000))
+        assertFalse(ByteRange.isUnsatisfiable(null, 1000))
+    }
+
+    @Test
+    fun boundedStreamServesExactlyTheRange() {
+        val f = File(dir, "r").also { it.writeBytes(ByteArray(100) { i -> i.toByte() }) }
+        val bytes = ByteRange.open(f, 10L..19L).use { it.readBytes() }
+        assertArrayEquals(ByteArray(10) { i -> (10 + i).toByte() }, bytes)
+    }
+}
