@@ -13,6 +13,11 @@ import { printCartPickingSlip } from './picking';
 import { openCartDeliveryNote } from './delivery-note-actions';
 import { refreshPosData } from './pos-refresh';
 import { usePosStart } from './pos-add';
+import { currentScanBox, editableField, SCAN_TERMINATOR_MAX_GAP_MS } from './scan-burst';
+import { anyDialogOpen } from './use-pos-scan-burst';
+import { pendingAsks } from '@/lib/ask-dialog';
+import { useUnknownScanStore } from '@/lib/store/unknown-scan-store';
+import { acceptMemberRequest, panelOwnsKeys, rejectMemberRequest, useMemberRequest } from '@/lib/customer-display/member-request';
 
 const EMPTY_CART_WARNING = 'ยังไม่มีสินค้าในตะกร้า';
 
@@ -31,6 +36,72 @@ interface PosKeyboardOptions {
   dialogs: PosDialogs;
   selection: CartSelection;
   scannerInputRef: RefObject<HTMLInputElement | null>;
+}
+
+/**
+ * What the page looked like when the last key was pressed, taken in the capture phase before any field / the scan box
+ * handled it (the scan box empties itself on Enter, so its value is gone by the time the bubble phase runs).
+ */
+interface KeyContext {
+  key: string;
+  /** text of the focused field, else of the scan box */
+  fieldValue: string;
+  /** a printable key came right before (a scanner's Enter follows its last character within this gap) */
+  afterFastKey: boolean;
+}
+
+let lastPrintableAt = Number.NEGATIVE_INFINITY;
+let keyContext: KeyContext | null = null;
+
+function noteKeyContext(e: KeyboardEvent) {
+  const now = e.timeStamp || performance.now();
+  if (e.key && e.key.length === 1) {
+    lastPrintableAt = now;
+    return;
+  }
+  if (e.key !== 'Enter' && e.key !== 'Escape') return;
+  const field = editableField(document.activeElement);
+  keyContext = {
+    key: e.key,
+    fieldValue: (field ?? currentScanBox())?.value ?? '',
+    afterFastKey: now - lastPrintableAt <= SCAN_TERMINATOR_MAX_GAP_MS,
+  };
+}
+
+/** The focus is on something whose own Enter / Esc means something (a button, a link, a select, a checkbox ...). */
+function focusUsesKey(el: Element | null): boolean {
+  if (!el || el === document.body || el === document.documentElement) return false;
+  if (editableField(el)) return false;
+  return !!el.closest('button, a[href], select, summary, input, [role="button"], [role="option"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [contenteditable="true"]');
+}
+
+/**
+ * Enter / Esc for the member request panel (customer display keypad, spec 2026-12-04-android-dual-screen-pos 6.3):
+ * only when the panel waits, the scan box (or the focused field) is empty, the search dropdown is closed, nothing is
+ * open and the key is not a scanner's Enter. Otherwise the key keeps its usual meaning. True when the panel used it.
+ */
+function memberPanelKey(e: KeyboardEvent, dialogOpen: boolean): boolean {
+  if (e.key !== 'Enter' && e.key !== 'Escape') return false;
+  if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing) return false;
+  const pending = !!useMemberRequest.getState().customer;
+  if (!pending) return false;
+  const ctx = keyContext && keyContext.key === e.key ? keyContext : null;
+  keyContext = null;
+  if (!ctx || ctx.afterFastKey || focusUsesKey(document.activeElement)) return false;
+  const owns = panelOwnsKeys({
+    scanBoxValue: ctx.fieldValue,
+    dropdownOpen: !!document.querySelector('[data-pos-search-dropdown]'),
+    dialogOpen:
+      dialogOpen || anyDialogOpen() || usePosStart.getState().open || pendingAsks().length > 0 ||
+      useDocumentSearchStore.getState().isOpen || useUnknownScanStore.getState().items.length > 0,
+    pending,
+  });
+  if (!owns) return false;
+  e.preventDefault();
+  if (e.repeat) return true;
+  if (e.key === 'Enter') acceptMemberRequest();
+  else rejectMemberRequest();
+  return true;
 }
 
 function keyIs(e: KeyboardEvent, code: string, key: string) {
@@ -88,6 +159,8 @@ export function usePosKeyboard({ dialogs, selection, scannerInputRef }: PosKeybo
       // A dialog is open: let it handle its own keys
       return;
     }
+
+    if (memberPanelKey(e, dialogs.keyboardBlocked)) return;
 
     const items = useCartStore.getState().items;
     const selectedItem = (): CartItem | undefined =>
@@ -172,9 +245,14 @@ export function usePosKeyboard({ dialogs, selection, scannerInputRef }: PosKeybo
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => onKeyDown(e);
+    // before every field / the scan box (member request panel: the key's context as it was pressed)
+    window.addEventListener('keydown', noteKeyContext, true);
     // Registered on document (bubble phase) so it always runs before window-level listeners such as the
     // global F3 document search, which checks e.defaultPrevented.
     document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', noteKeyContext, true);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 }

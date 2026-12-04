@@ -15,6 +15,7 @@ import { ClassicProductPanel } from '@/components/pos/classic/ClassicProductPane
 import { ClassicCartPanel } from '@/components/pos/classic/ClassicCartPanel';
 import { focusScanBox } from '@/lib/pos/scan-burst';
 import { useCustomerDisplay } from '@/lib/customer-display/use-customer-display';
+import { MemberRequestPanel } from '@/components/pos/MemberRequestPanel';
 
 export default function POSPage() {
   const pos = usePosController(CLASSIC_POS);
@@ -38,6 +39,7 @@ export default function POSPage() {
       <OnlineOrderWatcher />
       <OnlineOrderCartBanner />
       <PosUnknownScanAlert onDismissRefocus={() => focusScanBox()} />
+      <MemberRequestPanel />
       <a href="#pos-cart" className="lg:hidden fixed bottom-3 left-3 right-3 z-40 rounded-xl bg-sky-700 px-4 py-3 text-center font-bold text-white shadow-lg">ดูตะกร้า / ชำระเงิน</a>
 
       {/* --- MAIN CONTENT --- */}

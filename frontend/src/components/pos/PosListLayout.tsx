@@ -485,7 +485,7 @@ export function PosListLayout({
 
             {/* Dropdown Results */}
             {isSearchOpen && filteredProducts.length > 0 && (
-              <div ref={dropdownRef} className="absolute left-0 top-full mt-1.5 w-full bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 z-50 overflow-hidden max-h-80 overflow-y-auto divide-y divide-slate-100">
+              <div ref={dropdownRef} data-pos-search-dropdown="" className="absolute left-0 top-full mt-1.5 w-full bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 z-50 overflow-hidden max-h-80 overflow-y-auto divide-y divide-slate-100">
                 {filteredProducts.map((p, idx) => {
                   const availableUnits = getProductAvailableUnits(p);
                   const isCurrentRow = idx === rowIndex;
