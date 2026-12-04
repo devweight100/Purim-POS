@@ -14,9 +14,11 @@ import { PosListLayout } from '@/components/pos/PosListLayout';
 import { ClassicProductPanel } from '@/components/pos/classic/ClassicProductPanel';
 import { ClassicCartPanel } from '@/components/pos/classic/ClassicCartPanel';
 import { focusScanBox } from '@/lib/pos/scan-burst';
+import { useCustomerDisplay } from '@/lib/customer-display/use-customer-display';
 
 export default function POSPage() {
   const pos = usePosController(CLASSIC_POS);
+  useCustomerDisplay();
   const { cart, dialogs: d } = pos;
 
   if (!pos.mounted) {
