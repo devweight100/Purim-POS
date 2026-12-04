@@ -179,16 +179,41 @@ class MediaCacheTest {
         assertNull(mime("garbage-bytes".toByteArray()))
     }
 
+    private fun ans(h: String?, size: Long = 1000) = CachedRange.answer(h, size)
+
     @Test
-    fun rangeOutOfBoundsIsUnsatisfiable() {
-        assertTrue(ByteRange.isUnsatisfiable("bytes=1000-1010", 1000))
-        assertTrue(ByteRange.isUnsatisfiable("bytes=5-2", 1000))
-        assertTrue("an empty suffix", ByteRange.isUnsatisfiable("bytes=-0", 1000))
-        assertFalse(ByteRange.isUnsatisfiable("bytes=0-1", 1000))
-        assertFalse(ByteRange.isUnsatisfiable("bytes=-100", 1000))
-        assertFalse(ByteRange.isUnsatisfiable("bytes=0-", 1000))
-        assertFalse(ByteRange.isUnsatisfiable(null, 1000))
-        assertFalse(ByteRange.isUnsatisfiable("bytes=abc", 1000))
+    fun noRangeOrNonsenseRangeIsA200WithoutContentLength() {
+        for (h in listOf(null, "bytes=0-", "bytes=abc", "items=0-1", "bytes=0-1,5-9", "bytes=-", "")) {
+            val a = ans(h)
+            assertEquals(h, 200, a.status)
+            assertEquals("OK", a.reason)
+            assertEquals(mapOf("Accept-Ranges" to "bytes"), a.headers)
+        }
+    }
+
+    @Test
+    fun satisfiableRangesAre206WithClampedContentRange() {
+        fun cr(h: String, size: Long = 1000) = ans(h, size).also { assertEquals(h, 206, it.status); assertEquals("Partial Content", it.reason) }.headers["Content-Range"]
+        assertEquals("bytes 0-99/1000", cr("bytes=0-99"))
+        assertEquals("bytes 500-999/1000", cr("bytes=500-"))
+        assertEquals("bytes 500-600/1000", cr("bytes=500-600"))
+        assertEquals("bytes 900-999/1000", cr("bytes=-100"))
+        assertEquals("bytes 0-999/1000", cr("bytes=-5000"))
+        assertEquals("bytes 0-999/1000", cr("bytes=0-5000"))
+        assertEquals("bytes 999-999/1000", cr("bytes=999-"))
+        assertFalse(ans("bytes=0-99").headers.containsKey("Content-Length"))
+        assertEquals("bytes", ans("bytes=0-99").headers["Accept-Ranges"])
+    }
+
+    @Test
+    fun unsatisfiableRangesAre416() {
+        for (h in listOf("bytes=1000-1010", "bytes=1000-", "bytes=5-2", "bytes=-0")) {
+            val a = ans(h)
+            assertEquals(h, 416, a.status)
+            assertEquals("Range Not Satisfiable", a.reason)
+            assertEquals("bytes */1000", a.headers["Content-Range"])
+        }
+        assertEquals(416, ans("bytes=-5", 0).status)
     }
 
     @Test
@@ -316,5 +341,18 @@ class RestartBackoffTest {
         assertEquals(60_000L, b.nextDelay())
         t += 61_000
         assertEquals(2_000L, b.nextDelay())
+    }
+
+    @Test
+    fun remainingCountsDownTheRunningDelay() {
+        var t = 1_000L
+        val b = RestartBackoff({ t })
+        assertEquals(0L, b.remaining())
+        assertEquals(2_000L, b.nextDelay())
+        assertEquals(2_000L, b.remaining())
+        t += 500
+        assertEquals(1_500L, b.remaining())
+        t += 5_000
+        assertEquals(0L, b.remaining())
     }
 }

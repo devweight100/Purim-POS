@@ -205,26 +205,17 @@ class CustomerPresentation(
         private const val LEGACY_OBJECT = "PurimCustomer"
 
         /**
-         * A cached ad file as a WebView response (200, full stream, Accept-Ranges: WebView answers the video element's
-         * Range requests from it with 206 itself); a single unsatisfiable range gets 416.
+         * A cached ad file as a WebView response: the whole file from offset 0, status / Content-Range per the
+         * request's Range ([CachedRange]: 200, 206 or 416), never a Content-Length.
          */
         internal fun cachedResponse(file: java.io.File, rangeHeader: String?): WebResourceResponse? {
             val mime = MediaCache.mimeOf(file) ?: return null // unknown content: let the network answer
             val size = file.length()
-            if (ByteRange.isUnsatisfiable(rangeHeader, size)) {
-                return WebResourceResponse(
-                    mime, null, 416, "Range Not Satisfiable",
-                    mapOf("Content-Range" to "bytes */$size", "Accept-Ranges" to "bytes"),
-                    ByteArrayInputStream(ByteArray(0)),
-                )
-            }
-            // Always the whole file from offset 0: WebView applies the request's Range itself (it reads available()
-            // as the full size and skips to the start), so a pre-positioned or truncated stream would break seeking.
-            return WebResourceResponse(
-                mime, null, 200, "OK",
-                mapOf("Accept-Ranges" to "bytes", "Content-Length" to size.toString()),
-                file.inputStream(),
-            )
+            val answer = CachedRange.answer(rangeHeader, size)
+            // Always the whole file from offset 0, no Content-Length: WebView skips to the range start itself and
+            // derives the length from available() (see CachedRange); only the status and Content-Range are ours.
+            val body = if (answer.status == 416) ByteArrayInputStream(ByteArray(0)) else file.inputStream()
+            return WebResourceResponse(mime, null, answer.status, answer.reason, answer.headers, body)
         }
     }
 }
@@ -247,8 +238,8 @@ class CustomerDisplayHost(
     private val handler = Handler(Looper.getMainLooper())
     private var presentation: CustomerPresentation? = null
     private var listening = false
-    private val backoff = RestartBackoff(now = { android.os.SystemClock.elapsedRealtime() })
     private val delayedRefresh = Runnable { refresh() }
+    private val backoff get() = SHARED_BACKOFF
 
     @Volatile
     private var shown = false
@@ -256,10 +247,10 @@ class CustomerDisplayHost(
     fun available(): Boolean = shown
 
     private val listener = object : DisplayManager.DisplayListener {
-        override fun onDisplayAdded(displayId: Int) = refresh()
-        override fun onDisplayRemoved(displayId: Int) = refresh()
+        override fun onDisplayAdded(displayId: Int) = refreshWhenAllowed()
+        override fun onDisplayRemoved(displayId: Int) = refreshWhenAllowed()
         override fun onDisplayChanged(displayId: Int) {
-            if (presentation == null || displayId == presentation?.display?.displayId) refresh()
+            if (presentation == null || displayId == presentation?.display?.displayId) refreshWhenAllowed()
         }
     }
 
@@ -269,7 +260,7 @@ class CustomerDisplayHost(
             manager.registerDisplayListener(listener, handler)
             listening = true
         }
-        refresh()
+        refreshWhenAllowed()
     }
 
     /** Activity onStop / onDestroy: dismiss (destroys the customer WebView) and stop listening. */
@@ -292,6 +283,18 @@ class CustomerDisplayHost(
         log("display: customer screen restarts in $delay ms")
         handler.removeCallbacks(delayedRefresh)
         handler.postDelayed(delayedRefresh, delay)
+    }
+
+    /** [refresh] now, or once a still-running crash backoff (process-wide) has elapsed. */
+    private fun refreshWhenAllowed() {
+        val wait = backoff.remaining()
+        if (wait <= 0L) {
+            handler.removeCallbacks(delayedRefresh)
+            refresh()
+        } else {
+            handler.removeCallbacks(delayedRefresh)
+            handler.postDelayed(delayedRefresh, wait)
+        }
     }
 
     private fun refresh() {
@@ -339,3 +342,6 @@ class CustomerDisplayHost(
         onAvailabilityChanged()
     }
 }
+
+/** Process-wide: a customer renderer crash also recreates MainActivity (shared renderer), which must not reset it. */
+private val SHARED_BACKOFF = RestartBackoff(now = { android.os.SystemClock.elapsedRealtime() })

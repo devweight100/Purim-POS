@@ -190,25 +190,47 @@ class MediaCache(
     }
 }
 
+/** Status line and headers of the answer for a cached file. */
+class CachedAnswer(val status: Int, val reason: String, val headers: Map<String, String>)
+
 /**
- * Range handling for cached ad files. WebView applies a request's Range itself to a shouldInterceptRequest response
- * (Chromium reads `available()` as the full size and skips to the start offset), so the cached file is always handed
- * over as a whole stream from offset 0 with Accept-Ranges; the only thing decided here is a malformed-but-single range
- * that can never be satisfied, which is answered with 416.
+ * What to answer a request for a cached ad file, given its `Range` header. The body is always the whole file as a
+ * plain stream from offset 0 (WebView skips to the start itself, reading `available()` as the full size) and no
+ * Content-Length is set (WebView derives it; ours would be appended as a conflicting duplicate). Only the status and
+ * Content-Range are decided here, with Chromium's bounds clamp (android_stream_reader_url_loader.cc ComputeBounds):
+ * - no Range, multi-range, malformed, or `bytes=0-`: 200, `Accept-Ranges: bytes`
+ * - one satisfiable range (`a-`, `a-b`, `-n`): 206 + `Content-Range: bytes start-end/size`, end clamped to size-1,
+ *   suffix start = max(0, size-n)
+ * - unsatisfiable (start past the end, inverted, `-0`, empty file): 416 + `Content-Range` with an unsatisfied-range value
  */
-object ByteRange {
+object CachedRange {
     private val RE = Regex("^bytes=([0-9]*)-([0-9]*)$")
 
-    /** True for a single well-formed range that starts past the end, is inverted, or is an empty suffix (`-0`). */
-    fun isUnsatisfiable(header: String?, size: Long): Boolean {
-        val m = RE.matchEntire(header?.trim() ?: return false) ?: return false
+    fun answer(header: String?, size: Long): CachedAnswer {
+        val ok = mapOf("Accept-Ranges" to "bytes")
+        val m = RE.matchEntire(header?.trim() ?: return CachedAnswer(200, "OK", ok)) ?: return CachedAnswer(200, "OK", ok)
         val firstText = m.groupValues[1]
         val lastText = m.groupValues[2]
-        if (firstText.isEmpty()) return lastText.toLongOrNull() == 0L
-        val first = firstText.toLongOrNull() ?: return false
-        val last = lastText.toLongOrNull()
-        return first >= size || (last != null && last < first)
+        if (firstText.isEmpty() && lastText.isEmpty()) return CachedAnswer(200, "OK", ok)
+        val start: Long
+        val end: Long
+        if (firstText.isEmpty()) {
+            val n = lastText.toLongOrNull() ?: return CachedAnswer(200, "OK", ok)
+            if (n == 0L || size == 0L) return unsatisfiable(size)
+            start = maxOf(0L, size - n)
+            end = size - 1
+        } else {
+            start = firstText.toLongOrNull() ?: return CachedAnswer(200, "OK", ok)
+            val last = if (lastText.isEmpty()) null else lastText.toLongOrNull() ?: return CachedAnswer(200, "OK", ok)
+            if (start >= size || (last != null && last < start)) return unsatisfiable(size)
+            if (start == 0L && last == null) return CachedAnswer(200, "OK", ok)
+            end = if (last == null) size - 1 else minOf(last, size - 1)
+        }
+        return CachedAnswer(206, "Partial Content", ok + ("Content-Range" to "bytes $start-$end/$size"))
     }
+
+    private fun unsatisfiable(size: Long) =
+        CachedAnswer(416, "Range Not Satisfiable", mapOf("Accept-Ranges" to "bytes", "Content-Range" to "bytes */$size"))
 }
 
 /**
@@ -282,7 +304,7 @@ class PrunePlanner(
     }
 }
 
-/** Delay before re-creating the customer screen after its renderer died: doubles per crash, resets after a quiet minute. */
+/** Delay before re-creating (one process-wide instance: a renderer crash also recreates the cashier activity) the customer screen after its renderer died: doubles per crash, resets after a quiet minute. */
 class RestartBackoff(
     private val now: () -> Long,
     private val initialMs: Long = 2_000,
@@ -291,12 +313,20 @@ class RestartBackoff(
 ) {
     private var next = initialMs
     private var last = Long.MIN_VALUE
+    private var notBefore = Long.MIN_VALUE
 
     @Synchronized
     fun nextDelay(): Long {
         val t = now()
         if (last != Long.MIN_VALUE && t - last >= stableMs) next = initialMs
         last = t
-        return next.also { next = minOf(next * 2, maxMs) }
+        return next.also {
+            next = minOf(next * 2, maxMs)
+            notBefore = t + it
+        }
     }
+
+    /** Milliseconds of the last [nextDelay] still to wait (0 when none is running). */
+    @Synchronized
+    fun remaining(): Long = if (notBefore == Long.MIN_VALUE) 0L else maxOf(0L, notBefore - now())
 }

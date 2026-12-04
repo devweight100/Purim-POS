@@ -156,8 +156,10 @@ A missing vendor service is never a crash: status -> `PrinterStatus.Error("à¹„à¸
 - `DisplayRelay` keeps the newest snapshot and replays it on the customer page's `hello` and when its page finishes
   loading. Messages over 512 KB are dropped.
 - `MediaCache` stores ad files in `filesDir/ads/<h>` (`h` = first 16 hex of the sha256, verified after download; total
-  cap = min(2 GB, 25% of free space)). Cached files are returned to the WebView as a whole 200 stream from offset 0
-  with `Accept-Ranges`: WebView applies the video element's Range itself, so never return a pre-positioned stream.
+  cap = min(2 GB, 25% of free space)). Cached files are always returned as the whole file
+  from offset 0 with no Content-Length (WebView skips to the range start itself and derives the length from
+  `available()`); only the status follows the request's Range (`CachedRange`): none / multi-range / `bytes=0-` -> 200,
+  one satisfiable range -> 206 + `Content-Range` (Chromium's clamp), unsatisfiable -> 416.
   Pruning happens only after the ad set has been stable for 60 s and never on an empty set (the startup snapshot has
   `ads.items = []`).
 - Both WebViews share the app's single WebView renderer process: a renderer crash is reported to both; the customer
