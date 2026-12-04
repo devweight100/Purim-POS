@@ -212,8 +212,13 @@ function Get-Android($latest, $dir) {
 function Install-Android($dir) {
   New-Item -ItemType Directory -Force -Path $DownloadsDir | Out-Null
   Remove-Item (Join-Path $DownloadsDir $AndroidJsonAsset) -Force -ErrorAction SilentlyContinue
-  Copy-Item -LiteralPath (Join-Path $dir $AndroidAsset) -Destination (Join-Path $DownloadsDir $AndroidAsset) -Force
-  Copy-Item -LiteralPath (Join-Path $dir $AndroidJsonAsset) -Destination (Join-Path $DownloadsDir $AndroidJsonAsset) -Force
+  try {
+    Copy-Item -LiteralPath (Join-Path $dir $AndroidAsset) -Destination (Join-Path $DownloadsDir $AndroidAsset) -Force -ErrorAction Stop
+    # json last, and only once the APK is in place, so it never advertises a missing file
+    Copy-Item -LiteralPath (Join-Path $dir $AndroidJsonAsset) -Destination (Join-Path $DownloadsDir $AndroidJsonAsset) -Force -ErrorAction Stop
+  } catch {
+    Say "คัดลอกแอป Android ไม่สำเร็จ: $($_.Exception.Message)" 'Yellow'
+  }
 }
 # Server already on this release but downloads\ lacks (or has another version of) its Android app: copy only that.
 function Sync-AndroidOnly($latest) {

@@ -101,7 +101,7 @@ try {
   & $keytool @keytoolArgs 2>&1 | Out-Null
   $genExit = $LASTEXITCODE
   # prove the file opens with the password before anything is printed
-  $listOut = & $keytool -list -keystore $keystore -storepass:env PURIM_KEYSTORE_PASS -alias $Alias 2>&1
+  & $keytool '-list' '-keystore' $keystore '-storepass:env' 'PURIM_KEYSTORE_PASS' '-alias' $Alias 2>&1 | Out-Null
   $listExit = $LASTEXITCODE
 } finally {
   Remove-Item Env:\PURIM_KEYSTORE_PASS -ErrorAction SilentlyContinue
