@@ -25,8 +25,10 @@ class PrintService(
     private val a4: A4Printer,
     private val log: (String) -> Unit,
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "purim-print").apply { isDaemon = true } },
-    /** A job that has not finished by then is answered with [UNRESPONSIVE_TH] so the web app's promise always settles. */
+    /** A job that has not finished this long after it STARTED running is answered with [UNRESPONSIVE_TH]. */
     private val jobTimeoutMs: Long = 45_000,
+    /** A job still waiting in the queue after this long is answered with [UNRESPONSIVE_TH] and never runs. */
+    private val queueTimeoutMs: Long = 90_000,
 ) {
     fun handlers(): Map<String, BridgeHandler> = mapOf(
         "printSilent" to BridgeHandler { args, reply -> printSilent(args.optJSONObject(0) ?: JSONObject()) { reply(BridgeResult.ok(it)) } },
@@ -70,27 +72,40 @@ class PrintService(
         }
     }
 
-    /** Queues [work] on the single worker; whatever happens (exception, hang) [done] gets one failure or result. */
+    /**
+     * Queues [work] on the single worker; whatever happens (exception, hang) [done] gets one failure or result.
+     * Two deadlines: [queueTimeoutMs] from queueing until the job starts (a job that timed out waiting is skipped),
+     * then [jobTimeoutMs] from the moment it starts running.
+     */
     private fun runJob(done: (JSONObject) -> Unit, work: () -> JSONObject) {
         val replied = AtomicBoolean(false)
+        val started = AtomicBoolean(false) // set by whichever of the worker / the queue watchdog gets there first
         val once: (JSONObject) -> Unit = { if (replied.compareAndSet(false, true)) done(it) }
-        val timer = WATCHDOG.schedule({
-            log("print: job exceeded ${jobTimeoutMs} ms")
-            once(failure(null, UNRESPONSIVE_TH))
-        }, jobTimeoutMs, TimeUnit.MILLISECONDS)
+        val queueTimer = WATCHDOG.schedule({
+            if (started.compareAndSet(false, true)) {
+                log("print: job waited ${queueTimeoutMs} ms in the queue, skipped")
+                once(failure(null, UNRESPONSIVE_TH))
+            }
+        }, queueTimeoutMs, TimeUnit.MILLISECONDS)
         try {
             executor.execute {
+                if (!started.compareAndSet(false, true)) return@execute // timed out while queued: never run it late
+                queueTimer.cancel(false)
+                val runTimer = WATCHDOG.schedule({
+                    log("print: job exceeded ${jobTimeoutMs} ms")
+                    once(failure(null, UNRESPONSIVE_TH))
+                }, jobTimeoutMs, TimeUnit.MILLISECONDS)
                 val result = try {
                     work()
                 } catch (e: Throwable) {
-                    log("print: job failed ${e.javaClass.simpleName}")
-                    failure(null, e.message?.takeIf { it.isNotBlank() } ?: UNRESPONSIVE_TH)
+                    log("print: job failed ${e.javaClass.simpleName}: ${e.message}")
+                    failure(null, PRINT_FAILED_TH)
                 }
-                timer.cancel(false)
+                runTimer.cancel(false)
                 once(result)
             }
         } catch (e: RejectedExecutionException) {
-            timer.cancel(false)
+            queueTimer.cancel(false)
             once(failure(null, UNRESPONSIVE_TH))
         }
     }
@@ -115,8 +130,8 @@ class PrintService(
         } catch (e: IOException) {
             return failure(p.name, connectFailure(p, e))
         } catch (e: RuntimeException) {
-            log("print: failed ${e.javaClass.simpleName}")
-            return failure(p.name, e.message ?: e.javaClass.simpleName)
+            log("print: failed ${e.javaClass.simpleName}: ${e.message}")
+            return failure(p.name, PRINT_FAILED_TH)
         }
     }
 
@@ -152,6 +167,7 @@ class PrintService(
         const val NO_PRINTER_TH = "ยังไม่ได้ตั้งค่าเครื่องพิมพ์"
         const val CONNECT_FAILED_TH = "เชื่อมต่อเครื่องพิมพ์ไม่ได้"
         const val UNRESPONSIVE_TH = "เครื่องพิมพ์ไม่ตอบสนอง"
+        const val PRINT_FAILED_TH = "พิมพ์ไม่สำเร็จ"
         const val RENDER_FAILED_TH = "วาดใบเสร็จเพื่อพิมพ์ไม่สำเร็จ"
         private const val RENDER_WAIT_S = 30L
         private val WATCHDOG = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "purim-print-job-watchdog").apply { isDaemon = true } }
@@ -175,8 +191,13 @@ class PrintService(
 /** Slip HTML sanitising shared by the receipt renderer and the A4 dialog. */
 object SlipHtml {
     private val SCRIPT = Regex("<script[\\s\\S]*?</script>", RegexOption.IGNORE_CASE)
-    private val INLINE_HANDLER = Regex("""\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""", RegexOption.IGNORE_CASE)
+    // Attributes only: inside a start tag, quoted values are matched first (and kept) so that text like
+    // "total on sale onclick=5" outside tags, or inside an attribute value, is never touched.
+    private val START_TAG = Regex("""<[a-zA-Z][^\s/>]*(?:"[^"]*"|'[^']*'|[^>"'])*>""")
+    private val HANDLER_OR_QUOTED = Regex("""("[^"]*"|'[^']*')|\s+on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", RegexOption.IGNORE_CASE)
 
     /** Like desktop print-silent (scripts removed, the document never prints itself) plus inline `on*=` handlers. */
-    fun clean(html: String): String = html.replace(SCRIPT, "").replace(INLINE_HANDLER, "")
+    fun clean(html: String): String = html.replace(SCRIPT, "").replace(START_TAG) { tag ->
+        HANDLER_OR_QUOTED.replace(tag.value) { m -> m.groups[1]?.value ?: "" }
+    }
 }

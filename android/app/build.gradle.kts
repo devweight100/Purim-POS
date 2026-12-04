@@ -38,6 +38,8 @@ kotlin {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.webkit)
+    // Sunmi built-in printer AIDL wrapper (Apache-2.0, Maven Central); see android/README.md "Printers"
+    implementation(libs.sunmi.printerlibrary)
     testImplementation(libs.junit)
     // android.jar only has stubs of org.json; the JVM tests need the real implementation
     testImplementation(libs.org.json)

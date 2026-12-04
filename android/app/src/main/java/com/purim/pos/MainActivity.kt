@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.Bundle
 import android.util.DisplayMetrics
 import android.util.Log
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -26,10 +28,12 @@ import com.purim.pos.bridge.NoCustomerDisplay
 import com.purim.pos.bridge.OriginRule
 import com.purim.pos.bridge.PosBridge
 import com.purim.pos.print.A4DialogPrinter
-import com.purim.pos.print.EscPosLanPrinter
+import com.purim.pos.print.PrinterProvider
 import com.purim.pos.print.PrintService
 import com.purim.pos.print.SlipRenderer
 import java.io.ByteArrayInputStream
+import android.os.Handler
+import android.os.Looper
 
 /**
  * Cashier screen: the shop server's web app full screen (landscape, immersive, screen kept on), with
@@ -80,10 +84,12 @@ class MainActivity : Activity() {
         val metrics = screenMetrics()
         view.setInitialScale(ViewportPolicy.initialScale(metrics.widthPixels, metrics.density))
 
-        // Task 13 replaces the LAN-only provider with the auto-detected / selected printer
+        installSettingsGesture(view)
+
+        val printers = PrinterProvider(this, store)
         val serverBaseUrl = { base.trimEnd('/') + "/" }
         val printService = PrintService(
-            printer = { EscPosLanPrinter.fromConfig(store.getString(PosBridge.KEY_CONFIG)) },
+            printer = { printers.current() },
             slips = SlipRenderer(this, baseUrl = serverBaseUrl),
             a4 = A4DialogPrinter(this, serverBaseUrl),
             log = { Log.i(TAG, it) },
@@ -122,6 +128,34 @@ class MainActivity : Activity() {
         val start = ServerConfig.startUrl(base)
         currentUrl = start // the bridge's origin check must not see null before the first onPageStarted
         view.loadUrl(start)
+    }
+
+    /**
+     * Opens [SettingsActivity] after a 3 s press on the top-left corner. The listener only observes touches and
+     * returns false, so the page gets every event unchanged: no overlay view, no focus change, no blocked taps.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun installSettingsGesture(view: WebView) {
+        val handler = Handler(Looper.getMainLooper())
+        val open = Runnable { startActivity(SettingsActivity.intent(this)) }
+        val corner = (CORNER_DP * resources.displayMetrics.density)
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        view.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    handler.removeCallbacks(open)
+                    downX = e.x
+                    downY = e.y
+                    if (e.x <= corner && e.y <= corner) handler.postDelayed(open, SETTINGS_HOLD_MS)
+                }
+                MotionEvent.ACTION_MOVE ->
+                    if (Math.abs(e.x - downX) > slop || Math.abs(e.y - downY) > slop) handler.removeCallbacks(open)
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(open)
+            }
+            false
+        }
     }
 
     /**
@@ -246,6 +280,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val TAG = "PurimPOS"
+        private const val CORNER_DP = 72f
+        private const val SETTINGS_HOLD_MS = 3000L
 
         /** JS object name of the web message listener (bridge-shim.js `window.PurimNativeMsg`). */
         private const val MESSAGE_OBJECT = "PurimNativeMsg"

@@ -5,11 +5,13 @@ coreKtx = "1.15.0"
 webkit = "1.12.1"
 junit = "4.13.2"
 orgJson = "20240303"
+sunmiPrinter = "1.0.24"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+sunmi-printerlibrary = { group = "com.sunmi", name = "printerlibrary", version.ref = "sunmiPrinter" }
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 
 [plugins]

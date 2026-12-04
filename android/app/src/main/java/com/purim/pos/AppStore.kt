@@ -21,7 +21,21 @@ class AppStore(context: Context) : BridgeStore {
             if (value == null) prefs.edit { remove(KEY_SERVER_BASE) } else putString(KEY_SERVER_BASE, value)
         }
 
+    /** Printer choice from the settings screen: `auto | sunmi | imin | lan` (default auto). */
+    var printerKind: String
+        get() = getString(KEY_PRINTER_KIND) ?: "auto"
+        set(value) = putString(KEY_PRINTER_KIND, value)
+
+    /** LAN printer "host:port" (PrinterSelector.normalizeLan), or null. */
+    var printerLan: String?
+        get() = getString(KEY_PRINTER_LAN)?.takeIf { it.isNotBlank() }
+        set(value) {
+            if (value.isNullOrBlank()) prefs.edit { remove(KEY_PRINTER_LAN) } else putString(KEY_PRINTER_LAN, value)
+        }
+
     companion object {
         const val KEY_SERVER_BASE = "server_base"
+        const val KEY_PRINTER_KIND = "printer_kind"
+        const val KEY_PRINTER_LAN = "printer_lan"
     }
 }

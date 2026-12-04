@@ -123,7 +123,7 @@ class PrintServiceTest {
         svc.kickDrawer { out = it; latch.countDown() }
         assertTrue(latch.await(5, TimeUnit.SECONDS))
         assertFalse(out!!.getBoolean("success"))
-        assertEquals("drawer", out!!.getString("error"))
+        assertEquals("พิมพ์ไม่สำเร็จ", out!!.getString("error")) // raw message is logged, not shown
     }
 
     @Test
@@ -143,6 +143,72 @@ class PrintServiceTest {
         assertTrue(latch.await(5, TimeUnit.SECONDS))
         assertTrue(out!!.getBoolean("success"))
         assertEquals(listOf("bitmap"), p.calls)
+    }
+
+    @Test
+    fun throwable_repliesThaiAndLogsRawMessage() {
+        val logs = mutableListOf<String>()
+        val svc = PrintService({ throw IllegalStateException("English boom") }, slips, a4, { logs += it }, Executors.newSingleThreadExecutor())
+        val latch = CountDownLatch(1)
+        var out: JSONObject? = null
+        svc.printSilent(JSONObject("""{"html":"x"}""")) { out = it; latch.countDown() }
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+        assertEquals("พิมพ์ไม่สำเร็จ", out!!.getString("failureReason"))
+        assertTrue(logs.any { it.contains("English boom") })
+    }
+
+    private class SlowPrinter(private val statusDelayMs: Long) : PrinterAdapter {
+        val printed = java.util.concurrent.atomic.AtomicInteger()
+        override val name = "slow"
+        override fun printBitmap(bmp: Bitmap1Bit) { printed.incrementAndGet() }
+        override fun cut() {}
+        override fun openDrawer() {}
+        override fun status(): PrinterStatus { Thread.sleep(statusDelayMs); return PrinterStatus.Ok }
+    }
+
+    @Test
+    fun jobDeadline_countsFromStart_notFromQueueing() {
+        val p = SlowPrinter(400)
+        val svc = PrintService({ p }, slips, a4, {}, Executors.newSingleThreadExecutor(), jobTimeoutMs = 700, queueTimeoutMs = 5000)
+        val latch = CountDownLatch(2)
+        val outs = java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
+        repeat(2) { svc.printSilent(JSONObject("""{"html":"x"}""")) { outs += it; latch.countDown() } }
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+        // the second job waited ~400 ms in the queue then ran ~400 ms: over 700 ms since queueing, under it since start
+        assertTrue(outs.all { it.getBoolean("success") })
+        assertEquals(2, p.printed.get())
+    }
+
+    @Test
+    fun jobTimedOutInQueue_isSkippedLater() {
+        val release = CountDownLatch(1)
+        val hung = object : PrinterAdapter {
+            override val name = "hung"
+            override fun printBitmap(bmp: Bitmap1Bit) { release.await() }
+            override fun cut() {}
+            override fun openDrawer() {}
+            override fun status() = PrinterStatus.Ok
+        }
+        val second = SlowPrinter(0)
+        var calls = 0
+        val svc = PrintService({ if (calls++ == 0) hung else second }, slips, a4, {}, Executors.newSingleThreadExecutor(), jobTimeoutMs = 5000, queueTimeoutMs = 300)
+        val first = CountDownLatch(1)
+        val secondDone = CountDownLatch(1)
+        var out2: JSONObject? = null
+        svc.printSilent(JSONObject("""{"html":"x"}""")) { first.countDown() }
+        svc.printSilent(JSONObject("""{"html":"x"}""")) { out2 = it; secondDone.countDown() }
+        assertTrue(secondDone.await(3, TimeUnit.SECONDS))
+        assertEquals("เครื่องพิมพ์ไม่ตอบสนอง", out2!!.getString("failureReason"))
+        release.countDown() // the first job now finishes; the timed-out second one must not start
+        assertTrue(first.await(3, TimeUnit.SECONDS))
+        Thread.sleep(300)
+        assertEquals(0, second.printed.get())
+    }
+
+    @Test
+    fun slipHtml_onAttributeWordsInTextAreKept() {
+        val c = SlipHtml.clean("""<p>total on sale onclick=5 and one=1</p><div class="a" onclick="x()">y</div>""")
+        assertEquals("""<p>total on sale onclick=5 and one=1</p><div class="a">y</div>""", c)
     }
 
     @Test

@@ -2,8 +2,7 @@
 <resources>
     <string name="app_name">Purim POS</string>
     <string name="setup_title">ตั้งค่าการเชื่อมต่อ</string>
-    <string name="setup_server_label">ที่อยู่เครื่องแม่</string>
-    <string name="setup_server_hint">เช่น 192.168.1.10</string>
+    <string name="setup_server_label">ที่อยู่เครื่องแม่ (เช่น 192.168.1.10)</string>
     <string name="setup_test">ทดสอบการเชื่อมต่อ</string>
     <string name="setup_save">บันทึก</string>
     <string name="setup_invalid">ที่อยู่ไม่ถูกต้อง</string>
@@ -12,4 +11,24 @@
     <string name="setup_failed">เชื่อมต่อไม่ได้: %1$s</string>
     <string name="setup_load_failed">เปิดหน้าเครื่องแม่ไม่ได้ กรุณาตรวจสอบที่อยู่และเครือข่าย</string>
     <string name="setup_public_http">ที่อยู่นอกวงแลนต้องใช้ https</string>
+    <string name="setup_open_settings">ตั้งค่าเครื่องพิมพ์</string>
+
+    <string name="settings_title">ตั้งค่าเครื่อง</string>
+    <string name="settings_printer_group">เครื่องพิมพ์ใบเสร็จ</string>
+    <string name="settings_kind_auto">อัตโนมัติ (ตามยี่ห้อเครื่อง)</string>
+    <string name="settings_kind_sunmi">Sunmi (ในตัวเครื่อง)</string>
+    <string name="settings_kind_imin">iMin (ในตัวเครื่อง)</string>
+    <string name="settings_kind_lan">เครื่องพิมพ์เครือข่าย (LAN)</string>
+    <string name="settings_lan_label">ที่อยู่เครื่องพิมพ์ LAN (เช่น 192.168.1.50:9100)</string>
+    <string name="settings_lan_invalid">ที่อยู่เครื่องพิมพ์ต้องเป็น IP ในวงแลน เช่น 192.168.1.50:9100</string>
+    <string name="settings_lan_required">เลือก LAN แล้ว กรุณากรอกที่อยู่เครื่องพิมพ์</string>
+    <string name="settings_save">บันทึก</string>
+    <string name="settings_saved">บันทึกแล้ว</string>
+    <string name="settings_test_print">พิมพ์ทดสอบ</string>
+    <string name="settings_open_drawer">เปิดลิ้นชัก</string>
+    <string name="settings_server">เปลี่ยนที่อยู่เครื่องแม่</string>
+    <string name="settings_close">ปิด</string>
+    <string name="settings_working">กำลังส่งไปยังเครื่องพิมพ์…</string>
+    <string name="settings_print_ok">สำเร็จ: %1$s</string>
+    <string name="settings_print_failed">ไม่สำเร็จ: %1$s</string>
 </resources>

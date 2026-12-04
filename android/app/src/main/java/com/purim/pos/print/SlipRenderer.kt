@@ -79,6 +79,9 @@ class SlipRenderer(private val activity: Activity, private val dots: Int = 576, 
             v.setInitialScale(SCALE_PERCENT)
             v.setBackgroundColor(Color.WHITE)
             v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            // the render view must never take keyboard focus from the scan box of the POS page
+            v.isFocusable = false
+            v.isFocusableInTouchMode = false
             v.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) = measureWhenReady()
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
@@ -87,6 +90,7 @@ class SlipRenderer(private val activity: Activity, private val dots: Int = 576, 
                 alpha = 0.01f
                 isClickable = false
                 isFocusable = false
+                descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 addView(v, FrameLayout.LayoutParams(dots, MIN_HEIGHT))
             }

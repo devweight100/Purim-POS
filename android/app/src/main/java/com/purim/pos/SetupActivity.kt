@@ -41,6 +41,7 @@ class SetupActivity : Activity() {
         }
 
         findViewById<Button>(R.id.setup_test).setOnClickListener { testConnection() }
+        findViewById<Button>(R.id.setup_settings).setOnClickListener { startActivity(SettingsActivity.intent(this)) }
         findViewById<Button>(R.id.setup_save).setOnClickListener { save(store) }
         input.setOnEditorActionListener { _, actionId, event ->
             val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN

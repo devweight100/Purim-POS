@@ -92,8 +92,28 @@ page JS ──window.electronAPI──▶ bridge-shim.js ──PurimNative (@Jav
 - `printSilent` renders the slip HTML in an off-screen WebView (576 px wide, layout 288 CSS px at scale 2), converts it
   with the Kotlin port of `desktop/escpos-raster.js` (threshold 160, trailing blank trim, `GS v 0`, feed 4, cut) and
   sends it over raw TCP 9100 to the LAN printer. `a4` -> Android print dialog; `label` -> not supported.
-- The LAN printer address is the web-app config key `printerLanAddress` (`ip` or `ip:port`). Until the native
-  Settings screen (Task 13) sets it, it can only be written through `saveConfig`.
+- The printer is chosen per job by `print/PrinterSelector` from the native settings in `AppStore` (printer kind
+  `auto | sunmi | imin | lan`, LAN address `ip:9100`) and `Build.MANUFACTURER`: `auto` = Sunmi / iMin devices use their
+  built-in printer, anything else uses the saved LAN address, no address = "ยังไม่ได้ตั้งค่าเครื่องพิมพ์". The web-app
+  config key `printerLanAddress` is no longer read. LAN addresses must be private-LAN hosts (`ServerConfig.isPrivateLan`).
+
+### Settings screen (`SettingsActivity`)
+
+Long-press the top-left 72 dp corner of the cashier screen for 3 s, or "ตั้งค่าเครื่องพิมพ์" on the setup screen. Printer
+kind, LAN address (validated), "พิมพ์ทดสอบ" (Thai test slip through `PrintService`), "เปิดลิ้นชัก", and "เปลี่ยนที่อยู่เครื่องแม่"
+(opens `SetupActivity`). The long-press is a touch listener on the WebView that returns false (no overlay view), so
+taps, scrolling and keyboard focus of the web UI are never affected.
+
+### Built-in printers: vendor SDK decision
+
+| Vendor | Choice | Why |
+|---|---|---|
+| Sunmi | `com.sunmi:printerlibrary:1.0.24` from Maven Central (POM licence: Apache-2.0). AAR holds only the AIDL stubs of the `woyou.aidlservice.jiuiv5` system service (`InnerPrinterManager`, `SunmiPrinterService`). | Reachable, licence stated, tiny. The receipt is sent as one raw ESC/POS job (`sendRAWData`: init + the same GS v 0 raster as LAN + feed + cut; drawer = ESC p), so output matches the LAN printer. `updatePrinterState()` maps to paper out / cover open / overheated. Manifest `<queries>` lists the service package (Android 11+ visibility). |
+| iMin | No SDK dependency: `IMinPrinter` calls `com.imin.printer.PrinterHelper` by reflection. | The iMin SDK is not on Maven Central (only JitPack/GitHub) and no licence was verifiable from here, so it is not bundled. Without the class every call reports "ไม่พบเครื่องพิมพ์ในตัว". Method names (`initPrinterService`, `printBitmap`, `printAndFeedPaper`, `partialCutPaper`, `opencashBox`) follow iMin's documentation from memory and are UNVERIFIED. On an iMin device the practical options today are the LAN printer, or adding the licensed SDK jar once the licence is cleared. |
+
+A missing vendor service is never a crash: status -> `PrinterStatus.Error("ไม่พบเครื่องพิมพ์ในตัว")`, print / drawer ->
+`IOException` -> Thai failure reason. Needs real Sunmi / iMin hardware to verify (no emulator in CI).
+
 - Known fidelity gap: desktop emulates CSS `@media print` before capturing the slip (`print:hidden` etc.); Android
   WebView cannot, so `@media print` rules do not apply to the captured bitmap.
 - Device check still to do: print one real slip and compare it with the Windows output (no emulator in CI).
