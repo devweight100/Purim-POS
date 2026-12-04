@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { create } from 'zustand';
+import { apiFetch } from '@/lib/api';
 import { getCustomerDisplay } from '@/lib/electron-api';
 import { useCartStore } from '@/lib/store/cart-store';
 import { useProductStore } from '@/lib/store/product-store';
@@ -9,13 +10,17 @@ import { loadCustomers } from '@/lib/customer-service';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
 import { buildSnapshot } from './build-snapshot';
 import { maskMemberName } from './mask-name';
+import { displayMediaService, type DisplayMediaItem } from './media-service';
+import { buildAds } from './playlist';
 import { usePaymentDisplay } from './payment-display-store';
+import type { ApiStoreSettings } from '@/lib/types';
 import { parseDisplayEvent, type DisplayAds, type DisplayEvent, type DisplayMember } from './protocol';
 
 const COALESCE_MS = 50;
 const THANKS_MS = 5000;
-/** Until the playlist is wired (Task 10): spec defaults. */
-const DEFAULT_ADS: DisplayAds = { items: [], idleSec: 30, duringSale: true };
+const REFETCH_DEBOUNCE_MS = 500;
+/** Spec defaults, used until the first successful fetch. */
+const DEFAULT_IDLE_SEC = 30;
 
 interface DisplayMemberState {
   member: DisplayMember;
@@ -60,10 +65,37 @@ export function startCustomerDisplay(): () => void {
   let doneSince: number | null = null;
   let stopped = false;
 
+  // playlist + display settings: fetched here (the cashier is logged in; the customer page never calls the API).
+  // A failed fetch leaves the last good value in place.
+  let media: DisplayMediaItem[] = [];
+  let idleSec = DEFAULT_IDLE_SEC;
+  let duringSale = true;
+  let refetchTimer: ReturnType<typeof setTimeout> | null = null;
+
   const clearTimers = () => {
     if (coalesce) clearTimeout(coalesce);
     if (wake) clearTimeout(wake);
-    coalesce = wake = null;
+    if (refetchTimer) clearTimeout(refetchTimer);
+    coalesce = wake = refetchTimer = null;
+  };
+
+  const fetchAds = async () => {
+    const [list, settings] = await Promise.allSettled([displayMediaService.list(), apiFetch<ApiStoreSettings>('/settings')]);
+    if (stopped) return;
+    if (list.status === 'fulfilled' && Array.isArray(list.value?.items)) media = list.value.items;
+    if (settings.status === 'fulfilled' && settings.value) {
+      const s = settings.value;
+      if (typeof s.customerDisplayIdleSec === 'number' && s.customerDisplayIdleSec > 0) idleSec = s.customerDisplayIdleSec;
+      if (typeof s.customerDisplayAdsDuringSale === 'boolean') duringSale = s.customerDisplayAdsDuringSale;
+    }
+    schedule();
+  };
+
+  const onRealtime = (ev: Event) => {
+    const entity = (ev as CustomEvent<{ entity?: string }>).detail?.entity;
+    if (entity !== 'customerDisplay' && entity !== 'settings') return;
+    if (refetchTimer) clearTimeout(refetchTimer);
+    refetchTimer = setTimeout(() => { refetchTimer = null; void fetchAds(); }, REFETCH_DEBOUNCE_MS);
   };
 
   const publishNow = () => {
@@ -82,7 +114,7 @@ export function startCustomerDisplay(): () => void {
       if (cart.items.length > 0) emptySince = null;
       else emptySince ??= now;
 
-      const ads = DEFAULT_ADS;
+      const ads: DisplayAds = buildAds(media, idleSec, duringSale);
       const snapshot = buildSnapshot({
         items: cart.items,
         getLineTotal: cart.getItemLineTotal,
@@ -94,7 +126,7 @@ export function startCustomerDisplay(): () => void {
         },
         member: useDisplayMemberStore.getState().member ?? pickedMember(cart.customerId),
         paymentPhase: phase,
-        payment: pay.payment,
+        payment: phase === 'none' ? null : pay.payment,
         ads,
         storeName: loadStoreSettings().storeName,
         emptySinceMs: emptySince,
@@ -139,10 +171,13 @@ export function startCustomerDisplay(): () => void {
   } catch (err) {
     console.error('customer display onEvent failed:', err);
   }
+  if (typeof window !== 'undefined') window.addEventListener('purim:realtime', onRealtime);
+  void fetchAds();
   schedule();
 
   return () => {
     stopped = true;
+    if (typeof window !== 'undefined') window.removeEventListener('purim:realtime', onRealtime);
     clearTimers();
     unsubs.forEach((u) => u());
     try { offEvents(); } catch { /* ignore */ }

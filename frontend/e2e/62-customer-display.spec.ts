@@ -70,9 +70,11 @@ test('ignores messages that are not v1 display snapshots', async ({ page }) => {
   const bad = snap({ mode: 'cart' }) as unknown as Record<string, unknown>;
   await push(page, { ...bad, ads: null });
   await push(page, { ...bad, ads: { items: 'x' } });
-  const { payment: _p, ...noPayment } = bad;
+  const noPayment = { ...bad };
+  delete noPayment.payment;
   await push(page, noPayment);
-  const { member: _m, ...noMember } = bad;
+  const noMember = { ...bad };
+  delete noMember.member;
   await push(page, noMember);
   await page.waitForTimeout(300);
   expect(await mode(page)).toBe('thanks');
@@ -123,6 +125,52 @@ for (const { w, h } of SIZES) {
     expect(await noHScroll(page)).toBe(true);
   });
 }
+
+const ad = (id: string, url: string, durationSec = 8) => ({ id, kind: 'IMAGE' as const, url, durationSec });
+const adImg = (page: Page) => page.getByTestId('display-ad').locator('img');
+
+test('ads: a missing file is skipped and the next valid image is shown', async ({ page }) => {
+  await open(page);
+  await push(page, snap({ mode: 'idle', lines: [], total: 0, itemCount: 0, ads: { items: [ad('bad', '/missing-ad-file.png', 1), ad('ok', '/icon.svg', 8)], idleSec: 30, duringSale: true } }));
+  await expect(adImg(page)).toHaveAttribute('src', '/icon.svg');
+  await page.waitForTimeout(500);
+  await expect(adImg(page)).toHaveAttribute('src', '/icon.svg');
+});
+
+test('ads: empty playlist or only broken files shows the store name', async ({ page }) => {
+  await open(page);
+  await push(page, snap({ mode: 'idle', lines: [], total: 0, itemCount: 0 }));
+  await expect(page.getByTestId('display-idle')).toContainText('ร้านปุริม');
+  await expect(page.getByTestId('display-ad')).toHaveCount(0);
+  await push(page, snap({ mode: 'idle', lines: [], total: 0, itemCount: 0, ads: { items: [ad('bad', '/missing-ad-file.png')], idleSec: 30, duringSale: true } }));
+  await expect(page.getByTestId('display-idle')).toContainText('ร้านปุริม');
+  await expect(page.getByTestId('display-ad')).toHaveCount(0);
+});
+
+test('ads: a single image stays shown after its duration', async ({ page }) => {
+  await open(page);
+  await push(page, snap({ mode: 'idle', lines: [], total: 0, itemCount: 0, ads: { items: [ad('only', '/icon.svg', 1)], idleSec: 30, duringSale: true } }));
+  await expect(adImg(page)).toBeVisible();
+  await page.waitForTimeout(2600);
+  await expect(adImg(page)).toHaveAttribute('src', '/icon.svg');
+});
+
+test('ads: a playlist update keeps the current item playing', async ({ page }) => {
+  await open(page);
+  const items = [ad('a', '/icon.svg', 60), ad('b', '/icon-192.png', 60)];
+  await push(page, snap({ mode: 'idle', lines: [], total: 0, itemCount: 0, ads: { items, idleSec: 30, duringSale: true } }));
+  await expect(adImg(page)).toHaveAttribute('src', '/icon.svg');
+  await push(page, snap({ mode: 'idle', lines: [], total: 0, itemCount: 0, ads: { items: [ad('z', '/icon.svg?z', 60), ...items], idleSec: 30, duringSale: true } }));
+  await page.waitForTimeout(300);
+  await expect(adImg(page)).toHaveAttribute('src', '/icon.svg');
+});
+
+test('ads: duringSale false shows no side panel in cart mode', async ({ page }) => {
+  await open(page);
+  await push(page, snap({ ads: { items: [ad('x', '/icon.svg')], idleSec: 30, duringSale: false } }));
+  await expect(page.getByTestId('display-cart')).toBeVisible();
+  await expect(page.getByTestId('display-ad-panel')).toHaveCount(0);
+});
 
 test('QR with only an image URL renders an <img>', async ({ page }) => {
   await open(page);
