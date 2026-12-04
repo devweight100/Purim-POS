@@ -297,6 +297,15 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - **`desktop/` changed: every client PC that prints stickers needs the new Purim POS client** (next release). No backend change, no migration.
 - Verified: desktop `npm test` 23/23 + `label-print.e2e.js` (real Electron, 100×25 and 50×30 mm: one exact page per row, ink in every sticker) ; frontend tsc + eslint 0 errors + vitest 64 files / 487 tests + next build; Playwright `58-barcode-label-print` 4/4, `52` barcode/shift tests pass; full suite 147 passed, then the test backend process was killed from outside during spec 43 (log ends cleanly, no error) and 15 later specs failed with `fetch failed`; specs 43–58 re-run on a fresh DB: 39 passed, 1 skipped (screenshot helper). Before/after screenshots (1366×768, 1920×1080, 1093×614, DSF 2) in the session scratchpad `barcode-print/`.
 
+## 2026-12-04 POS scan lost its first keys when the focus moved into the scan box mid-scan; spec 52 test 1 fixed (docs/pos-keyboard-scan.md)
+
+- Symptom: Playwright `52-round6` test 1 failed on a fresh DB: after the unknown-barcode alert the next scan `88599…11` was reported as unknown `599…11` (the first 2 keys lost), the product never reached the cart. Pre-existing (also with the original `proxy.ts`).
+- Root cause (app, can happen with real scanners): the global detector (`use-pos-scan-burst.ts`) left the Enter of any burst to the scan box when the scan box had the focus at Enter, even when the burst started elsewhere. When a refocus moves the focus into the scan box during a burst (standby 0/120/400 ms after payment, lost-focus rescue 1.5/3 s, `focusScanner(10)` after a scan handled with nothing focused, a dialog closing), the scan box holds only the keys typed after the move. Reproduced deterministically (new spec 32 test: blur, 2 keys, focus the scan box, the rest + Enter -> alert "574569101" for `88574569101`).
+- Fix: a strict burst that started outside the scan box but ends in it is taken by the detector with the whole code; the tail in the scan box is cleared. Bursts that start in the scan box are unchanged.
+- Root cause (test): the spec set `localStorage['pos-terminal-id']`; the app reads `purim_terminal_id`, so the shift opened in `beforeAll` was not found and the open-shift dialog opened after the test had decided there was none (it only waited for the scan box). The spec now uses the right key and waits for the shift dialog or the `ปิดกะ` button.
+- Frontend only: no backend change, no migration, no desktop client update (reaches clients with the next server release).
+- Verified: frontend tsc + eslint 0 errors (77 warnings, unchanged) + vitest 487/487 + next build; Playwright full suite on a fresh DB 189 passed, 1 skipped, 0 failed (spec 32 7/7 incl. the new test, spec 52 4/4). Not a visible UI change (no screenshots).
+
 ## Production Readiness Work In Progress
 
 ### Product Data
