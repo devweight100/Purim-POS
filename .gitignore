@@ -59,3 +59,12 @@ Installer/Client/client-version.json
 Installer/Server/control/Purim POS Server.exe
 /downloads/
 frontend/undefined/
+
+# Android app (android/): Gradle/IDE output, local SDK path, APKs and signing keys are never committed
+android/**/build/
+android/.gradle/
+android/.kotlin/
+local.properties
+*.apk
+*.aab
+*.jks

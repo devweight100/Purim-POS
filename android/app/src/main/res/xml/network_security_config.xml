@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The shop server is http://<lan-ip>:3000. A network security config can only name hosts, not IP ranges, so the
+  base config has to permit cleartext; the private-LAN-only rule is enforced in code instead
+  (ServerConfig.isCleartextAllowed): SetupActivity refuses to save an http:// address outside the LAN, and
+  MainActivity's WebViewClient blocks every cleartext request to a non-LAN host (shouldInterceptRequest).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

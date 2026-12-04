@@ -70,6 +70,23 @@ jobs:
         run: node --test ../desktop/print-route.test.js ../desktop/label-print.test.js ../desktop/start-url.test.js ../desktop/menu-shortcuts.test.js
       - run: npm run build
 
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      # ubuntu-latest ships an Android SDK ($ANDROID_HOME); the Gradle plugin installs a missing platform /
+      # build-tools itself (licenses are pre-accepted on the runner)
+      - name: Unit tests and debug APK
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 30

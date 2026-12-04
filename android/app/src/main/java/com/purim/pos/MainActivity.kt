@@ -1,0 +1,194 @@
+package com.purim.pos
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Bundle
+import android.util.DisplayMetrics
+import android.util.Log
+import android.view.WindowManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.purim.pos.bridge.BridgeScript
+import com.purim.pos.bridge.OriginRule
+import com.purim.pos.bridge.PosBridge
+import java.io.ByteArrayInputStream
+
+/**
+ * Cashier screen: the shop server's web app full screen (landscape, immersive, screen kept on), with
+ * `window.electronAPI` injected on the server origin only. Mirrors desktop/main.js: stored server -> `<server>/start`;
+ * no server or the start page fails to load -> [SetupActivity].
+ */
+class MainActivity : Activity() {
+    private var webView: WebView? = null
+    private lateinit var rules: Set<String>
+
+    /** Main-frame URL the page is on (updated from WebViewClient callbacks; read by the bridge on its own thread). */
+    @Volatile
+    private var currentUrl: String? = null
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // scanner / hardware keyboard input: the soft keyboard must not cover the POS (device checklist verifies)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+
+        val store = AppStore(this)
+        val base = store.serverBase
+        rules = base?.let { OriginRule.forServer(it) } ?: emptySet()
+        if (base == null || rules.isEmpty()) {
+            openSetup(null)
+            return
+        }
+
+        val view = WebView(this)
+        webView = view
+        setContentView(view)
+        enterImmersive()
+
+        view.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            setSupportMultipleWindows(false)
+        }
+        val metrics = screenMetrics()
+        view.setInitialScale(ViewportPolicy.initialScale(metrics.widthPixels, metrics.density))
+
+        val bridge = PosBridge(
+            store = store,
+            appVersion = BuildConfig.VERSION_NAME,
+            isAllowedOrigin = { OriginRule.matches(rules, currentUrl) },
+            deliver = { script ->
+                view.post { if (OriginRule.matches(rules, view.url)) view.evaluateJavascript(script, null) }
+            },
+            log = { Log.i(TAG, it) },
+            handlers = PosBridge.coreHandlers(store) { view.post { view.reload() } },
+        )
+        view.addJavascriptInterface(bridge, "PurimNative")
+
+        val shim = BridgeScript.load(this)
+        val fallbackShim = if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(view, shim, rules)
+            null
+        } else {
+            Log.w(TAG, "DOCUMENT_START_SCRIPT unsupported: injecting the bridge from onPageStarted")
+            shim
+        }
+        view.webViewClient = PosWebViewClient(fallbackShim)
+        view.loadUrl(ServerConfig.startUrl(base))
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enterImmersive()
+    }
+
+    @Deprecated("Activity back handling; the POS must not close on Back")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        val view = webView
+        if (view != null && view.canGoBack()) view.goBack()
+        // otherwise stay: Back must never close the cashier screen
+    }
+
+    override fun onDestroy() {
+        webView?.apply {
+            removeJavascriptInterface("PurimNative")
+            destroy()
+        }
+        webView = null
+        super.onDestroy()
+    }
+
+    private fun enterImmersive() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    /** Full panel size in physical pixels (immersive: the WebView covers the whole display). */
+    private fun screenMetrics(): DisplayMetrics {
+        val metrics = DisplayMetrics().apply { setTo(resources.displayMetrics) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            metrics.widthPixels = windowManager.maximumWindowMetrics.bounds.width()
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(metrics)
+        }
+        return metrics
+    }
+
+    private fun openSetup(message: String?) {
+        if (isFinishing) return // several failed requests of one page load must open one setup screen
+        startActivity(SetupActivity.intent(this, message))
+        finish()
+    }
+
+    /** @param fallbackShim the bridge script to inject from onPageStarted when document-start scripts are unsupported. */
+    private inner class PosWebViewClient(private val fallbackShim: String?) : WebViewClient() {
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            currentUrl = url
+            if (fallbackShim != null && OriginRule.matches(rules, url)) view.evaluateJavascript(fallbackShim, null)
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            currentUrl = url
+        }
+
+        /** The cashier screen stays on the server origin: other main-frame navigations are dropped. */
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (!request.isForMainFrame) return false
+            val blocked = !OriginRule.matches(rules, request.url.toString())
+            if (blocked) Log.w(TAG, "navigation off the server origin blocked")
+            return blocked
+        }
+
+        /** Cleartext only to the shop LAN (network_security_config.xml cannot express IP ranges). */
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (ServerConfig.isCleartextAllowed(request.url.toString())) return null
+            Log.w(TAG, "cleartext request outside the LAN blocked: ${request.url.host}")
+            return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame && OriginRule.matches(rules, request.url.toString())) {
+                Log.w(TAG, "server page failed to load: ${error.errorCode}")
+                openSetup(getString(R.string.setup_load_failed) + " (${error.description})")
+            }
+        }
+
+        /** A crashed or killed page renderer: start the screen again instead of letting the app die. */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            Log.w(TAG, "page renderer gone (crash=${detail.didCrash()}), recreating")
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            view.destroy()
+            webView = null
+            recreate()
+            return true
+        }
+    }
+
+    companion object {
+        private const val TAG = "PurimPOS"
+    }
+}
