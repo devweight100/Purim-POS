@@ -69,6 +69,30 @@ class EscPosLanPrinterTest {
     }
 
     @Test
+    fun printReceipt_sendsImageAndCutOnOneConnection() {
+        val got = receiveOne()
+        printer().printReceipt(Bitmap1Bit(8, 1, byteArrayOf(0x81.toByte())), true)
+        val expected = byteArrayOf(0x1b, 0x40, 0x1d, 0x76, 0x30, 0, 1, 0, 1, 0, 0x81.toByte(), 0x1b, 0x64, 4, 0x1d, 0x56, 0x42, 0)
+        assertArrayEquals(expected, got.get())
+    }
+
+    @Test
+    fun stuckPrinter_isCutOffByWatchdog() {
+        // accepts but never reads: the socket buffers fill up and write() blocks until the watchdog closes it
+        val held = pool.submit(Callable { server.accept().also { Thread.sleep(8000) } })
+        val big = Bitmap1Bit(8000, 20000, ByteArray(1000 * 20000))
+        val p = EscPosLanPrinter("127.0.0.1", server.localPort, timeoutMs = 2000, printDeadlineMs = 500)
+        val t0 = System.currentTimeMillis()
+        try {
+            p.printBitmap(big)
+            org.junit.Assert.fail("expected IOException")
+        } catch (e: java.io.IOException) {
+            assertTrue(System.currentTimeMillis() - t0 < 5000)
+        }
+        held.cancel(true)
+    }
+
+    @Test
     fun status_connectionRefusedIsError() {
         val port = server.localPort
         server.close()

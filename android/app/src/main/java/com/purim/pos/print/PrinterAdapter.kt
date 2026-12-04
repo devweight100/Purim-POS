@@ -14,6 +14,15 @@ sealed class PrinterStatus {
 interface PrinterAdapter {
     val name: String
     fun printBitmap(bmp: Bitmap1Bit)
+
+    /**
+     * A whole receipt: image (+ feed), then the cut. A failing cut after the image went out is swallowed: the receipt
+     * is on paper and a retry by the cashier would print it twice. Adapters that can send both in one go override this.
+     */
+    fun printReceipt(bmp: Bitmap1Bit, cut: Boolean) {
+        printBitmap(bmp)
+        if (cut) try { cut() } catch (_: java.io.IOException) { }
+    }
     fun cut()
     fun openDrawer()
     fun status(): PrinterStatus

@@ -7,6 +7,9 @@ class Bitmap1Bit(val width: Int, val height: Int, val rows: ByteArray) {
     init {
         require(rows.size == bytesPerRow * height) { "rows must hold ${bytesPerRow * height} bytes" }
     }
+
+    /** True when at least one dot is black (a capture without any is a failed render, not an empty receipt). */
+    fun hasInk(): Boolean = rows.any { it.toInt() != 0 }
 }
 
 /**

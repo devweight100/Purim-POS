@@ -3,27 +3,37 @@ package com.purim.pos.print
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** Raw ESC/POS over TCP (port 9100): the fallback / external receipt printer. One short connection per operation. */
 class EscPosLanPrinter(
     private val host: String,
     private val port: Int = DEFAULT_PORT,
     private val timeoutMs: Int = 5000,
+    /** Whole-operation deadline for a receipt; a printer that stops reading is cut off here (socket closed). */
+    private val printDeadlineMs: Long = 20_000,
+    /** Whole-operation deadline for cut / drawer / status. */
+    private val quickDeadlineMs: Long = 5_000,
 ) : PrinterAdapter {
     override val name: String get() = "$host:$port"
 
-    override fun printBitmap(bmp: Bitmap1Bit) = send(Raster.INIT + Raster.gsV0(bmp) + Raster.feed())
+    override fun printBitmap(bmp: Bitmap1Bit) = send(Raster.INIT + Raster.gsV0(bmp) + Raster.feed(), printDeadlineMs)
 
-    override fun cut() = send(Raster.CUT)
+    /** Image and cut over one connection: either the whole receipt reaches the printer or the caller sees a failure. */
+    override fun printReceipt(bmp: Bitmap1Bit, cut: Boolean) =
+        send(Raster.INIT + Raster.gsV0(bmp) + Raster.feed() + if (cut) Raster.CUT else ByteArray(0), printDeadlineMs)
 
-    override fun openDrawer() = send(Raster.DRAWER)
+    override fun cut() = send(Raster.CUT, quickDeadlineMs)
+
+    override fun openDrawer() = send(Raster.DRAWER, quickDeadlineMs)
 
     /**
      * Real-time status (DLE EOT 4 paper, DLE EOT 2 cover/offline cause). A printer that does not answer within the
      * timeout counts as Ok; a connection failure is an Error.
      */
     override fun status(): PrinterStatus = try {
-        connect().use { s ->
+        withDeadline(quickDeadlineMs) { s ->
             s.soTimeout = STATUS_TIMEOUT_MS
             val paper = query(s, 4)
             val offline = query(s, 2)
@@ -38,6 +48,8 @@ class EscPosLanPrinter(
     }
 
     private fun query(s: Socket, n: Int): Byte? {
+        val input = s.getInputStream()
+        while (input.available() > 0) input.read() // stale bytes must not be taken for this answer
         s.getOutputStream().apply { write(byteArrayOf(0x10, 0x04, n.toByte())); flush() }
         return try {
             s.getInputStream().read().takeIf { it >= 0 }?.toByte()
@@ -58,14 +70,28 @@ class EscPosLanPrinter(
         return s
     }
 
-    private fun send(bytes: ByteArray) {
-        connect().use { s ->
-            s.getOutputStream().apply { write(bytes); flush() }
+    private fun send(bytes: ByteArray, deadlineMs: Long) {
+        withDeadline(deadlineMs) { s -> s.getOutputStream().apply { write(bytes); flush() } }
+    }
+
+    /** Runs [block] on a fresh connection; a watchdog closes the socket after [deadlineMs] so a stuck write cannot hang. */
+    private fun <T> withDeadline(deadlineMs: Long, block: (Socket) -> T): T {
+        val s = connect()
+        val watchdog = WATCHDOG.schedule({ runCatching { s.close() } }, deadlineMs, TimeUnit.MILLISECONDS)
+        try {
+            return block(s)
+        } catch (e: IOException) {
+            if (watchdog.isDone) throw java.net.SocketTimeoutException("printer did not respond within ${deadlineMs} ms")
+            throw e
+        } finally {
+            watchdog.cancel(false)
+            runCatching { s.close() }
         }
     }
 
     companion object {
         const val DEFAULT_PORT = 9100
+        private val WATCHDOG = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "purim-print-watchdog").apply { isDaemon = true } }
         private const val STATUS_TIMEOUT_MS = 800
 
         /** `printerLanAddress` of the web-app config JSON (saveConfig) -> printer; null when unset or malformed. */

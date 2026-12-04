@@ -38,6 +38,7 @@ import java.io.ByteArrayInputStream
  */
 class MainActivity : Activity() {
     private var webView: WebView? = null
+    private var printService: PrintService? = null
     private lateinit var rules: Set<String>
 
     /** Main-frame URL the page is on (updated from WebViewClient callbacks; read by the bridge on its own thread). */
@@ -87,6 +88,7 @@ class MainActivity : Activity() {
             a4 = A4DialogPrinter(this, serverBaseUrl),
             log = { Log.i(TAG, it) },
         )
+        this.printService = printService
         val dispatcher = BridgeDispatcher(
             handlers = PosBridge.coreHandlers(store) { view.post { view.reload() } } + printService.handlers(),
             display = NoCustomerDisplay { Log.i(TAG, it) },
@@ -154,6 +156,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        printService?.shutdown()
+        printService = null
         webView?.apply {
             removeJavascriptInterface("PurimNative")
             destroy()

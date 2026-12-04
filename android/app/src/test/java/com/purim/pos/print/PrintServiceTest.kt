@@ -31,8 +31,8 @@ class PrintServiceTest {
         override fun print(html: String, callback: (String?) -> Unit) { a4Html = html; callback(null) }
     }
 
-    private fun run(printer: FakePrinter?, opts: String): JSONObject {
-        val svc = PrintService({ printer }, slips, a4, {}, Executors.newSingleThreadExecutor())
+    private fun run(printer: FakePrinter?, opts: String, timeoutMs: Long = 5000, provider: (() -> PrinterAdapter?)? = null): JSONObject {
+        val svc = PrintService(provider ?: { printer }, slips, a4, {}, Executors.newSingleThreadExecutor(), timeoutMs)
         val latch = CountDownLatch(1)
         var out: JSONObject? = null
         svc.printSilent(JSONObject(opts)) { out = it; latch.countDown() }
@@ -74,6 +74,81 @@ class PrintServiceTest {
         assertTrue(a.getBoolean("success"))
         assertEquals("a4-dialog", a.getString("mode"))
         assertEquals(0, slips.renders)
+    }
+
+    @Test
+    fun blankCapture_failsInsteadOfPrintingBlankPaper() {
+        val white = object : SlipSource {
+            override fun render(html: String, callback: (RenderedSlip?, String?) -> Unit) = callback(RenderedSlip(IntArray(64) { -1 }, 8, 8), null)
+        }
+        val p = FakePrinter()
+        val svc = PrintService({ p }, white, a4, {}, Executors.newSingleThreadExecutor())
+        val latch = CountDownLatch(1)
+        var out: JSONObject? = null
+        svc.printSilent(JSONObject("""{"html":"x"}""")) { out = it; latch.countDown() }
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+        assertEquals("วาดใบเสร็จเพื่อพิมพ์ไม่สำเร็จ", out!!.getString("failureReason"))
+        assertTrue(p.calls.isEmpty())
+    }
+
+    @Test
+    fun hungPrinter_repliesUnresponsiveAfterJobTimeout() {
+        val release = CountDownLatch(1)
+        val hung = object : PrinterAdapter {
+            override val name = "hung"
+            override fun printBitmap(bmp: Bitmap1Bit) { release.await() }
+            override fun cut() {}
+            override fun openDrawer() {}
+            override fun status() = PrinterStatus.Ok
+        }
+        val r = run(null, """{"html":"x"}""", timeoutMs = 300) { hung }
+        release.countDown()
+        assertFalse(r.getBoolean("success"))
+        assertEquals("เครื่องพิมพ์ไม่ตอบสนอง", r.getString("failureReason"))
+    }
+
+    @Test
+    fun providerOrDrawerThrowing_stillReplies() {
+        val r = run(null, """{"html":"x"}""") { throw IllegalStateException("boom") }
+        assertFalse(r.getBoolean("success"))
+        val svc = PrintService({ object : PrinterAdapter {
+            override val name = "p"
+            override fun printBitmap(bmp: Bitmap1Bit) {}
+            override fun cut() {}
+            override fun openDrawer() { throw IllegalStateException("drawer") }
+            override fun status() = PrinterStatus.Ok
+        } }, slips, a4, {}, Executors.newSingleThreadExecutor())
+        val latch = CountDownLatch(1)
+        var out: JSONObject? = null
+        svc.kickDrawer { out = it; latch.countDown() }
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+        assertFalse(out!!.getBoolean("success"))
+        assertEquals("drawer", out!!.getString("error"))
+    }
+
+    @Test
+    fun cutFailureAfterImage_isStillSuccess() {
+        val p = object : PrinterAdapter {
+            val calls = mutableListOf<String>()
+            override val name = "p"
+            override fun printBitmap(bmp: Bitmap1Bit) { calls += "bitmap" }
+            override fun cut() { throw java.io.IOException("cut") }
+            override fun openDrawer() {}
+            override fun status() = PrinterStatus.Ok
+        }
+        val svc = PrintService({ p }, slips, a4, {}, Executors.newSingleThreadExecutor())
+        val latch = CountDownLatch(1)
+        var out: JSONObject? = null
+        svc.printSilent(JSONObject("""{"html":"x"}""")) { out = it; latch.countDown() }
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+        assertTrue(out!!.getBoolean("success"))
+        assertEquals(listOf("bitmap"), p.calls)
+    }
+
+    @Test
+    fun slipHtml_stripsScriptsAndInlineHandlers() {
+        val c = SlipHtml.clean("""<p onclick="x()">a</p><img src=a.png onerror='y()'><script>z()</script><b ONLOAD=q>b</b>""")
+        assertEquals("<p>a</p><img src=a.png><b>b</b>", c)
     }
 
     @Test

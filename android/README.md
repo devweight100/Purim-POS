@@ -84,8 +84,19 @@ page JS ──window.electronAPI──▶ bridge-shim.js ──PurimNative (@Jav
   (e.g. `{t:'displayEvent', event}` for `onEvent`). Call ids are `<per-document random token>-<n>`.
 - Methods are a `Map<String, BridgeHandler>` (`PosBridge.coreHandlers`); adding a native feature = adding or
   replacing one entry. The customer display is the `DisplayPort` interface (`NoCustomerDisplay` for now).
-- Not implemented yet (resolve `{ success: false, failureReason: 'ยังไม่รองรับ' }`, `getPrinters` → `[]`):
-  printing, cash drawer, app update. `customerDisplay.available()` is `false`; publish / send are dropped.
+- Not implemented yet (resolve `{ success: false, failureReason: 'ยังไม่รองรับ' }`):
+  app update. `customerDisplay.available()` is `false`; publish / send are dropped.
+
+### Receipt printing (`print/`)
+
+- `printSilent` renders the slip HTML in an off-screen WebView (576 px wide, layout 288 CSS px at scale 2), converts it
+  with the Kotlin port of `desktop/escpos-raster.js` (threshold 160, trailing blank trim, `GS v 0`, feed 4, cut) and
+  sends it over raw TCP 9100 to the LAN printer. `a4` -> Android print dialog; `label` -> not supported.
+- The LAN printer address is the web-app config key `printerLanAddress` (`ip` or `ip:port`). Until the native
+  Settings screen (Task 13) sets it, it can only be written through `saveConfig`.
+- Known fidelity gap: desktop emulates CSS `@media print` before capturing the slip (`print:hidden` etc.); Android
+  WebView cannot, so `@media print` rules do not apply to the captured bitmap.
+- Device check still to do: print one real slip and compare it with the Windows output (no emulator in CI).
 
 ### Origin lock
 
