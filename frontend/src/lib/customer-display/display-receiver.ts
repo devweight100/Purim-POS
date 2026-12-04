@@ -10,6 +10,9 @@ export function snapshotFromMessage(data: unknown): DisplaySnapshot | null {
   if (d.type !== 'purim-display' || !d.snapshot || typeof d.snapshot !== 'object') return null;
   const s = d.snapshot as Partial<DisplaySnapshot>;
   if (s.v !== DISPLAY_PROTOCOL_VERSION || !MODES.includes(s.mode as string) || !Array.isArray(s.lines)) return null;
+  const ads = s.ads as { items?: unknown } | null | undefined;
+  if (!ads || typeof ads !== 'object' || !Array.isArray(ads.items)) return null;
+  if (!('payment' in s) || !('member' in s)) return null; // null is allowed, missing is not
   return s as DisplaySnapshot;
 }
 

@@ -6,7 +6,9 @@ import type { DisplaySnapshot } from '../src/lib/customer-display/protocol';
  * page posts through the native bridge, never calls the API, and needs no login. The bridge is faked with
  * addInitScript; snapshots arrive as window `message` events `{ type: 'purim-display', snapshot }`.
  */
-const SHOTS = '/tmp/claude-0/s/104017835657/scratchpad/shots';
+/** Screenshots are saved only when DISPLAY_SHOTS_DIR is set (never committed). */
+const SHOTS = process.env.DISPLAY_SHOTS_DIR;
+const saveShot = async (page: Page, name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
 const SIZES = [
   { w: 1280, h: 800 },
   { w: 1920, h: 1080 },
@@ -65,6 +67,13 @@ test('ignores messages that are not v1 display snapshots', async ({ page }) => {
   await push(page, { ...snap({ mode: 'cart' }), v: 2 });
   await page.evaluate(() => window.postMessage({ type: 'other', snapshot: { v: 1, mode: 'cart' } }, '*'));
   await page.evaluate(() => window.postMessage('garbage', '*'));
+  const bad = snap({ mode: 'cart' }) as unknown as Record<string, unknown>;
+  await push(page, { ...bad, ads: null });
+  await push(page, { ...bad, ads: { items: 'x' } });
+  const { payment: _p, ...noPayment } = bad;
+  await push(page, noPayment);
+  const { member: _m, ...noMember } = bad;
+  await push(page, noMember);
   await page.waitForTimeout(300);
   expect(await mode(page)).toBe('thanks');
   await expect(page.getByText('ขอบคุณครับ')).toBeVisible();
@@ -73,7 +82,7 @@ test('ignores messages that are not v1 display snapshots', async ({ page }) => {
 for (const { w, h } of SIZES) {
   test(`every mode renders without horizontal scroll at ${w}x${h}`, async ({ page }) => {
     await open(page, w, h);
-    const shot = async (name: string) => page.screenshot({ path: `${SHOTS}/display-${name}-${w}x${h}.png` });
+    const shot = (name: string) => saveShot(page, `display-${name}-${w}x${h}`);
 
     await push(page, snap({ mode: 'idle', lines: [], total: 0, itemCount: 0 }));
     await expect(page.getByTestId('display-idle')).toBeVisible();
@@ -139,7 +148,7 @@ for (const { w, h } of SIZES) {
     expect(await noHScroll(page)).toBe(true);
     const list = page.getByTestId('display-lines');
     expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await page.screenshot({ path: `${SHOTS}/display-cart-long-${w}x${h}.png` });
+    await saveShot(page, `display-cart-long-${w}x${h}`);
   });
 }
 
@@ -150,7 +159,7 @@ test('member keypad sends the digits, caps at 15, shows member states', async ({
   for (const d of '0812345678') await page.getByRole('button', { name: d, exact: true }).click();
   await page.getByRole('button', { name: 'ลบ', exact: true }).click();
   await page.getByRole('button', { name: '8', exact: true }).click();
-  await page.screenshot({ path: `${SHOTS}/display-keypad-1280x800.png` });
+  await saveShot(page, `display-keypad-1280x800`);
   await page.getByRole('button', { name: 'ตกลง', exact: true }).click();
   expect(await sent(page)).toEqual([{ v: 1, type: 'hello' }, { v: 1, type: 'memberRequest', query: '0812345678' }]);
 
@@ -162,7 +171,7 @@ test('member keypad sends the digits, caps at 15, shows member states', async ({
   await expect(page.getByText('ไม่พบสมาชิก กรุณาแจ้งพนักงาน')).toBeVisible();
   await push(page, snap({ member: { rejected: true } }));
   await expect(page.getByText('พนักงานไม่ได้ยืนยัน')).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/display-cart-member-1280x800.png` });
+  await saveShot(page, `display-cart-member-1280x800`);
 });
 
 test('keypad ignores the 16th digit; cancel sends nothing; hidden in payment mode', async ({ page }) => {
