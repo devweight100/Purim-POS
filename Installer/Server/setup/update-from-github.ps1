@@ -10,6 +10,8 @@
 # Release assets used (private repo: downloaded through the API with the read-only token):
 #   Purim-POS-Server-Payload.zip   program files (same as inside Purim-POS-Server-Setup.exe, without the client app)
 #   Purim-POS-Client-Setup.exe + client-version.json   -> <install dir>\downloads\
+#   Purim-POS-Android.apk + android-version.json (optional: only releases built with the Android signing secrets)
+#                                  -> <install dir>\downloads\ (served to Android tills by GET /api/client-app/android)
 #   SHA256SUMS.txt                 every download is checked against it
 param(
   [string]$InstallDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path,
@@ -36,6 +38,8 @@ $DownloadsDir = Join-Path $InstallDir 'downloads'
 $PayloadAsset    = 'Purim-POS-Server-Payload.zip'
 $ClientAsset     = 'Purim-POS-Client-Setup.exe'
 $ClientJsonAsset = 'client-version.json'
+$AndroidAsset     = 'Purim-POS-Android.apk'
+$AndroidJsonAsset = 'android-version.json'
 $SumsAsset       = 'SHA256SUMS.txt'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -246,6 +250,10 @@ $sumsFile = Join-Path $work $SumsAsset
 $clientExe = Join-Path $work $ClientAsset
 $clientJson = Join-Path $work $ClientJsonAsset
 $withClient = $latest.assets.ContainsKey($ClientAsset) -and $latest.assets.ContainsKey($ClientJsonAsset)
+$androidExe = Join-Path $work $AndroidAsset
+$androidJson = Join-Path $work $AndroidJsonAsset
+# optional: a release built without the Android signing secrets has no Android files
+$withAndroid = $latest.assets.ContainsKey($AndroidAsset) -and $latest.assets.ContainsKey($AndroidJsonAsset)
 try {
   Save-Asset $latest $SumsAsset $sumsFile
   $sums = Get-Sums $sumsFile
@@ -261,6 +269,24 @@ try {
     Say "    !! Release นี้ไม่มี $ClientAsset — ข้ามการอัปเดตแอปเครื่องลูก" 'Yellow'
   }
 } catch { Done 1 "ดาวน์โหลดไม่สำเร็จ: $($_.Exception.Message)" 'Red' }
+# The Android app is optional and never blocks the server update: no file, or a file that does not match
+# SHA256SUMS.txt / android-version.json, only means the tills keep the Android app they have.
+if ($withAndroid) {
+  try {
+    Set-Status 'running' 'download' 'กำลังดาวน์โหลดแอป Android (สำหรับอัปเดตเครื่องขาย Android)'
+    Save-Asset $latest $AndroidJsonAsset $androidJson
+    Save-Asset $latest $AndroidAsset $androidExe
+    $av = Read-JsonFile $androidJson
+    if (-not (Test-Sha $androidExe $sums[$AndroidAsset]) -or -not (Test-Sha $androidJson $sums[$AndroidJsonAsset]) -or -not $av -or -not (Test-Sha $androidExe $av.sha256)) {
+      throw "$AndroidAsset ไม่ตรงกับ SHA256SUMS / android-version.json"
+    }
+  } catch {
+    $withAndroid = $false
+    Say "    !! ข้ามแอป Android: $($_.Exception.Message)" 'Yellow'
+  }
+} else {
+  Say "    Release นี้ไม่มีแอป Android — ข้าม" 'Gray'
+}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $src = Join-Path $work 'x'
 try { [IO.Compression.ZipFile]::ExtractToDirectory($zip, $src) } catch { Done 1 "แตกไฟล์ไม่สำเร็จ: $($_.Exception.Message)" 'Red' }
@@ -295,6 +321,13 @@ if ($withClient) {
   Copy-Item -LiteralPath $clientJson -Destination (Join-Path $DownloadsDir $ClientJsonAsset) -Force
   # the old location (installs before v1.5) is no longer used
   Remove-Item (Join-Path $InstallDir 'Installer\Client') -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($withAndroid) {
+  # served to Android tills by GET /api/client-app/android and android/file; json last, as for the Windows client
+  New-Item -ItemType Directory -Force -Path $DownloadsDir | Out-Null
+  Remove-Item (Join-Path $DownloadsDir $AndroidJsonAsset) -Force -ErrorAction SilentlyContinue
+  Copy-Item -LiteralPath $androidExe -Destination (Join-Path $DownloadsDir $AndroidAsset) -Force
+  Copy-Item -LiteralPath $androidJson -Destination (Join-Path $DownloadsDir $AndroidJsonAsset) -Force
 }
 Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 if (-not (Test-Path (Join-Path $InstallDir 'backend\src\main.ts'))) { Done 1 'คัดลอกไฟล์ไม่สำเร็จ — กดอัปเดตอีกครั้ง' 'Red' }

@@ -90,8 +90,8 @@ class PosBridge(
 
         /**
          * Async handlers of this task for [BridgeDispatcher]. printSilent / kickDrawer / getPrinters / checkAppUpdate /
-         * installAppUpdate are placeholders that resolve "not available" (never throw in the web app); later tasks
-         * replace them.
+         * installAppUpdate are placeholders that resolve "not available" (never throw in the web app); MainActivity
+         * overrides them with PrintService.handlers() and AppUpdater.handlers().
          */
         fun coreHandlers(store: BridgeStore, reloadPage: () -> Unit): Map<String, BridgeHandler> = mapOf(
             "getPrinters" to BridgeHandler { _, reply -> reply(BridgeResult.ok(JSONArray())) },

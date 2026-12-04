@@ -168,3 +168,21 @@ A missing vendor service is never a crash: status -> `PrinterStatus.Error("ไ�
   and can run after the page's first scripts (cashier: `electronAPI` read lazily; customer: the page's `hello` may be
   lost, so the snapshot is also pushed at `onPageFinished`). Verify the customer screen fills on such a device, then
   plug / unplug the second display, and seek inside an ad video.
+
+## Updates and release packaging
+
+- The app updates from the shop server only: `update/UpdateChecker.kt` reads `<server>/api/client-app/android`
+  (`{version, versionCode, sha256, size}`), downloads `<server>/api/client-app/android/file` into
+  `<cache dir>/updates/` (200 MB cap, sha256 + size must match, old APKs deleted) and `update/AppUpdater.kt` hands it
+  to the system installer through FileProvider. It answers the web app's `checkAppUpdate` / `installAppUpdate` with the
+  desktop reply shapes and shows one "ติดตั้งเลย / ภายหลัง" prompt right after start (never mid-sale; default button
+  "ภายหลัง"). Without "install unknown apps" for this package, Android's settings page opens with a Thai explanation.
+- Version: `-PpurimVersion=1.5.20` or env `PURIM_VERSION` (the release workflow passes the tag), else the version in
+  `desktop/package.json`; `versionCode = X*10000 + Y*100 + Z`.
+- Signing: `assembleRelease` signs only when `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` are all set; otherwise it produces an unsigned APK and debug builds
+  are unaffected. `.github/workflows/release.yml` job `android` runs only when the four GitHub secrets
+  `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` exist
+  (created by `Installer/android/new-signing-key.ps1`; guide `Installer/Server/คู่มือ-แอป-Android.txt`). It adds
+  `Purim-POS-Android.apk`, `android-version.json` and their `SHA256SUMS.txt` lines to the release the Windows job
+  published; `Installer/Server/setup/update-from-github.ps1` copies them to `<install dir>\downloads\` when present.

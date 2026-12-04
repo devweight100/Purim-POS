@@ -5,6 +5,8 @@ name: Release
 #   Actions > Release > Run workflow (version)   -> same, for the selected branch's commit
 # Assets: Purim-POS-Server-Setup.exe, Purim-POS-Client-Setup.exe, client-version.json,
 #         Purim-POS-Server-Payload.zip (server updater), SHA256SUMS.txt
+# Optional Android assets (job "android", only when the four ANDROID_* signing secrets exist; see
+# Installer/android/new-signing-key.ps1): Purim-POS-Android.apk, android-version.json, plus their lines in SHA256SUMS.txt
 on:
   push:
     tags: ['v*.*.*']
@@ -154,3 +156,107 @@ jobs:
             }
           }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  # Signed Android APK, added to the release the windows job published. It never touches the Windows assets
+  # (except appending its two lines to SHA256SUMS.txt) and a failure here cannot fail the Windows release:
+  # that job has already finished. Without the four signing secrets this job logs one line and does nothing.
+  android:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Signing secrets present?
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Android signing secrets are not all set: skipping the Android APK (the Windows release is unaffected)."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.sign.outputs.enabled == 'true'
+
+      - name: Version from tag
+        id: ver
+        if: steps.sign.outputs.enabled == 'true'
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then v="$INPUT_VERSION"; else v="$REF_NAME"; fi
+          v="${v#v}"
+          if ! echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then echo "Version must look like 1.5.0, got '$v'"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          echo "Android app v$v"
+
+      - uses: actions/setup-java@v4
+        if: steps.sign.outputs.enabled == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      # the committed gradle-wrapper.jar must be an official Gradle release
+      - uses: gradle/actions/wrapper-validation@v4
+        if: steps.sign.outputs.enabled == 'true'
+
+      - name: Build signed release APK
+        if: steps.sign.outputs.enabled == 'true'
+        working-directory: android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PURIM_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          umask 077
+          export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/purim-release.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$ANDROID_KEYSTORE_FILE"
+          ./gradlew --no-daemon assembleRelease
+
+      - name: Package APK, version json and checksums
+        if: steps.sign.outputs.enabled == 'true'
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/Purim-POS-Android.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" verify dist/Purim-POS-Android.apk
+          IFS=. read -r X Y Z <<< "$VERSION"
+          CODE=$((10#$X * 10000 + 10#$Y * 100 + 10#$Z))
+          SHA=$(sha256sum dist/Purim-POS-Android.apk | cut -d' ' -f1)
+          SIZE=$(stat -c %s dist/Purim-POS-Android.apk)
+          printf '{"version":"%s","versionCode":%s,"sha256":"%s","size":%s,"file":"Purim-POS-Android.apk"}\n' "$VERSION" "$CODE" "$SHA" "$SIZE" > dist/android-version.json
+          cat dist/android-version.json
+          # SHA256SUMS.txt of the Windows job + our two lines (any older Android lines of a re-run are replaced)
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir dist --clobber
+          grep -v -e ' Purim-POS-Android.apk$' -e ' android-version.json$' dist/SHA256SUMS.txt > dist/SHA256SUMS.new || true
+          (cd dist && sha256sum Purim-POS-Android.apk android-version.json | sed 's/ \*/  /') >> dist/SHA256SUMS.new
+          mv dist/SHA256SUMS.new dist/SHA256SUMS.txt
+          cat dist/SHA256SUMS.txt
+
+      - name: Add the Android assets to the GitHub Release
+        if: steps.sign.outputs.enabled == 'true'
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          gh release upload "$TAG" dist/Purim-POS-Android.apk dist/android-version.json dist/SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+
+      # the decoded keystore must not stay on the runner, whatever happened above
+      - name: Delete the decoded keystore
+        if: always() && steps.sign.outputs.enabled == 'true'
+        run: rm -f "$RUNNER_TEMP/purim-release.jks"

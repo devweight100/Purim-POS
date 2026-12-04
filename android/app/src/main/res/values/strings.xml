@@ -32,4 +32,17 @@
     <string name="settings_working">กำลังส่งไปยังเครื่องพิมพ์…</string>
     <string name="settings_print_ok">สำเร็จ: %1$s</string>
     <string name="settings_print_failed">ไม่สำเร็จ: %1$s</string>
+
+    <string name="update_title">มีแอปเวอร์ชันใหม่</string>
+    <string name="update_message">มีแอปเวอร์ชันใหม่ %1$s (เครื่องนี้ใช้ %2$s)\nใช้เวลาประมาณ 1 นาที แอปจะปิดแล้วเปิดใหม่เอง</string>
+    <string name="update_install">ติดตั้งเลย</string>
+    <string name="update_later">ภายหลัง</string>
+    <string name="update_downloading">กำลังดาวน์โหลดแอปเวอร์ชันใหม่ …</string>
+    <string name="update_permission_title">ต้องอนุญาตให้ติดตั้งแอป</string>
+    <string name="update_permission_message">Android ต้องให้คุณอนุญาตก่อน แอป Purim POS จึงจะติดตั้งเวอร์ชันใหม่ได้\n\nกด \"เปิดการตั้งค่า\" แล้วเปิดสวิตช์ \"อนุญาตจากแหล่งนี้\" จากนั้นกดปุ่มย้อนกลับกลับมาที่แอป และสั่งอัปเดตอีกครั้ง</string>
+    <string name="update_permission_open">เปิดการตั้งค่า</string>
+    <string name="update_permission_cancel">ยกเลิก</string>
+    <string name="update_busy">กำลังอัปเดตอยู่แล้ว</string>
+    <string name="update_current">แอปเป็นเวอร์ชันล่าสุดแล้ว</string>
+    <string name="update_open_failed">เปิดตัวติดตั้งไม่สำเร็จ</string>
 </resources>

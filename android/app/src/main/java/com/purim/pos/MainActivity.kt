@@ -26,6 +26,7 @@ import com.purim.pos.bridge.BridgeDispatcher
 import com.purim.pos.bridge.BridgeScript
 import com.purim.pos.bridge.OriginRule
 import com.purim.pos.bridge.PosBridge
+import com.purim.pos.update.AppUpdater
 import com.purim.pos.print.A4DialogPrinter
 import com.purim.pos.print.PrinterProvider
 import com.purim.pos.print.PrintService
@@ -53,6 +54,7 @@ class MainActivity : Activity() {
     private var printService: PrintService? = null
     private var displayHost: CustomerDisplayHost? = null
     private var mediaExecutor: ExecutorService? = null
+    private var updater: AppUpdater? = null
     private lateinit var rules: Set<String>
     private val settingsHandler = Handler(Looper.getMainLooper())
     private val openSettings = Runnable { startActivity(SettingsActivity.intent(this)) }
@@ -119,6 +121,8 @@ class MainActivity : Activity() {
             schedule = { delayMs, task -> mainHandler.postDelayed(task, delayMs) },
             prune = { cache.prune(it) },
         )
+        val appUpdater = AppUpdater(this, base) { Log.i(TAG, it) }
+        updater = appUpdater
         // set below, once the dispatcher exists; both are only used after onCreate returns
         lateinit var dispatcher: BridgeDispatcher
         val host = arrayOfNulls<CustomerDisplayHost>(1)
@@ -132,7 +136,7 @@ class MainActivity : Activity() {
             runCatching { JSONObject(json) }.getOrNull()?.let { dispatcher.postToPage(JSONObject().put("t", "displayEvent").put("event", it)) }
         }
         dispatcher = BridgeDispatcher(
-            handlers = PosBridge.coreHandlers(store) { view.post { view.reload() } } + printService.handlers(),
+            handlers = PosBridge.coreHandlers(store) { view.post { view.reload() } } + printService.handlers() + appUpdater.handlers(),
             display = relay,
             log = { Log.i(TAG, it) },
         )
@@ -175,6 +179,7 @@ class MainActivity : Activity() {
         view.webViewClient = PosWebViewClient(fallbackShim)
         val start = ServerConfig.startUrl(base)
         currentUrl = start // the bridge's origin check must not see null before the first onPageStarted
+        appUpdater.checkAtStart()
         view.loadUrl(start)
     }
 
@@ -259,6 +264,8 @@ class MainActivity : Activity() {
         displayHost = null
         mediaExecutor?.shutdown()
         mediaExecutor = null
+        updater?.shutdown()
+        updater = null
         printService?.shutdown()
         printService = null
         webView?.apply {
@@ -300,6 +307,10 @@ class MainActivity : Activity() {
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             currentUrl = url
             if (fallbackShim != null && OriginRule.matches(rules, url)) view.evaluateJavascript(fallbackShim, null)
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            if (OriginRule.matches(rules, url)) updater?.onPageFinished()
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
