@@ -189,7 +189,8 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 - `main.js` + `preload.js` expose `window.electronAPI` (`getTerminalId`, `setTerminalId`, `getPrinters`, `printSilent`, `kickDrawer`, `getAppVersion`, etc.).
 - **Printing routing (`desktop/print-route.js`)**:
   - **80mm Slips** (receipts, debt slips, shift summary slips — rendered inside `SlipPaper` at `288px` = `576 dots`): routed through `escpos-raster.js` (1-bit raster image + ESC/POS cut) so Thai fonts never garble on thermal receipt printers.
-  - **A4 Documents & Thermal Barcode Stickers** (`format: 'a4'`): routed through `printViaDriver` in Chromium with `margins: { marginType: 'none' }`, respecting CSS `@page { size: ... }` (used by A4 receipts/POs/billing notes AND `/barcode-labels` custom millimeter `ES-9920` sticker rows!).
+  - **A4 Documents** (`format: 'a4'`): routed through `printViaDriver` in Chromium with `margins: { marginType: 'none' }` and NO `pageSize` — Electron then sends an A4 media size and Chromium ignores the CSS `@page` size, so only A4 documents may use it.
+  - **Barcode Stickers** (`format: 'label'` + `label: { widthMm, heightMm, dpi, render }`, desktop with `printCapabilities.labelPages >= 1`): `label-print.js` / `label-printer.js` print one page per sticker row with an explicit custom `pageSize` in microns (default: each row as a 1-bit picture at 203 dpi). Old desktop apps get the Windows dialog instead (`docs/barcode-label-printing.md`).
 - **Important**: Any edit inside `desktop/` requires the shop owner to reinstall the client setup on every POS PC. Prefer solving features in `frontend/` / `backend/` whenever possible.
 
 ---
@@ -210,8 +211,9 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ## 8. Recent Rounds Snapshot (Up to `2026-12-03`)
 
-- **Latest Git tag on `origin`**: `v1.5.17` → **Next release tag**: `v1.5.18` (no `desktop/` changes pending; server update only, includes additive migrations `20261215000000_product_min_stock_alert`, `20261216000000_order_item_line_discount_kind`, `20261217000000_claim_stock_adjustments` and `20261220000000_customer_favorite_products`).
+- **Latest Git tag on `origin`**: `v1.5.18` → **Next release tag**: `v1.5.19` (**`desktop/` change pending: barcode sticker `label` route, 2026-12-04 — every client PC that prints stickers needs the new client**; server update includes additive migrations `20261217000000_claim_stock_adjustments` and `20261220000000_customer_favorite_products`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-04`)**:
+  - `2026-12-04`: barcode stickers printed blank — desktop `label` print route with an exact page size per sticker row (`docs/barcode-label-printing.md`).
   - `2026-12-04`: staff remote access without VPN — `pos.<domain>` behind Cloudflare Access (e-mail one-time PIN), JWT verified in staff gateway / Next proxy / backend, `setup-staff-remote.ps1` + Thai guide (`docs/staff-remote-access.md`). Off unless `STAFF_REMOTE_HOST` is set.
   - `2026-12-03`: claim stock — one server-side claim supplier rule (fixes "ไม่ระบุผู้จำหน่าย" on every row), defective stock adjustments ADD / SUB / SET with DA numbers, row supplier change (`docs/claim-stock-supplier-and-adjust.md`, migration `20261217000000_claim_stock_adjustments`).
   - `2026-12-03`: LINE shop storefront redesign — photo grid of all products, category dropdown, server-side ♥ favourites per member (`customer_favorite_products`), สั่งบ่อย from online orders + POS bills, photo zoom viewer (`docs/online-shop-catalog-redesign.md`).

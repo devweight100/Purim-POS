@@ -5,7 +5,8 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test print-route.test.js start-url.test.js menu-shortcuts.test.js",
+    "test": "node --test print-route.test.js label-print.test.js start-url.test.js menu-shortcuts.test.js",
+    "test:label-pdf": "electron label-print.e2e.js",
     "build:dir": "electron-builder --dir",
     "build:exe": "electron-builder",
     "build:installer": "bash ../Installer/build-installers.sh client",
@@ -32,6 +33,8 @@
       "splash.html",
       "escpos-raster.js",
       "print-route.js",
+      "label-print.js",
+      "label-printer.js",
       "start-url.js",
       "menu-shortcuts.js",
       "preload.js",

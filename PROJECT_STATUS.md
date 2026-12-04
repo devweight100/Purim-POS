@@ -288,6 +288,15 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   - desktop 13/13.
   - Screenshots (before = plain "Not Found", after = 403 page; 1366×768, 1920×1080, 1093×614 DSF 2, phone 390×844, no horizontal overflow) in the session scratchpad `remote-access/`.
 
+## 2026-12-04 Barcode stickers printed blank: desktop `label` route with exact page size (docs/barcode-label-printing.md)
+
+- Owner: "ส่วนปริ้นบาร์โค้ดปริ้นแล้วไม่ออก เครื่องทำงานแต่ไม่ปริ้นอะไรไม่ออกเลย" (label printer feeds blank stickers; other software prints fine).
+- Root cause: `/barcode-labels` printed through the desktop A4 route, `webContents.print()` without `pageSize`. Electron 33 then defaults the media to **A4** (`options.pageSize ?? 'A4'`), and with `marginType: 'none'` Chromium ignores the sticker's CSS `@page` size (`ignore_page_size`). The label driver got an A4 page with the row in the middle; Windows printing shrinks that page into one sticker, so bars/text fall below one dot -> blank labels. Reproduced in Electron (`desktop/label-print.e2e.js`: A4 page, row centred at ~100 mm / 93 mm).
+- Fix (desktop): new route `format: 'label'` (`desktop/label-print.js`, `desktop/label-printer.js`): one page per sticker row with explicit custom `pageSize` in microns, window = row width, no margins, no scaling; default render = 1-bit picture at 203 dpi (no driver fonts / grey), optional vector; blank pictures refused; `preload` exposes `printCapabilities.labelPages`. Receipt and A4 routes unchanged.
+- Fix (web): new clients get `format: 'label'` with the row size; **old clients never get a silent sticker job** — the Windows dialog opens with a Thai hint (paper size, 100 %) and an update notice; new "พิมพ์ทดสอบ 1 ดวง", render-mode choice, page-size note; driver failures shown with their reason (was always "success").
+- **`desktop/` changed: every client PC that prints stickers needs the new Purim POS client** (next release). No backend change, no migration.
+- Verified: desktop `npm test` 23/23 + `label-print.e2e.js` (real Electron, 100×25 and 50×30 mm: one exact page per row, ink in every sticker) ; frontend tsc + eslint 0 errors + vitest 64 files / 487 tests + next build; Playwright `58-barcode-label-print` 4/4, `52` barcode/shift tests pass; full suite 147 passed, then the test backend process was killed from outside during spec 43 (log ends cleanly, no error) and 15 later specs failed with `fetch failed`; specs 43–58 re-run on a fresh DB: 39 passed, 1 skipped (screenshot helper). Before/after screenshots (1366×768, 1920×1080, 1093×614, DSF 2) in the session scratchpad `barcode-print/`.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

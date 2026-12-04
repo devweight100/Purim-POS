@@ -24,6 +24,7 @@
    - Per-product / global barcode source toggle: **บาร์โค้ดสินค้า** (base or pack barcode) vs **รหัสสินค้า (SKU)** (never copying SKU into barcode storage).
    - Customizable & reorderable blocks (`หัวป้าย/ชื่อร้าน`, `ชื่อสินค้า`, `บาร์โค้ด`, `ราคาปลีก & ราคาส่ง`), individual font sizes, inline vs stacked price layout, and wholesale price source selector (`ระดับราคา 2–5` / `ราคาส่งตามจำนวน` / `แสดงทั้งคู่`), with real-time zoomed single-sticker and multi-column roll previews.
    - Outputs crisp vector SVG `JsBarcode` bars with exact `@page { size: <rowWidth>mm <height>mm; margin: 0mm !important; }` via Electron `printSilent({ format: 'a4', printerName })` (no `desktop/` client update required), browser print dialog, or exact-mm `jsPDF` download.
+   - **2026-12-04 correction:** the silent `format: 'a4'` path printed BLANK stickers (Electron sends an A4 media size when `pageSize` is missing and Chromium ignores the CSS `@page` size with `marginType: 'none'`). Stickers now use the desktop `label` route (one exact-size page per row); this needs the new desktop client. See `docs/barcode-label-printing.md`.
 
 5. **Sales Shifts Menu (`กะการขาย`, `/shifts`)**:
    - Renamed sidebar item **ประวัติการปิดกะ** to **กะการขาย**.
