@@ -111,3 +111,107 @@ driver's own label size decides how small the A4 page is drawn.
   orientation in Printing Preferences, or use the Windows dialog ("เลือกเครื่องพิมพ์อื่น...").
 - 203 dpi is assumed (most Xprinter / Gprinter / TSC / ES-9920 heads); a 300-dpi head still prints correctly (the driver
   scales the 203-dpi picture), only slightly less sharp.
+
+---
+
+# Round 2 (2026-12-04): "many stickers not as sharp as the 1-sticker test" + number fields
+
+## 6. Bug 1 — batch prints less sharp than "พิมพ์ทดสอบ 1 ดวง"
+
+Owner: "ทำไมพอสั่งปริ้นหลายดวงแล้วไม่ชัด เหมือนตอนกดปริ้นทดสอบ 1 ดวง" (Xprinter XP-365B, new client).
+
+### What the code does for both jobs
+
+The test print and the batch go through exactly the same path: same `buildThermalStickerPrintHtml`, same config, same
+`printSilent({ format: 'label', label: { widthMm: rowWidth, heightMm, dpi: 203, render } })`, same desktop
+`printLabelJob`. The only difference is the number of rows (and, on a 3-across roll, the test row has 1 sticker + 2
+empty slots instead of 3 stickers).
+
+### Reproduction (real Electron 33.4.11 under xvfb)
+
+Fixtures written by the web app's real builder (`desktop/test-fixtures/make-label-fixtures.js`): the test job (first
+sticker only) and a batch of 3 products × 10 copies, for 32×25 mm 3-across (100 × 25 mm rows, 10 rows) and 50×30 mm
+1-across (30 rows). Each job rendered with `renderLabelRows` and printed to PDF with `printLabelJob`
+(`PURIM_DRIVER_OUT`), then compared pixel by pixel (row PNGs, and the PDF pages rasterised at 203 dpi with `pdftoppm`):
+
+| check | old code | new code |
+|---|---|---|
+| batch row holding the test product vs the test render, 100 % display scaling | 0 px differ (both presets) | 0 px |
+| same, Windows-like 125 % / 150 % / 175 % / 200 % (`--force-device-scale-factor`) | 0 px, except 5 px at the right edge of sticker 1 on row 1 at 150 %/200 % (the resize filter reaches the neighbour sticker) | 0 px |
+| raw capture size at 125 % | 999 × 250 px for a 799 × 200-dot row → `image.resize(..., 'best')` | 800 × 251 px captured on the dot grid, cropped to 799 × 200 |
+| 125 % render vs the 1:1 render (32×25) | 2190 of 8530 ink pixels differ (grey edges thresholded: bars gain/lose a dot, thin Thai strokes break) | 664 |
+| bar band straightness at 150 % (distinct row patterns inside the bars; 1 = perfectly straight) | 3 (32×25) / 3 (50×30) | 1 / 1 |
+| picture on the PDF page (`<img>` 100 × 25 mm) | drawn 100 × 24.87 mm: Blink snaps the img to whole CSS px (94.49 → 94 px), the 200 dot rows are squeezed into ~199 and resampled; 50 × 30 mm: 49.97 × 29.9 mm | `<svg><image>` drawn exactly 100 × 25 / 50 × 30 mm on every page |
+| capture taken right after a row change vs 400 ms later | identical here (fast PC) | a row is kept only when two consecutive captures are identical |
+
+So **in this reproduction the batch rows were already the same pixels as the test print**; the per-row path has no
+batch-only defect that shows up on Linux. What was found and fixed are defects that hit every sticker (125 % display
+scaling smoothing, the vertical squeeze on the page) and the two batch-only risks that cannot be reproduced without the
+owner's Windows PC: the capture scale changing after the first capture (Electron's off-screen windows on Windows take
+the display scale factor, and the old code silently resized any capture whose size differed) and rows 2..n being
+captured from a frame that was not fully repainted (the old code waited two animation frames and took whatever frame
+came back; row 1 = the whole test print is captured after the font/image wait, so it was always the "settled" one).
+
+Physical cause that does differ between the two jobs (and that no software change removes): the test print burns one
+sticker (on a 3-across roll only a third of the head) once; a batch burns full rows back to back, so the print head
+heats up and the printer's supply sags under full rows of bars. On budget direct-thermal printers at high darkness this
+makes later stickers bolder / blurrier (bars bleed into the spaces, small Thai text fills in). See section 8.
+
+### Fix (desktop: `label-printer.js`, `label-print.js`)
+
+- Every row is rendered like a one-row job: the rows are taken out of the page and the page holds only the row being
+  rendered (`document.body.replaceChildren(row)`), i.e. the same document shape as the test print.
+- Dot-exact capture at any display scaling: the capture scale is measured (`captureScale`), the page zoom is
+  `dpi / 96 / scale` and the window is sized in DIP (`labelCaptureGeometry`), so the capture already has the printer's
+  dot grid and is **cropped, never resized** (`cropBgra`). If a later capture comes back at another scale the geometry
+  is re-applied and the row captured again; no capture is ever rescaled.
+- Stable frame: a row is kept only when two consecutive captures are identical (`bitmapsEqual`, up to 8 tries, else a
+  Thai error instead of printing a half-painted row).
+- Pages: each row picture is drawn by an `<svg>` of exactly the page size in mm whose viewBox is the picture's dot grid
+  (`labelImagesHtml`), so it is placed dot for dot (no CSS px snapping, `image-rendering: pixelated`).
+- Speed: about 70 ms per row (30 rows 50×30: 2.2 s; 10 rows 100×25: 0.9 s), similar to before.
+
+**This is a `desktop/` change: the new Purim POS client must be installed on the PCs that print stickers.** The web
+part of this round (number fields) reaches them with the server update.
+
+### Tests
+
+- `desktop npm test`: capture geometry at 100–200 % (zoom × scale = 203/96, capture always covers the dots), crop
+  without scaling, SVG page document (exact mm size, viewBox = dots, no `<img>`), and the test/batch fixtures carry the
+  very same sticker markup.
+- `desktop/label-print.e2e.js` (`npm run test:label-pdf`; Linux: `xvfb-run -a npx electron --no-sandbox
+  label-print.e2e.js`): besides the earlier checks, for both presets every batch row holding the test product is
+  pixel-identical to the test render, every row is exactly 799×200 / 400×240 dots, and every PDF page draws its
+  picture at exactly the label size; then the same in a child Electron at 125 % display scaling. Regenerate the
+  fixtures with `test-fixtures/make-label-fixtures.js` when the sticker builder changes.
+
+## 7. Bug 2 — number fields fight the user
+
+Owner: "จะลบเลข 2 เดิมออกแล้วกรอกเป็น 5 ไม่ได้ ... ให้รอแก้ไขเลขเสร็จก่อนค่อยอัพเดท preview ก็ได้".
+
+Root cause: every number field was a controlled `<input type="number">` whose `onChange` coerced and clamped on each
+keystroke, e.g. width `Math.max(20, Math.min(110, Number(v) || 50))`: clearing "32" immediately became 50, typing 4
+gave "504" → 110 (before screenshot); gap `Number('') || 0` put 0 back; copies `parseInt('') || 1` put 1 back.
+
+Fix (web only): `DraftNumberInput` (`frontend/src/components/ui/draft-number-input.tsx`) + pure rules
+(`frontend/src/lib/draft-number.ts`). The field keeps the raw text while editing ("", "2.", "4" on the way to "45");
+it commits on blur, on Enter (and moves focus to the next field) or after a 500 ms typing pause **only when the text
+already is a valid in-range value** (a pause never clamps what is still being typed); the clamp/round happens at
+commit and the clamped value is then shown; an empty or unfinished field keeps the last value; Esc puts the last value
+back; ↑/↓ step; text is selected on focus. Used for all 12 number fields on `/barcode-labels` (width, height, gap,
+padding, header / name / retail / wholesale font sizes, bar height, bar width, barcode text size, queue copies).
+Preview and the saved layout (`localStorage`) update only on commit. Other pages were not changed.
+
+Tests: vitest `src/lib/draft-number.test.ts` (clear "2" → "5", width 32 → 45 with min 20, decimals "1.", clamp at
+commit, empty keeps value, integer copies, arrows); Playwright `e2e/59-barcode-label-number-inputs.spec.ts` (gap 2 → 5
+and width 32 → 45 with Enter → next field, preview/localStorage unchanged until commit, pause commit, clamp on blur,
+Esc revert, decimals, copies retype, no `type=number` left, no horizontal overflow). `LABEL_SHOTS_DIR` saves the
+editing / preview screenshots.
+
+## 8. Printer settings for the owner (XP-365B and similar)
+
+- Darkness / Density: medium (about 8–10 of 15 in the Xprinter driver); lower it if later stickers in a long run get
+  bolder than the first one.
+- Speed: 2–3 ips (50–76 mm/s) instead of the maximum; slower printing keeps the head cooler and the bars sharper.
+- Stock: the row size the page shows (e.g. 100 × 25 mm for 3 × 32×25), gap 2–3 mm, direct thermal.
+- Keep "ภาพขาวดำ (แนะนำ)". Clean the head with alcohol if one area of every sticker is lighter.
