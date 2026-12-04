@@ -28,6 +28,7 @@ import { LineStaffService, lineSignatureOk } from '../src/online-shop/line-staff
 import { LineService } from '../src/online-shop/line.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createHmac } from 'crypto';
+import { FAKE_STAFF_HOST, startFakeAccess, withEnv, type FakeAccess } from './fake-cf-access';
 import { cartTotals, checkoutLineDiscount, migrateLegacyLineDiscount, type CartLineInput } from '../../shared/src/pricing';
 
 // staff-alert timer off: the LINE group tests drive LineStaffService.runDue with their own clock
@@ -2901,6 +2902,112 @@ d('store flow (e2e)', () => {
       await pub('post', `/orders/${o.id}/cancel`, t).expect(400);
       for (let i = 0; i < 5; i++) await pub('post', '/orders', t, body).expect(201);
       await pub('post', '/orders', t, body).expect(429); // 6 per 10 minutes per LINE account
+    });
+  });
+
+  describe('staff remote access through Cloudflare Access (owner 2026-12-04, docs/staff-remote-access.md)', () => {
+    let fake: FakeAccess;
+    let restore: () => void = () => undefined;
+    beforeAll(async () => { fake = await startFakeAccess(); });
+    afterAll(async () => { restore(); await fake?.close(); });
+    const remote = (method: 'get' | 'post', path: string, opts: { jwt?: string; token?: string; host?: string; headers?: Record<string, string> } = {}) => {
+      const r = (http as any)[method]('/api' + path)
+        .set('Host', opts.host || FAKE_STAFF_HOST)
+        .set('cf-ray', '8f00bb-SIN')
+        .set('cf-connecting-ip', '203.0.113.77');
+      if (opts.jwt) r.set('cf-access-jwt-assertion', opts.jwt);
+      if (opts.token) r.set('Authorization', 'Bearer ' + opts.token);
+      for (const [k, v] of Object.entries(opts.headers || {})) r.set(k, v);
+      return r;
+    };
+
+    it('feature off (STAFF_REMOTE_HOST empty): the staff host is just Cloudflare traffic = shop rule, LAN unchanged', async () => {
+      restore = withEnv({ STAFF_REMOTE_HOST: undefined, CF_ACCESS_TEAM_DOMAIN: fake.env.CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD: fake.env.CF_ACCESS_AUD, CF_ACCESS_CERTS_URL: fake.certsUrl });
+      await remote('get', '/products', { jwt: fake.sign(), token: A }).expect(404);
+      await remote('post', '/auth/login', { jwt: fake.sign() }).send({ username: 'admin', password: 'Admin@test99' }).expect(404);
+      await remote('get', '/public/shop/config', { jwt: fake.sign() }).expect(200);
+      await api('get', '/products?limit=1', A).expect(200);
+      expect(fake.calls()).toBe(0); // nothing was verified: the feature is off
+      restore();
+    });
+
+    it('staff host without a valid Access JWT: 403 on every path (bad aud / iss / expired / wrong key / alg none / tampered)', async () => {
+      restore = withEnv({ ...fake.env, SHOP_PUBLIC_HOST: 'shop.example.com' });
+      const now = Math.floor(Date.now() / 1000);
+      const [h, , s] = fake.sign().split('.');
+      const tampered = `${h}.${Buffer.from(JSON.stringify({ aud: [fake.env.CF_ACCESS_AUD], email: 'x@example.com', exp: now + 999, iss: `https://${fake.env.CF_ACCESS_TEAM_DOMAIN}.cloudflareaccess.com` })).toString('base64url')}.${s}`;
+      const unsigned = `${Buffer.from('{"alg":"none","kid":"e2e-k1"}').toString('base64url')}.${fake.sign().split('.')[1]}.`;
+      const bad = [undefined, 'not-a-jwt', tampered, unsigned, fake.sign({ aud: ['f'.repeat(64)] }), fake.sign({ iss: 'https://evil.cloudflareaccess.com' }), fake.sign({ exp: now - 600 }), fake.sign({ nbf: now + 600 }), fake.sign({}, { key: fake.otherKey }), fake.sign({}, { kid: 'other-kid' })];
+      for (const jwt of bad) {
+        for (const path of ['/products', '/auth/me', '/events/stream', '/public/shop/config']) {
+          const r = await remote('get', path, { jwt, token: A });
+          expect([String(jwt).slice(0, 16), path, r.status]).toEqual([String(jwt).slice(0, 16), path, 403]);
+        }
+        await remote('post', '/auth/login', { jwt }).send({ username: 'admin', password: 'Admin@test99' }).expect(403);
+      }
+      // the JWT also via cookie: a bad cookie is still refused
+      await remote('get', '/products', { token: A, headers: { cookie: `CF_Authorization=${fake.sign({ exp: now - 600 })}` } }).expect(403);
+      await (http as any).get('/api/auth/default-pin').set('Host', FAKE_STAFF_HOST).expect(403); // plain Host, no Cloudflare headers
+      // misconfigured (AUD missing): every staff request refused, even with a token that would be fine
+      const back = withEnv({ CF_ACCESS_AUD: '' });
+      try { await remote('get', '/products', { jwt: fake.sign(), token: A }).expect(403); } finally { back(); }
+    });
+
+    it('valid Access JWT: the full API works, logins are audited as remote, the monitor sees the visitor address', async () => {
+      const jwt = fake.sign({ email: 'Owner@Example.com' });
+      const login = await remote('post', '/auth/login', { jwt }).send({ username: 'admin', password: 'Admin@test99' }).expect(201);
+      const RA = login.body.access_token;
+      await remote('get', '/products?limit=1', { jwt, token: RA }).expect(200);
+      await remote('get', '/auth/me', { jwt, token: RA }).expect(200);
+      await remote('get', '/products?limit=1', { token: RA, headers: { cookie: `a=1; CF_Authorization=${jwt}` } }).expect(200);
+      // the app's own login is still required behind Access
+      await remote('get', '/products?limit=1', { jwt }).expect(401);
+      const db = new PrismaClient();
+      try {
+        const audit = await db.auditLog.findFirst({ where: { action: 'LOGIN_REMOTE' }, orderBy: { createdAt: 'desc' } });
+        expect(audit?.details).toMatchObject({ method: 'password', via: 'remote', host: FAKE_STAFF_HOST, accessEmail: 'owner@example.com', ip: '203.0.113.77' });
+      } finally {
+        await db.$disconnect();
+      }
+      await remote('post', '/server-control/ping', { jwt, token: RA }).send({ terminalId: 'e2e-remote-phone', terminalName: 'มือถือนอกร้าน' }).expect(201);
+      const tele = (await api('get', '/server-control/telemetry', A).expect(200)).body;
+      expect(JSON.stringify(tele)).toContain('203.0.113.77');
+      // exports still need the manager PIN token (no token -> refused)
+      await remote('post', '/exports/products', { jwt, token: RA }).send({ filters: {} }).expect(403);
+      // the shop host keeps its exact allow list
+      await (http as any).get('/api/products').set('Host', 'shop.example.com').set('cf-access-jwt-assertion', jwt).set('Authorization', 'Bearer ' + A).expect(404);
+      await (http as any).get('/api/public/shop/config').set('Host', 'shop.example.com').expect(200);
+      // a spoofed host through Cloudflare with a valid JWT keeps the shop-only rule
+      await remote('get', '/products?limit=1', { jwt, token: RA, host: 'evil.example.com' }).expect(404);
+      // the shop gateway mark always wins over the staff host
+      await remote('get', '/products?limit=1', { jwt, token: RA, headers: { 'x-purim-public': '1' } }).expect(404);
+      // LAN unchanged
+      await api('get', '/products?limit=1', A).expect(200);
+    });
+
+    it('remote PIN attempts are counted per Access e-mail, never with the shop LAN (LAN PIN lock from "security" does not apply)', async () => {
+      const jwt = fake.sign({ email: 'pin-tester@example.com' });
+      // the LAN PIN counter is locked by the security test above; remote PIN login is separate
+      await api('post', '/auth/login-pin', undefined, { pin: '8264' }).expect(429);
+      await remote('post', '/auth/login-pin', { jwt }).send({ pin: '8264' }).expect(201);
+      for (let i = 0; i < 5; i++) await remote('post', '/auth/login-pin', { jwt }).send({ pin: String(9980 + i) }).expect(401);
+      await remote('post', '/auth/login-pin', { jwt }).send({ pin: '8264' }).expect(429);
+      // a new address does not reset it (same Access identity)
+      await remote('post', '/auth/login-pin', { jwt, headers: { 'cf-connecting-ip': '198.51.100.9' } }).send({ pin: '8264' }).expect(429);
+      // another person (another Access e-mail) is not locked out
+      await remote('post', '/auth/login-pin', { jwt: fake.sign({ email: 'other@example.com' }) }).send({ pin: '8264' }).expect(201);
+    });
+
+    it('CF_ACCESS_ALLOWED_EMAILS: only listed e-mails get in', async () => {
+      const back = withEnv({ CF_ACCESS_ALLOWED_EMAILS: 'owner@example.com,staff@example.com' });
+      try {
+        await remote('get', '/auth/default-pin', { jwt: fake.sign({ email: 'STAFF@example.com' }) }).expect(401); // passed Access, then the app's own auth
+        await remote('get', '/auth/default-pin', { jwt: fake.sign({ email: 'stranger@example.com' }) }).expect(403);
+        await remote('get', '/auth/default-pin', { jwt: fake.sign({ email: undefined }) }).expect(403);
+      } finally {
+        back();
+      }
+      restore();
     });
   });
 
