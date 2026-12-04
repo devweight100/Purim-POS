@@ -269,6 +269,25 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - No `desktop/` change (server update only; includes the new migration).
 - Verified (worktree, fresh DBs): backend tsc + jest 38 suites / 228 tests + e2e 176/176 (new block "catalogue grid", 4 tests) + `prisma migrate diff` empty; frontend tsc + eslint 0 errors (78 warnings, none new) + vitest 60 files / 460 tests + next build; Playwright full suite 181/181 (new `56-shop-catalog` (6), `15-online-shop` uses the dropdown). Before/after screenshots (phone 390x844 and 1366x768, 1920x1080, 1093x614, DSF 2, no horizontal overflow) in the session scratchpad `shop-redesign/`.
 
+## 2026-12-04 Staff remote access without VPN: `pos.<domain>` behind Cloudflare Access (docs/staff-remote-access.md)
+
+- Owner: "ตอนนี้อยากใช้โปรแกรมได้จากเน็ตภายนอกร้าน ไม่ต้องการใช้ vpn แล้ว"; answers: e-mail one-time-code gate (Cloudflare Access, free) so strangers never reach the login page; a separate host name on the existing tunnel; every page in a browser (POS printing via the browser dialog / PDF); no desktop clients outside the shop.
+- Opt-in: `STAFF_REMOTE_HOST` empty (default) = exactly the old behaviour (no new listener, same shop / LAN rule).
+- One decision `classifyRequest` (`shared/src/public-exposure.ts`): lan / shop / staff. Gateway mark and shop host always `shop`; staff host `staff`; any other Cloudflare-looking request keeps the shop-only rule.
+- `staff` requests need a valid Cloudflare Access JWT (`shared/src/cf-access.ts`: RS256 against the team keys, cached + refetched on unknown kid, rate limited; `iss`, `aud`, `exp`/`nbf`; optional `CF_ACCESS_ALLOWED_EMAILS`), verified independently by
+  - the new staff gateway `127.0.0.1:${STAFF_GATEWAY_PORT:-3090}` (`backend/src/remote-access/staff-remote.ts`; Host + JWT before forwarding to Next, Thai 403 page otherwise),
+  - the Next proxy (WebCrypto, `frontend/src/lib/remote/staff-access.ts`),
+  - the backend middleware (node:crypto; sets `req.staffRemote`).
+  Missing / invalid / misconfigured -> 403. The shop gateway and the shop host allow lists are unchanged.
+- Remote logins: audit `LOGIN_REMOTE` (Access e-mail, IP, host); login / PIN throttle counted per Access e-mail, separate from the LAN (remote failures cannot lock the shop's PIN login); store monitor and approval / export logs get the visitor address (`cf-connecting-ip`). Exports still need the manager PIN. App auth unchanged (Bearer token in localStorage, no cookie change). SSE realtime works through the gateway.
+- Installer: `Installer/Server/setup/setup-staff-remote.ps1` (writes `STAFF_REMOTE_HOST`, `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `CF_ACCESS_ALLOWED_EMAILS` to backend/.env, `-Check` self-test, `-Uninstall`); `purim-server.js` passes them to Next; Thai guide `Installer/Server/คู่มือใช้งานโปรแกรมจากนอกร้าน (Cloudflare Access).txt` (Zero Trust steps, AUD tag, test from 4G, add / remove staff, revoke, lost phone, uninstall Tailscale).
+- New visible screen: the 403 page (only on the staff host). No `desktop/` change, no migration (server update only).
+- Verified:
+  - backend tsc + jest 41 suites / 249 tests + e2e 186/186 on a fresh DB (new block "staff remote access through Cloudflare Access", 5 tests, fake JWKS `backend/test/fake-cf-access.ts`; one earlier run had a one-off failure in the unrelated backups test, clean rerun green);
+  - frontend tsc + eslint 0 errors (77 warnings, none new) + vitest 63 files / 478 tests + next build + Playwright full suite on a fresh DB 181 passed, 1 failed, 3 not run (new `57-staff-remote-access` 3/3). The failure is `52-round6` test 1 (POS unknown-barcode alert: the first 2 keys of the next scan are lost in this container); it fails the same way with the original `proxy.ts` rebuilt, so it is pre-existing / environment timing, not this change; the 3 not run are the serial rest of spec 52;
+  - desktop 13/13.
+  - Screenshots (before = plain "Not Found", after = 403 page; 1366×768, 1920×1080, 1093×614 DSF 2, phone 390×844, no horizontal overflow) in the session scratchpad `remote-access/`.
+
 ## Production Readiness Work In Progress
 
 ### Product Data
