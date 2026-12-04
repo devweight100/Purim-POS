@@ -158,48 +158,22 @@ export function usePosController(variant: PosVariant) {
     idleDescription: variant.idleDescription,
   });
 
-  const blockedScan = useEffectEvent((code: string) => routeScan(code));
+  /** routeScan below; the scan box needs it before it is declared (set after every render) */
+  const routeRef = useRef<(code: string) => void>(() => undefined);
   const scanner = usePosScanner({
     variant,
     products,
     blocked: dialogs.scanBlocked,
     onProductAdded: () => filter.setSearchQuery(''),
     // the scan box took a scan while a dialog is open: routed like a scan anywhere else, never dropped silently
-    onBlockedScan: (code) => blockedScan(code),
+    onBlockedScan: (code) => routeRef.current(code),
   });
 
   usePosKeyboard({ dialogs, selection, scannerInputRef: scanner.scannerInputRef });
 
-  /**
-   * Where a scan goes (docs/pos-keyboard-scan.md, docs/pos-scan-focus-and-start-member.md):
-   * - payment dialog: on the success screen of a sale the scan starts the next bill (the screen closes, walk-in when
-   *   the start-of-bill choice is on, the product goes in); while paying a notice, nothing added;
-   * - start-of-bill dialog: a member card selects the member; a product = ลูกค้าทั่วไป ราคาปลีก + the product; any
-   *   other code is shown in its search with a notice;
-   * - member picker: member codes / phones (docs/pos-member-picker.md);
-   * - else the add-to-cart flow of the layout on screen.
-   */
-  const routeScan = (code: string) => {
-    if (isPaymentOpen()) {
-      const finishSale = currentSaleSuccessFinisher();
-      if (!finishSale) {
-        paymentOpenScanNotice();
-        return;
-      }
-      afterSale.noteScanStartedNext();
-      finishSale();
-      if (startChooserEnabled()) useCartStore.getState().setWalkInLevel(1);
-      (currentScanHandler() ?? scanner.processDetectedScan)(code);
-      return;
-    }
-    if (usePosStart.getState().open && startDialogScan(code)) return;
-    if (dialogs.showCustomerSelect && memberPickerScan(code)) return;
-    (currentScanHandler() ?? scanner.processDetectedScan)(code);
-  };
-
-  // a scanner burst anywhere on the page (another field, a dialog, a numpad) -> routeScan
-  usePosScanBurst({ enabled: mounted, onScan: (code) => routeScan(code) });
-
+  // standby: when the payment dialog closes (sale done or cancelled) the focus goes back to the scan box,
+  // or (setting, after a completed sale) the member picker opens and waits
+  const afterSale = usePaymentClosedStandby(dialogs.showPayment, dialogs.openCustomerSelectAuto);
 
   /** A scan while the start-of-bill dialog is open; true when used up here (a product goes on to the cart flow). */
   const startDialogScan = (code: string): boolean => {
@@ -262,9 +236,40 @@ export function usePosController(variant: PosVariant) {
     }, ms));
   };
 
-  // standby: when the payment dialog closes (sale done or cancelled) the focus goes back to the scan box,
-  // or (setting, after a completed sale) the member picker opens and waits
-  const afterSale = usePaymentClosedStandby(dialogs.showPayment, dialogs.openCustomerSelectAuto);
+
+  /**
+   * Where a scan goes (docs/pos-keyboard-scan.md, docs/pos-scan-focus-and-start-member.md):
+   * - payment dialog: on the success screen of a sale the scan starts the next bill (the screen closes, walk-in when
+   *   the start-of-bill choice is on, the product goes in); while paying a notice, nothing added;
+   * - start-of-bill dialog: a member card selects the member; a product = ลูกค้าทั่วไป ราคาปลีก + the product; any
+   *   other code is shown in its search with a notice;
+   * - member picker: member codes / phones (docs/pos-member-picker.md);
+   * - else the add-to-cart flow of the layout on screen.
+   */
+  const routeScan = (code: string) => {
+    if (isPaymentOpen()) {
+      const finishSale = currentSaleSuccessFinisher();
+      if (!finishSale) {
+        paymentOpenScanNotice();
+        return;
+      }
+      afterSale.noteScanStartedNext();
+      finishSale();
+      if (startChooserEnabled()) useCartStore.getState().setWalkInLevel(1);
+      (currentScanHandler() ?? scanner.processDetectedScan)(code);
+      return;
+    }
+    if (usePosStart.getState().open && startDialogScan(code)) return;
+    if (dialogs.showCustomerSelect && memberPickerScan(code)) return;
+    (currentScanHandler() ?? scanner.processDetectedScan)(code);
+  };
+
+  useEffect(() => {
+    routeRef.current = routeScan;
+  });
+
+  // a scanner burst anywhere on the page (another field, a dialog, a numpad) -> routeScan
+  usePosScanBurst({ enabled: mounted, onScan: (code) => routeScan(code) });
 
   /** the start dialog opens by itself next (the bill is new and empty): nothing may take the focus to the scan box */
   const startOpensNext = () => {
