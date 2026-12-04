@@ -97,7 +97,10 @@ test('1. POS unknown barcode pops centered sticky alert while subsequent valid s
   await uiLogin(page, ADMIN.username, ADMIN.password, { start: 'pos' });
 
   const shiftDlg = page.getByRole('dialog').filter({ hasText: 'ระบุเงินในลิ้นชัก' });
-  await shiftDlg.or(page.locator('input[data-barcode-input]')).first().waitFor({ state: 'attached', timeout: 20_000 });
+  // wait until the POS knows the shift (the "ปิดกะ" button) or asks for one: the scan box exists before the shift
+  // check answers, and the open-shift dialog opening in the middle of the first scan cut that scan in two (the
+  // "first keys of the next scan are lost" flake, docs/pos-scan-focus-and-start-member.md)
+  await shiftDlg.or(page.getByRole('button', { name: 'ปิดกะ', exact: true })).first().waitFor({ timeout: 20_000 });
   if (await shiftDlg.isVisible()) {
     // an earlier spec may have left this admin's shift open on another terminal: reuse it, else open one
     const reuse = shiftDlg.getByRole('button', { name: 'ใช้กะนี้ต่อที่เครื่องนี้' }).first();
@@ -111,10 +114,13 @@ test('1. POS unknown barcode pops centered sticky alert while subsequent valid s
     await expect(shiftDlg).toBeHidden();
   }
 
+  // the catalogue is on screen (a scan before it would only say "not found")
+  await expect(page.getByTestId('pos-product-card').first()).toBeVisible({ timeout: 20_000 });
+
   // Scan an unknown barcode -> centered sticky alert appears
   const scanBox = page.locator('input[data-barcode-input]').first();
   await scanBox.focus();
-  await page.keyboard.type(UNKNOWN_BARCODE);
+  await page.keyboard.type(UNKNOWN_BARCODE, { delay: 8 });
   await page.keyboard.press('Enter');
 
   const alertBox = page.getByTestId('pos-unknown-scan-alert');
@@ -122,7 +128,7 @@ test('1. POS unknown barcode pops centered sticky alert while subsequent valid s
   await expect(page.getByTestId('pos-unknown-scan-code')).toHaveText(UNKNOWN_BARCODE);
 
   // Immediately scan a valid barcode WITHOUT dismissing or clicking anything -> item added, alert stays open!
-  await page.keyboard.type(VALID_BARCODE);
+  await page.keyboard.type(VALID_BARCODE, { delay: 8 });
   await page.keyboard.press('Enter');
 
   await expect(page.locator('#pos-cart')).toContainText(`ของเล่นรถตักทราย ${TAG}`);

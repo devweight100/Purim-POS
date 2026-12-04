@@ -44,7 +44,8 @@ const SELLER = { username: `lvl${TAG}`, password: `Lvl#E2e${TAG}`, pin: String(3
 
 async function ensureShift(page: Page) {
   const shiftDlg = page.getByRole('dialog').filter({ hasText: 'ระบุเงินในลิ้นชัก' });
-  await shiftDlg.or(page.getByRole('button', { name: 'ปิดกะ', exact: true })).first().waitFor();
+  // with "เลือกลูกค้าก่อนเริ่มบิลทุกครั้ง" on, the start-of-bill dialog may already cover the page
+  await shiftDlg.or(page.getByRole('button', { name: 'ปิดกะ', exact: true })).or(page.getByTestId('pos-start-dialog')).first().waitFor();
   if (await shiftDlg.isVisible()) {
     await shiftDlg.getByLabel('ยอดเงินรวมในลิ้นชัก', { exact: true }).fill('500');
     await shiftDlg.getByRole('button', { name: 'ตกลง' }).click();
@@ -414,25 +415,24 @@ test('0-price product: popup "สินค้านี้ยังไม่ไ�
   }
 });
 
-test('start-of-bill dialog (setting on): first scan waits; Enter / Escape = walk-in retail, Alt+2 = ราคาส่ง, member by search; off = no dialog', async ({ browser }) => {
+test('start-of-bill dialog (setting on): opens by itself on a new bill; Enter / Escape = walk-in retail, Alt+2 = ราคาส่ง, member by search; a scan = walk-in retail; off = no dialog', async ({ browser }) => {
   await api('PATCH', '/settings', adminToken, { posAskCustomerAtStart: true });
   const { ctx, page } = await posPage(browser);
   try {
     await waitSetting(page, 'posAskCustomerAtStart', true);
     const dlg = page.getByTestId('pos-start-dialog');
-    // Enter on the empty search = ลูกค้าทั่วไป · ราคาปลีก; the scanned item goes in after the choice
-    await scan(page, P.dish.barcode);
+    // a new empty bill: the dialog is already open (docs/pos-scan-focus-and-start-member.md)
     await expect(dlg).toBeVisible();
-    await expect(dlg).toContainText(P.dish.name);
-    expect(await lines(page)).toEqual([]);
     await expect(page.locator('#pos-start-search')).toBeFocused();
     await expect(dlg.getByTestId('pos-start-level-1')).toContainText('ราคาปลีก');
     await expect(dlg.getByTestId('pos-start-level-2')).toContainText('ราคาส่ง');
     await expect(dlg.getByTestId('pos-start-level-3')).toContainText('ราคาส่งพิเศษ');
     await shot(page, 'start-dialog');
     await noOverflow(page);
+    // Enter on the empty search = ลูกค้าทั่วไป · ราคาปลีก
     await page.keyboard.press('Enter');
     await expect(dlg).toBeHidden();
+    await scan(page, P.dish.barcode);
     await expectPrice(page, P.dish.name, 20);
     // the bill has started: no dialog for the next scans
     await scan(page, P.glue.barcode);
@@ -442,38 +442,47 @@ test('start-of-bill dialog (setting on): first scan waits; Enter / Escape = walk
     // new bill: Alt+2 = walk-in at ราคาส่ง
     await page.keyboard.press('Control+e');
     await expect.poll(async () => (await lines(page)).length).toBe(0);
-    await scan(page, P.dish.barcode);
     await expect(dlg).toBeVisible();
     await page.keyboard.press('Alt+2');
     await expect(dlg).toBeHidden();
+    await scan(page, P.dish.barcode);
     await expectPrice(page, P.dish.name, 18);
     await expect(page.getByTestId('pos-walkin-level')).toHaveValue('2');
 
     // new bill: member by search (type, Enter picks the first match)
     await page.keyboard.press('Control+e');
     await expect.poll(async () => (await lines(page)).length).toBe(0);
-    await scan(page, P.dish.barcode);
     await expect(dlg).toBeVisible();
+    await expect(page.locator('#pos-start-search')).toBeFocused();
     // typed at a person's speed: 12 keys at 0 ms + Enter is a barcode scanner burst on the POS (docs/pos-keyboard-scan.md)
     await page.keyboard.type(M.l3.name.slice(-12), { delay: 60 });
     await expect(dlg.getByRole('option').first()).toContainText(M.l3.name);
     await shot(page, 'start-dialog-member-search');
     await page.keyboard.press('Enter');
     await expect(dlg).toBeHidden();
+    await scan(page, P.dish.barcode);
     await expectPrice(page, P.dish.name, 16);
     await expect(page.getByTestId('pos-price-level')).toHaveText('ราคา: ส่งพิเศษ');
 
     // new bill: Escape = walk-in retail too
     await page.keyboard.press('Control+e');
     await expect.poll(async () => (await lines(page)).length).toBe(0);
-    await scan(page, P.dish.barcode);
     await expect(dlg).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dlg).toBeHidden();
+    await scan(page, P.dish.barcode);
     await expectPrice(page, P.dish.name, 20);
     expect((await page.evaluate(() => JSON.parse(localStorage.getItem('purim-pos-cart') || '{}').state)).customerId).toBeNull();
 
-    // setting off: the first scan goes straight in
+    // new bill: scanning a product while the dialog is open = walk-in retail and the product goes in
+    await page.keyboard.press('Control+e');
+    await expect(dlg).toBeVisible();
+    await page.keyboard.type(P.glue.barcode, { delay: 5 });
+    await page.keyboard.press('Enter');
+    await expect(dlg).toBeHidden();
+    await expectPrice(page, P.glue.name, 50);
+
+    // setting off: no dialog
     await api('PATCH', '/settings', adminToken, { posAskCustomerAtStart: false });
     await page.keyboard.press('Control+e');
     await reloadPos(page);

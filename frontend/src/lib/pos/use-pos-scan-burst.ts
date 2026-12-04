@@ -73,9 +73,13 @@ export function usePosScanBurst({ enabled, onScan }: { enabled: boolean; onScan:
       snaps = new Map();
       if (!code) return;
       const activeField = editableField(active);
-      // the scan box / a barcode field handles its own Enter (normal behaviour) when the whole code is in it; when
-      // the focus moved into it during the burst it holds only the end of the code: the detector takes over
-      if (isBarcodeField(active) && (!step.strict || (activeField?.value ?? '').trim() === code)) return;
+      // the scan box / a barcode field handles its own Enter (normal behaviour, it holds every key typed into it, also
+      // across a pause of a busy page). Only when the focus moved into it during the burst does it hold just the end of
+      // the code: then the detector, which saw the whole burst, takes over.
+      if (isBarcodeField(active)) {
+        const inBox = (activeField?.value ?? '').trim();
+        if (!step.strict || !(code.length > inBox.length && code.endsWith(inBox))) return;
+      }
       const inField = !!activeField || !!(active as HTMLElement | null)?.isContentEditable;
       // the slower legacy rule only counts when nothing is focused and no dialog is open (as before)
       if (!step.strict && (inField || anyDialogOpen())) return;
@@ -98,11 +102,13 @@ export function usePosScanBurst({ enabled, onScan }: { enabled: boolean; onScan:
 
     window.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('focusin', onFocusChange, true);
+    document.addEventListener('focusout', onFocusChange, true);
     window.addEventListener('blur', onFocusChange);
     window.addEventListener('focus', onFocusChange);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('focusin', onFocusChange, true);
+      document.removeEventListener('focusout', onFocusChange, true);
       window.removeEventListener('blur', onFocusChange);
       window.removeEventListener('focus', onFocusChange);
     };
