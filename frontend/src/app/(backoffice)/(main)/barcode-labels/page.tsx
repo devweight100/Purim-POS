@@ -20,6 +20,7 @@ import jsPDF from 'jspdf';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DraftNumberInput } from '@/components/ui/draft-number-input';
 import { StatusChip } from '@/components/ui/status-chip';
 import { apiFetch } from '@/lib/api';
 import { getElectronAPI } from '@/lib/electron-api';
@@ -656,16 +657,13 @@ function BarcodeLabelsStudio() {
                             >
                               <Minus className="w-3.5 h-3.5" />
                             </Button>
-                            <Input
-                              type="number"
+                            <DraftNumberInput
                               min={1}
                               max={500}
+                              integer
                               aria-label={`จำนวนดวง ${qItem.product.name}`}
                               value={qItem.copies}
-                              onChange={(e) => {
-                                const v = Math.max(1, Math.min(500, parseInt(e.target.value, 10) || 1));
-                                setQueue((prev) => prev.map((x, i) => (i === idx ? { ...x, copies: v } : x)));
-                              }}
+                              onCommit={(v) => setQueue((prev) => prev.map((x, i) => (i === idx ? { ...x, copies: v } : x)))}
                               className="w-16 h-8 text-center font-bold tabular-nums px-1"
                             />
                             <Button
@@ -828,31 +826,25 @@ function BarcodeLabelsStudio() {
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                 <div>
                   <label className="text-[11px] font-medium text-slate-600 block mb-1">กว้าง/ดวง (มม.)</label>
-                  <Input
-                    type="number"
+                  <DraftNumberInput
                     min={20}
                     max={110}
-                    step="0.5"
+                    step={0.5}
                     aria-label="ความกว้างสติ๊กเกอร์ (มม.)"
                     value={config.widthMm}
-                    onChange={(e) =>
-                      updateConfig({ presetId: 'custom', widthMm: Math.max(20, Math.min(110, Number(e.target.value) || 50)) })
-                    }
+                    onCommit={(v) => updateConfig({ presetId: 'custom', widthMm: v })}
                     className="h-8 bg-white text-right tabular-nums text-xs"
                   />
                 </div>
                 <div>
                   <label className="text-[11px] font-medium text-slate-600 block mb-1">สูง/ดวง (มม.)</label>
-                  <Input
-                    type="number"
+                  <DraftNumberInput
                     min={15}
                     max={150}
-                    step="0.5"
+                    step={0.5}
                     aria-label="ความสูงสติ๊กเกอร์ (มม.)"
                     value={config.heightMm}
-                    onChange={(e) =>
-                      updateConfig({ presetId: 'custom', heightMm: Math.max(15, Math.min(150, Number(e.target.value) || 30)) })
-                    }
+                    onCommit={(v) => updateConfig({ presetId: 'custom', heightMm: v })}
                     className="h-8 bg-white text-right tabular-nums text-xs"
                   />
                 </div>
@@ -873,31 +865,25 @@ function BarcodeLabelsStudio() {
                 </div>
                 <div>
                   <label className="text-[11px] font-medium text-slate-600 block mb-1">ช่องไฟ (มม.)</label>
-                  <Input
-                    type="number"
+                  <DraftNumberInput
                     min={0}
                     max={10}
-                    step="0.5"
+                    step={0.5}
                     aria-label="ระยะห่างระหว่างดวง (มม.)"
                     value={config.gapMm}
-                    onChange={(e) =>
-                      updateConfig({ presetId: 'custom', gapMm: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })
-                    }
+                    onCommit={(v) => updateConfig({ presetId: 'custom', gapMm: v })}
                     className="h-8 bg-white text-right tabular-nums text-xs"
                   />
                 </div>
                 <div>
                   <label className="text-[11px] font-medium text-slate-600 block mb-1">ขอบใน (มม.)</label>
-                  <Input
-                    type="number"
+                  <DraftNumberInput
                     min={0.5}
                     max={8}
-                    step="0.2"
+                    step={0.2}
                     aria-label="ขอบด้านในดวง (มม.)"
                     value={config.paddingMm}
-                    onChange={(e) =>
-                      updateConfig({ paddingMm: Math.max(0.5, Math.min(8, Number(e.target.value) || 1.5)) })
-                    }
+                    onCommit={(v) => updateConfig({ paddingMm: v })}
                     className="h-8 bg-white text-right tabular-nums text-xs"
                   />
                 </div>
@@ -962,13 +948,13 @@ function BarcodeLabelsStudio() {
                       </div>
                       <div>
                         <label className="text-[11px] text-slate-500 block mb-0.5">ขนาดอักษร (px)</label>
-                        <Input
-                          type="number"
+                        <DraftNumberInput
                           min={6}
                           max={20}
-                          step="0.5"
+                          step={0.5}
+                          aria-label="ขนาดตัวอักษรหัวป้าย"
                           value={config.headerFontSize}
-                          onChange={(e) => updateConfig({ headerFontSize: Number(e.target.value) || 8 })}
+                          onCommit={(v) => updateConfig({ headerFontSize: v })}
                           className="h-8 text-xs text-right tabular-nums"
                         />
                       </div>
@@ -999,14 +985,13 @@ function BarcodeLabelsStudio() {
                       </label>
                       <div>
                         <label className="text-[11px] text-slate-500 block mb-0.5">ขนาดอักษร (px)</label>
-                        <Input
-                          type="number"
+                        <DraftNumberInput
                           min={6}
                           max={24}
-                          step="0.5"
+                          step={0.5}
                           aria-label="ขนาดตัวอักษรชื่อสินค้า"
                           value={config.nameFontSize}
-                          onChange={(e) => updateConfig({ nameFontSize: Number(e.target.value) || 10 })}
+                          onCommit={(v) => updateConfig({ nameFontSize: v })}
                           className="h-8 text-xs text-right tabular-nums"
                         />
                       </div>
@@ -1056,24 +1041,24 @@ function BarcodeLabelsStudio() {
                       </label>
                       <div>
                         <label className="text-[11px] text-slate-500 block mb-0.5">ความสูงแท่ง (px)</label>
-                        <Input
-                          type="number"
+                        <DraftNumberInput
                           min={14}
                           max={80}
+                          aria-label="ความสูงแท่งบาร์โค้ด"
                           value={config.barcodeHeightPx}
-                          onChange={(e) => updateConfig({ barcodeHeightPx: Number(e.target.value) || 30 })}
+                          onCommit={(v) => updateConfig({ barcodeHeightPx: v })}
                           className="h-8 text-xs text-right tabular-nums"
                         />
                       </div>
                       <div>
                         <label className="text-[11px] text-slate-500 block mb-0.5">ความหนาแท่ง</label>
-                        <Input
-                          type="number"
+                        <DraftNumberInput
                           min={0.9}
                           max={2.6}
-                          step="0.1"
+                          step={0.1}
+                          aria-label="ความกว้างแท่งบาร์โค้ด"
                           value={config.barcodeBarWidth}
-                          onChange={(e) => updateConfig({ barcodeBarWidth: Number(e.target.value) || 1.4 })}
+                          onCommit={(v) => updateConfig({ barcodeBarWidth: v })}
                           className="h-8 text-xs text-right tabular-nums"
                         />
                       </div>
@@ -1087,13 +1072,13 @@ function BarcodeLabelsStudio() {
                       </label>
                       <div>
                         <label className="text-[11px] text-slate-500 block mb-0.5">ขนาดเลขรหัส (px)</label>
-                        <Input
-                          type="number"
+                        <DraftNumberInput
                           min={6}
                           max={18}
-                          step="0.5"
+                          step={0.5}
+                          aria-label="ขนาดตัวเลขใต้บาร์โค้ด"
                           value={config.barcodeTextFontSize}
-                          onChange={(e) => updateConfig({ barcodeTextFontSize: Number(e.target.value) || 9 })}
+                          onCommit={(v) => updateConfig({ barcodeTextFontSize: v })}
                           className="h-8 text-xs text-right tabular-nums"
                         />
                       </div>
@@ -1122,14 +1107,13 @@ function BarcodeLabelsStudio() {
                         </div>
                         <div>
                           <label className="text-[11px] text-slate-500 block mb-0.5">ขนาดราคาปลีก (px)</label>
-                          <Input
-                            type="number"
+                          <DraftNumberInput
                             min={7}
                             max={28}
-                            step="0.5"
+                            step={0.5}
                             aria-label="ขนาดตัวอักษรราคาปลีก"
                             value={config.retailFontSize}
-                            onChange={(e) => updateConfig({ retailFontSize: Number(e.target.value) || 12 })}
+                            onCommit={(v) => updateConfig({ retailFontSize: v })}
                             className="h-8 text-xs text-right tabular-nums"
                           />
                         </div>
@@ -1184,14 +1168,13 @@ function BarcodeLabelsStudio() {
                         )}
                         <div>
                           <label className="text-[11px] text-slate-500 block mb-0.5">ขนาดราคาส่ง (px)</label>
-                          <Input
-                            type="number"
+                          <DraftNumberInput
                             min={6}
                             max={24}
-                            step="0.5"
+                            step={0.5}
                             aria-label="ขนาดตัวอักษรราคาส่ง"
                             value={config.wholesaleFontSize}
-                            onChange={(e) => updateConfig({ wholesaleFontSize: Number(e.target.value) || 9.5 })}
+                            onCommit={(v) => updateConfig({ wholesaleFontSize: v })}
                             className="h-8 text-xs text-right tabular-nums"
                           />
                         </div>
