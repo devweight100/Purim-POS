@@ -12,7 +12,11 @@ import {
   FRONTEND_PORT,
   FRONTEND_URL,
   LINE_MOCK_PORT,
+  CF_ACCESS_KEY_FILE,
+  SHOP_GATEWAY_PORT,
+  STAFF_GATEWAY_PORT,
 } from './env';
+import { startFakeAccess } from '../../backend/test/fake-cf-access';
 
 /**
  * 1. Prepares a fresh test database (migrate deploy + seed via backend/scripts/prepare-database.js).
@@ -46,9 +50,16 @@ export default async function globalSetup() {
   });
   if (prep.status !== 0) throw new Error(`prepare-database.js failed:\n${prep.stdout}\n${prep.stderr}`);
 
+  // Staff remote access (spec 57): a local stand-in for Cloudflare Access serving the team keys; the specs sign
+  // Access JWTs with the same key (left in test-results/, never committed).
+  const access = await startFakeAccess();
+  fs.writeFileSync(CF_ACCESS_KEY_FILE, access.privateKeyPem, { mode: 0o600 });
+  const staffEnv = { ...access.env, STAFF_GATEWAY_PORT: String(STAFF_GATEWAY_PORT) };
+
   const children: ChildProcess[] = [];
   const stop = async () => {
     stopping = true;
+    await access.close().catch(() => undefined);
     for (const c of children) if (c.exitCode === null) c.kill('SIGTERM');
     await new Promise((r) => setTimeout(r, 500));
     for (const c of children) if (c.exitCode === null) c.kill('SIGKILL');
@@ -64,13 +75,16 @@ export default async function globalSetup() {
         TZ: 'Asia/Bangkok',
         // never the real LINE API: a local mock (e2e 31 starts it on this port; unreachable otherwise)
         LINE_API_BASE: `http://127.0.0.1:${LINE_MOCK_PORT}`,
+        SHOP_GATEWAY_PORT: String(SHOP_GATEWAY_PORT),
+        FRONTEND_INTERNAL_URL: FRONTEND_URL,
+        ...staffEnv,
       }),
     );
     await waitFor(`${BACKEND_URL}/api/auth/default-pin`, 'backend');
 
     const nextBin = path.join(FRONTEND_DIR, 'node_modules', 'next', 'dist', 'bin', 'next');
     children.push(
-      start('frontend', process.execPath, [nextBin, 'start', '-H', '127.0.0.1', '-p', String(FRONTEND_PORT)], FRONTEND_DIR, logDir, {}),
+      start('frontend', process.execPath, [nextBin, 'start', '-H', '127.0.0.1', '-p', String(FRONTEND_PORT)], FRONTEND_DIR, logDir, staffEnv),
     );
     await waitFor(`${FRONTEND_URL}/login`, 'frontend');
     // The browser calls same-origin /api, rewritten to the backend: make sure the build points at ours.

@@ -1,3 +1,4 @@
+import os from 'node:os';
 import path from 'node:path';
 
 /**
@@ -26,3 +27,9 @@ export const CASHIER = { username: 'cashier1', defaultPassword: 'cashier123', pa
 
 /** Local mock of api.line.me (the backend's LINE_API_BASE in e2e; spec 31 listens on it). */
 export const LINE_MOCK_PORT = Number(process.env.E2E_LINE_MOCK_PORT || 4799);
+
+/** Staff remote access (docs/staff-remote-access.md): the backend's staff gateway port in e2e and the file where
+ *  the global setup leaves the fake Cloudflare Access signing key for spec 57. */
+export const STAFF_GATEWAY_PORT = Number(process.env.E2E_STAFF_GATEWAY_PORT || 4796);
+export const SHOP_GATEWAY_PORT = Number(process.env.E2E_SHOP_GATEWAY_PORT || 4795);
+export const CF_ACCESS_KEY_FILE = path.join(os.tmpdir(), `purim-e2e-cf-access-key-${FRONTEND_PORT}.pem`);
