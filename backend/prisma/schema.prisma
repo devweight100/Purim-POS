@@ -1404,9 +1404,6 @@ model ShopVisitor {
   @@map("shop_visitors")
 }
 
-/// Online shop "♥ โปรด": products a linked member marked as favourite (docs/online-shop-catalog-redesign.md).
-/// Kept per member (customer), so every LINE account linked to the member sees the same list. A product deleted with a
-/// replacement moves its favourites to the replacement (product-replace.ts); a plain delete removes them (cascade).
 enum CustomerDisplayMediaKind {
   IMAGE
   VIDEO
@@ -1433,6 +1430,9 @@ model CustomerDisplayMedia {
   @@map("customer_display_media")
 }
 
+/// Online shop "♥ โปรด": products a linked member marked as favourite (docs/online-shop-catalog-redesign.md).
+/// Kept per member (customer), so every LINE account linked to the member sees the same list. A product deleted with a
+/// replacement moves its favourites to the replacement (product-replace.ts); a plain delete removes them (cascade).
 model CustomerFavoriteProduct {
   id         String   @id @default(uuid())
   customerId String   @map("customer_id")

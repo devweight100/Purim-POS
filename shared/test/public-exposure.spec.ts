@@ -27,4 +27,9 @@ describe('public exposure', () => {
     expect(publicPathAllowed('/api/public/line/webhook')).toBe(true);
     expect(['/api/public/line', '/api/public/line/webhook/', '/api/public/line/webhook2', '/api/public/line/x', '/api/public/line/%2E%2E/webhook'].some(publicPathAllowed)).toBe(false);
   });
+  it('the customer display and its media API never reach the tunnel (task 8)', () => {
+    const paths = ['/customer-display', '/customer-display/', '/api/customer-display/media', '/api/customer-display/media/x/file', '/api/customer-display/media/x/file?h=abc', '/api/customer-display/order'];
+    expect(paths.some(publicPathAllowed)).toBe(false);
+    expect(paths.some(publicApiAllowed)).toBe(false);
+  });
 });

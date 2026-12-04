@@ -5353,4 +5353,141 @@ d('store flow (e2e)', () => {
     });
   });
 
+  describe('customer display: ad media API (task 8)', () => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('cd-png-one-'.repeat(20))]);
+    const png2 = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('cd-png-two-'.repeat(20))]);
+    const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(2000, 7)]);
+    const bin = (res: any, cb: any) => { const c: Buffer[] = []; res.on('data', (x: Buffer) => c.push(x)); res.on('end', () => cb(null, Buffer.concat(c))); };
+    let dir = '';
+    const upload = (token: string | undefined, buf: Buffer, name: string) => {
+      const r = (http as any).post('/api/customer-display/media');
+      if (token) r.set('Authorization', 'Bearer ' + token);
+      return r.attach('file', buf, name);
+    };
+    const events: RealtimeEvent[] = [];
+    let sub: { unsubscribe(): void };
+    const db = new PrismaClient();
+    beforeAll(() => {
+      dir = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'cd-media-'));
+      process.env.CUSTOMER_DISPLAY_MEDIA_DIR = dir;
+      sub = realtimeBus.subscribe((e) => { if (e.entity === 'customerDisplay') events.push(e); });
+    });
+    afterAll(async () => {
+      sub?.unsubscribe();
+      await db.$disconnect();
+      delete process.env.CUSTOMER_DISPLAY_MEDIA_DIR;
+      require('fs').rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('uploads: PNG ok (content decides, .mp4 name ignored); text 400; 11 MB JPEG 400; CASHIER 403; anonymous 401', async () => {
+      const ok = (await upload(A, png, 'looks-like-video.mp4').expect(201)).body;
+      expect(ok.kind).toBe('IMAGE');
+      expect(ok.durationSec).toBe(8);
+      expect(ok.url).toMatch(/^\/api\/customer-display\/media\/[0-9a-f-]+\/file\?h=[0-9a-f]{16}$/);
+      state.cdPng = ok;
+      const row = await db.customerDisplayMedia.findUniqueOrThrow({ where: { id: ok.id } });
+      expect(row.fileExt).toBe('png');
+      expect(row.mimeType).toBe('image/png');
+      expect(require('fs').existsSync(require('path').join(dir, `${row.sha256}.png`))).toBe(true);
+      expect(require('fs').readdirSync(dir).filter((f: string) => f.includes('tmp'))).toEqual([]);
+
+      await upload(A, Buffer.from('just some text, not media'), 'a.png').expect(400);
+      const big = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(11 * 1024 * 1024, 1)]);
+      const r = await upload(A, big, 'big.jpg').expect(400);
+      expect(r.body.message).toContain('10MB');
+      await upload(C, png2, 'x.png').expect(403);
+      await upload(undefined, png2, 'x.png').expect(401);
+      expect(require('fs').readdirSync(dir).filter((f: string) => !f.startsWith(row.sha256))).toEqual([]); // rejected uploads leave nothing behind
+      expect(events.length).toBeGreaterThan(0);
+    });
+
+    it('list is open to any staff, order follows PUT order, PATCH validates, same file is shared', async () => {
+      const second = (await upload(A, png2, 'two.png').expect(201)).body;
+      const video = (await upload(A, mp4, 'v.mp4').expect(201)).body;
+      expect(video.kind).toBe('VIDEO');
+      const list = (await api('get', '/customer-display/media', C).expect(200)).body;
+      expect(list.items.map((i: any) => i.id)).toEqual([state.cdPng.id, second.id, video.id]);
+      expect(typeof list.version).toBe('string');
+      await api('put', '/customer-display/order', A, { ids: [video.id, state.cdPng.id, second.id] }).expect(200);
+      const l2 = (await api('get', '/customer-display/media', C).expect(200)).body;
+      expect(l2.items.map((i: any) => i.id)).toEqual([video.id, state.cdPng.id, second.id]);
+      expect(l2.version).not.toBe(list.version);
+      await api('put', '/customer-display/order', C, { ids: [video.id] }).expect(403);
+      await api('patch', `/customer-display/media/${second.id}`, A, { durationSec: 2 }).expect(400);
+      await api('patch', `/customer-display/media/${second.id}`, A, { durationSec: 121 }).expect(400);
+      const p = (await api('patch', `/customer-display/media/${second.id}`, A, { durationSec: 20, isActive: false }).expect(200)).body;
+      expect(p.durationSec).toBe(20);
+      expect(p.isActive).toBe(false);
+      await api('patch', '/customer-display/media/nope', A, { durationSec: 20 }).expect(404);
+      state.cdSecond = second;
+      state.cdVideo = video;
+      // the same bytes uploaded again reuse the stored file
+      const dup = (await upload(A, png, 'again.png').expect(201)).body;
+      expect(require('fs').readdirSync(dir).length).toBe(3);
+      state.cdDup = dup;
+    });
+
+    it('GET file is public, cacheable, honours Range (206 / 416) and is locked down', async () => {
+      const url = state.cdVideo.url as string;
+      const full = await http.get(url).buffer(true).parse(bin).expect(200);
+      expect(Buffer.compare(full.body, mp4)).toBe(0);
+      expect(full.headers['content-type']).toBe('video/mp4');
+      expect(full.headers['accept-ranges']).toBe('bytes');
+      expect(full.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+      expect(full.headers['x-content-type-options']).toBe('nosniff');
+      expect(full.headers['content-security-policy']).toContain('sandbox');
+      const part = await http.get(url).set('Range', 'bytes=0-9').buffer(true).parse(bin).expect(206);
+      expect(part.body.length).toBe(10);
+      expect(Buffer.compare(part.body, mp4.subarray(0, 10))).toBe(0);
+      expect(part.headers['content-range']).toBe(`bytes 0-9/${mp4.length}`);
+      expect(part.headers['accept-ranges']).toBe('bytes');
+      const tail = await http.get(url).set('Range', 'bytes=-5').buffer(true).parse(bin).expect(206);
+      expect(Buffer.compare(tail.body, mp4.subarray(mp4.length - 5))).toBe(0);
+      const bad = await http.get(url).set('Range', `bytes=${mp4.length + 10}-`).expect(416);
+      expect(bad.headers['content-range']).toBe(`bytes */${mp4.length}`);
+      await http.get(url).set('Range', 'bytes=abc').expect(416);
+      await http.get(url).set('If-None-Match', full.headers.etag).expect(304);
+      await http.get('/api/customer-display/media/does-not-exist/file').expect(404);
+    });
+
+    it('tunnel isolation: nothing under /api/customer-display is reachable through the shop host / tunnel', async () => {
+      const tunnel: Record<string, string>[] = [{ 'cf-ray': '8f00aa-SIN' }, { 'cf-connecting-ip': '203.0.113.9' }, { 'x-purim-public': '1' }];
+      for (const h of tunnel) {
+        for (const path of ['/customer-display/media', `/customer-display/media/${state.cdVideo.id}/file`]) {
+          const r = (http as any).get('/api' + path).set('Authorization', 'Bearer ' + A);
+          for (const [k, v] of Object.entries(h)) r.set(k, v);
+          await r.expect(404);
+        }
+        const up = (http as any).post('/api/customer-display/media').set('Authorization', 'Bearer ' + A).attach('file', png, 'x.png');
+        for (const [k, v] of Object.entries(h)) up.set(k, v);
+        await up.expect(404);
+      }
+      process.env.SHOP_PUBLIC_HOST = 'shop.example.com';
+      try {
+        await (http as any).get(`/api/customer-display/media/${state.cdVideo.id}/file`).set('Host', 'shop.example.com').expect(404);
+      } finally {
+        delete process.env.SHOP_PUBLIC_HOST;
+      }
+    });
+
+    it('delete removes the file from disk only when no other row uses the hash; emits realtime', async () => {
+      const fs = require('fs'); const path = require('path');
+      const before = events.length;
+      const pngRow = await db.customerDisplayMedia.findUniqueOrThrow({ where: { id: state.cdPng.id } });
+      const pngFile = path.join(dir, `${pngRow.sha256}.png`);
+      await api('delete', `/customer-display/media/${state.cdPng.id}`, C).expect(403);
+      await api('delete', `/customer-display/media/${state.cdPng.id}`, A).expect(200);
+      expect(fs.existsSync(pngFile)).toBe(true); // the duplicate row still uses it
+      await api('delete', `/customer-display/media/${state.cdDup.id}`, A).expect(200);
+      expect(fs.existsSync(pngFile)).toBe(false);
+      await api('delete', `/customer-display/media/${state.cdDup.id}`, A).expect(404);
+      await http.get(state.cdPng.url).expect(404);
+      await api('delete', `/customer-display/media/${state.cdVideo.id}`, A).expect(200);
+      await api('delete', `/customer-display/media/${state.cdSecond.id}`, A).expect(200);
+      expect(fs.readdirSync(dir)).toEqual([]);
+      expect(events.length).toBeGreaterThan(before);
+    });
+  });
+
+
 });

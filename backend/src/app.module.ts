@@ -29,6 +29,7 @@ import { FinanceModule } from './finance/finance.module';
 import { ApprovalsModule } from './approvals/approvals.module';
 import { OnlineShopModule } from './online-shop/online-shop.module';
 import { ExportsModule } from './exports/exports.module';
+import { CustomerDisplayModule } from './customer-display/customer-display.module';
 import { publicExposureMiddleware } from './online-shop/public-exposure';
 
 @Module({
@@ -59,6 +60,7 @@ import { publicExposureMiddleware } from './online-shop/public-exposure';
     ApprovalsModule,
     OnlineShopModule,
     ExportsModule,
+    CustomerDisplayModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_INTERCEPTOR, useClass: QtyResponseInterceptor }],
