@@ -15,7 +15,7 @@ vi.mock('@/lib/ask-dialog', () => ({ askConfirm: vi.fn(async () => false), askRe
 
 import { useCartStore, sanitizePersistedCart } from '@/lib/store/cart-store';
 import { toStoreProduct, useProductStore } from '@/lib/store/product-store';
-import { addToCart, finishStart, usePosStart } from '@/lib/pos/pos-add';
+import { addToCart, finishStart, openStartDialog, usePosStart } from '@/lib/pos/pos-add';
 import { askConfirm } from '@/lib/ask-dialog';
 
 const cart = () => useCartStore.getState();
@@ -154,22 +154,36 @@ describe('addToCart gate', () => {
     expect(cart().items).toHaveLength(0);
   });
 
-  it('start-of-bill dialog on: the first scan (and scans while it is open) wait, then go in at the chosen level', () => {
+  it('start-of-bill dialog on: the first scan of a new bill waits for the choice, then goes in at the chosen level', () => {
     settings.posAskCustomerAtStart = true;
     const added = vi.fn();
     expect(addToCart(dish, undefined, { onAdded: added })).toBe('pending');
-    expect(addToCart(glue)).toBe('pending');
     expect(usePosStart.getState()).toMatchObject({ open: true });
     expect(cart().items).toHaveLength(0);
     cart().setWalkInLevel(2);
     finishStart();
     expect(usePosStart.getState().open).toBe(false);
-    expect([price('น้ำยาล้างจาน'), price('กาว')]).toEqual([18, 50]);
+    expect(price('น้ำยาล้างจาน')).toBe(18);
     expect(added).toHaveBeenCalledTimes(1);
     // the bill has started: no dialog for the next item; a new bill asks again
     expect(addToCart(dish)).toBe('added');
     cart().clearCart();
     expect(addToCart(dish)).toBe('pending');
+  });
+
+  it('a product scanned while the start dialog is open = ลูกค้าทั่วไป ราคาปลีก (its Esc): dialog closes, both go in', () => {
+    settings.posAskCustomerAtStart = true;
+    expect(addToCart(dish)).toBe('pending');
+    expect(addToCart(glue)).toBe('added');
+    expect(usePosStart.getState().open).toBe(false);
+    expect(cart().levelChosen).toBe(true);
+    expect([price('น้ำยาล้างจาน'), price('กาว')]).toEqual([20, 50]);
+    // opened by itself on a new empty bill (nothing waiting): the scan goes straight in at retail
+    cart().clearCart();
+    openStartDialog();
+    expect(addToCart(glue)).toBe('added');
+    expect(usePosStart.getState()).toMatchObject({ open: false, pending: [] });
+    expect(cart().items).toHaveLength(1);
   });
 
   it('start-of-bill dialog off: added at once', () => {

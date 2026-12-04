@@ -185,6 +185,9 @@ test('a scan on the success screen of a sale starts the next bill with that prod
   await cash.press('Enter');
   const done = page.getByRole('dialog').filter({ hasText: 'ชำระเงินสำเร็จ!' });
   await expect(done).toBeVisible();
+  // the browser prints the receipt from a hidden frame (html2canvas) right after the sale; Playwright's keys wait for
+  // that busy page and arrive spread out, which a real scanner's keys do not (their time is stamped on arrival)
+  await page.waitForTimeout(2500);
   // before the fix: toast "ปิดหน้ารับเงินก่อนสแกนสินค้า" and the product was not added
   await burst(page, CODES[7]);
   await expect(done).toBeHidden();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   LEGACY_SCAN_MAX_KEY_GAP_MS,
+  SCAN_BRIDGE_MAX_GAP_MS,
   SCAN_MAX_KEY_GAP_MS,
   SCAN_MIN_LENGTH,
   SCAN_TERMINATOR_MAX_GAP_MS,
@@ -92,5 +93,29 @@ describe('scanner burst detector (POS global scan)', () => {
     expect(d.step({ key: 'Enter', time: 1 })).toEqual({ kind: 'none' });
     type(d, '99999', 5, { end: 'Enter', start: 100 });
     expect(d.step({ key: 'Enter', time: 130 })).toEqual({ kind: 'none' });
+  });
+
+  it('a burst continues across a focus change (bridge) up to SCAN_BRIDGE_MAX_GAP_MS, never further', () => {
+    const d = new ScanBurstDetector();
+    // 4 keys, the focus moves (a dialog opens: the next key arrives 120 ms later), the rest of the code
+    type(d, '8853', 8, { start: 1000 });
+    expect(d.step({ key: '1', time: 1024 + 120, bridge: true })).toEqual({ kind: 'char', runStart: false });
+    expect(last(type(d, '234', 8, { start: 1152, end: 'Enter' }))).toEqual({ kind: 'end', code: '88531234', strict: true });
+    // without a focus change the same gap cuts the burst
+    type(d, '8853', 8, { start: 5000 });
+    expect(d.step({ key: '1', time: 5024 + 120 })).toEqual({ kind: 'char', runStart: true });
+    // a bridge longer than the limit cuts it too
+    type(d, '8853', 8, { start: 9000 });
+    expect(d.step({ key: '1', time: 9024 + SCAN_BRIDGE_MAX_GAP_MS + 1, bridge: true })).toEqual({ kind: 'char', runStart: true });
+    // the Enter itself may be the late key after the focus change
+    type(d, '88531234', 8, { start: 20000 });
+    expect(d.step({ key: 'Enter', time: 20056 + 150, bridge: true })).toEqual({ kind: 'end', code: '88531234', strict: true });
+  });
+
+  it('a person typing (90 ms per key) is not made a scan by a focus change', () => {
+    const d = new ScanBurstDetector();
+    type(d, '12', 90, { start: 1000 });
+    d.step({ key: '3', time: 1180 + 90, bridge: true });
+    expect(last(type(d, '45', 90, { start: 1360, end: 'Enter' }))).toMatchObject({ strict: false });
   });
 });
