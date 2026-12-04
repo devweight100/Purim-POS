@@ -12,6 +12,7 @@ import type { CartSelection } from './use-cart-selection';
 import { printCartPickingSlip } from './picking';
 import { openCartDeliveryNote } from './delivery-note-actions';
 import { refreshPosData } from './pos-refresh';
+import { usePosStart } from './pos-add';
 
 const EMPTY_CART_WARNING = 'ยังไม่มีสินค้าในตะกร้า';
 
@@ -73,8 +74,20 @@ export function usePosKeyboard({ dialogs, selection, scannerInputRef }: PosKeybo
       return;
     }
 
-    // A dialog is open: let it handle its own keys
-    if (dialogs.keyboardBlocked || useDocumentSearchStore.getState().isOpen) return;
+    // The start-of-bill dialog that opened by itself on an empty bill (nothing waiting in it) lets the bill-level
+    // shortcuts through: held bills, history, cash drawer, member window. It closes without a choice; it opens again
+    // when the bill is still new and empty afterwards (docs/pos-scan-focus-and-start-member.md).
+    const start = usePosStart.getState();
+    const startOnly = start.open && start.pending.length === 0 && !dialogs.otherDialogOpen;
+    const startPassKey =
+      keyIs(e, 'F9', 'f9') || keyIs(e, 'F10', 'f10') || (e.ctrlKey && (keyIs(e, 'KeyP', 'p') || keyIs(e, 'KeyH', 'h') || keyIs(e, 'KeyM', 'm')));
+    if (startOnly && startPassKey && !useDocumentSearchStore.getState().isOpen) {
+      if (e.repeat) return;
+      usePosStart.setState({ open: false, pending: [] });
+    } else if (dialogs.keyboardBlocked || useDocumentSearchStore.getState().isOpen) {
+      // A dialog is open: let it handle its own keys
+      return;
+    }
 
     const items = useCartStore.getState().items;
     const selectedItem = (): CartItem | undefined =>

@@ -1,7 +1,7 @@
 'use client';
 import { newOperationId } from '@/lib/order-sync-service';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useEffectEvent, useRef } from 'react';
 import { useHasChanged } from '@/lib/pos/use-has-changed';
 import { useProductStore } from '@/lib/store/product-store';
 import { noteSoldHere } from '@/lib/pos-data-policy';
@@ -37,7 +37,7 @@ import { updateClaimStatus, processClaim } from '@/lib/claim-service';
 import { kickCashDrawer, getCashDrawerConfig } from '@/lib/cash-drawer-service';
 import { toast } from 'sonner';
 import { ApprovalDialog, ApprovalNeeded } from '@/components/approvals/ApprovalDialog';
-import { markPaymentOpen } from '@/lib/pos/scan-burst';
+import { markPaymentOpen, registerSaleSuccessFinisher } from '@/lib/pos/scan-burst';
 import { useEnterSubmit } from '@/lib/keyboard/enter-submit';
 import { getTerminalId } from '@/lib/terminal-id';
 import type { OrderPayment } from '@/lib/types';
@@ -797,6 +797,12 @@ export function PaymentModal({
     if (!orderToEditPayment) onSaleClosed?.();
     onOpenChange(false);
   };
+
+  // a scan on the success screen of a sale = the next customer's first item: the screen closes like Enter and the POS
+  // adds the product (lib/pos/use-pos-controller.ts routeScan); not for a payment edit or while a receipt preview is open
+  const finishFromScan = useEffectEvent(() => handleFinish());
+  const successForScan = open && step === 'SUCCESS' && !orderToEditPayment && !showReceiptPdf && !showReceiptA4;
+  useEffect(() => (successForScan ? registerSaleSuccessFinisher(() => finishFromScan()) : undefined), [successForScan]);
 
   const handleNumpadConfirm = (val: number) => {
     if (numpadTarget === 'CASH') { setCash(val); focusCashInput(); }

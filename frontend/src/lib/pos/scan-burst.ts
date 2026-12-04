@@ -15,6 +15,12 @@ export const SCAN_MIN_LENGTH = 4;
 /** Max ms between the last character and the Enter / Tab that ends the code. */
 export const SCAN_TERMINATOR_MAX_GAP_MS = 60;
 /**
+ * Max ms between two keys of one burst when the focus moved between them (a dialog opened, the POS put the focus
+ * back on the scan box ...). Moving the focus re-renders the page, and a key that waited for that render reaches
+ * the page late; the burst must not be cut in two there (docs/pos-scan-focus-and-start-member.md).
+ */
+export const SCAN_BRIDGE_MAX_GAP_MS = 250;
+/**
  * Older rule, kept unchanged for the case "focus on no field and no dialog open" (the page used to accept that
  * since v1.x): characters at most this far apart ...
  */
@@ -33,6 +39,8 @@ export interface BurstKey {
   altKey?: boolean;
   metaKey?: boolean;
   isComposing?: boolean;
+  /** the focus moved since the previous key: a longer gap (SCAN_BRIDGE_MAX_GAP_MS) still continues the burst */
+  bridge?: boolean;
 }
 
 export type BurstStep =
@@ -75,7 +83,7 @@ export class ScanBurstDetector {
       const run = this.run;
       const legacy = this.legacy;
       this.reset();
-      if (run.length >= SCAN_MIN_LENGTH && gap <= SCAN_TERMINATOR_MAX_GAP_MS) return { kind: 'end', code: run, strict: true };
+      if (run.length >= SCAN_MIN_LENGTH && gap <= (e.bridge ? SCAN_BRIDGE_MAX_GAP_MS : SCAN_TERMINATOR_MAX_GAP_MS)) return { kind: 'end', code: run, strict: true };
       if (legacy.trim().length >= LEGACY_SCAN_MIN_LENGTH && gap <= LEGACY_SCAN_MAX_KEY_GAP_MS) return { kind: 'end', code: legacy, strict: false };
       return { kind: 'none' };
     }
@@ -85,7 +93,7 @@ export class ScanBurstDetector {
       return { kind: 'none' };
     }
     this.lastAt = e.time;
-    const runStart = !(gap <= SCAN_MAX_KEY_GAP_MS) || this.run === '';
+    const runStart = !(gap <= (e.bridge ? SCAN_BRIDGE_MAX_GAP_MS : SCAN_MAX_KEY_GAP_MS)) || this.run === '';
     this.run = runStart ? e.key : this.run + e.key;
     this.legacy = gap <= LEGACY_SCAN_MAX_KEY_GAP_MS && this.legacy !== '' ? this.legacy + e.key : e.key;
     return { kind: 'char', runStart };
@@ -184,6 +192,19 @@ export function markPaymentOpen(): () => void {
   };
 }
 export const isPaymentOpen = () => paymentOpenCount > 0;
+
+/**
+ * The payment dialog shows the success screen of a completed sale: a scan there starts the next bill (the screen
+ * closes like Enter and the product goes in) instead of being refused (docs/pos-scan-focus-and-start-member.md).
+ */
+let saleSuccessFinisher: (() => void) | null = null;
+export function registerSaleSuccessFinisher(fn: () => void): () => void {
+  saleSuccessFinisher = fn;
+  return () => {
+    if (saleSuccessFinisher === fn) saleSuccessFinisher = null;
+  };
+}
+export const currentSaleSuccessFinisher = () => saleSuccessFinisher;
 
 export const PAYMENT_OPEN_SCAN_NOTICE = 'ปิดหน้ารับเงินก่อนสแกนสินค้า';
 

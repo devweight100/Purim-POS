@@ -7,7 +7,6 @@ import {
   ScanBurstDetector,
   editableField,
   isBarcodeField,
-  isPaymentOpen,
   restoreBurstAware,
   setFieldValue,
   snapshotBurstAware,
@@ -25,6 +24,11 @@ export function anyDialogOpen(): boolean {
  * The POS page's global scanner detector (lib/pos/scan-burst.ts, docs/pos-keyboard-scan.md). Only the POS page
  * mounts it. Registered on window in the capture phase, so it sees every key before the fields, the dialogs and
  * the numpad, and can keep a scanner's Enter away from them.
+ *
+ * One burst may cross a focus change (docs/pos-scan-focus-and-start-member.md): a dialog that opens in the middle of
+ * a scan, or the POS putting the focus back on the scan box while the first keys already went elsewhere. The burst
+ * then continues across the change (SCAN_BRIDGE_MAX_GAP_MS), every field it typed into gets its value back, and the
+ * whole code is used - never only the part that landed in the last field.
  */
 export function usePosScanBurst({ enabled, onScan }: { enabled: boolean; onScan: (code: string) => void }) {
   const scanned = useEffectEvent((code: string) => onScan(code));
@@ -32,11 +36,18 @@ export function usePosScanBurst({ enabled, onScan }: { enabled: boolean; onScan:
   useEffect(() => {
     if (!enabled) return;
     const detector = new ScanBurstDetector();
-    /** the field the current run of fast keys started in, and its value before the first of them */
-    let snap: { el: EditableField; value: string } | null = null;
+    /** every field the current run of fast keys typed into, with its value before the first of those keys */
+    let snaps = new Map<EditableField, string>();
+    /** the focus moved since the last key (a dialog opened / closed, a refocus) */
+    let focusMoved = false;
+    const onFocusChange = () => {
+      focusMoved = true;
+    };
 
     const onKeyDown = (e: KeyboardEvent) => {
       const active = document.activeElement;
+      const bridge = focusMoved;
+      focusMoved = false;
       const step = detector.step({
         key: e.key || '',
         time: e.timeStamp || performance.now(),
@@ -44,45 +55,61 @@ export function usePosScanBurst({ enabled, onScan }: { enabled: boolean; onScan:
         altKey: e.altKey,
         metaKey: e.metaKey,
         isComposing: e.isComposing || e.keyCode === 229,
+        bridge,
       });
       if (step.kind === 'char') {
         if (step.runStart) {
-          const field = editableField(active);
-          snap = field && !isBarcodeField(field) ? { el: field, value: field.value } : null;
+          snaps = new Map();
           snapshotBurstAware();
         }
+        // the value before this key (keydown comes before the character is inserted)
+        const field = editableField(active);
+        if (field && !snaps.has(field)) snaps.set(field, field.value);
         return;
       }
       if (step.kind !== 'end') return;
       const code = step.code.trim();
-      // the scan box / a barcode field handles its own Enter (normal behaviour)
-      if (!code || isBarcodeField(active)) {
-        snap = null;
-        return;
-      }
-      const inField = !!editableField(active) || !!(active as HTMLElement | null)?.isContentEditable;
+      const fields = snaps;
+      snaps = new Map();
+      if (!code) return;
+      const activeField = editableField(active);
+      // the scan box / a barcode field handles its own Enter (normal behaviour) when the whole code is in it; when
+      // the focus moved into it during the burst it holds only the end of the code: the detector takes over
+      if (isBarcodeField(active) && (!step.strict || (activeField?.value ?? '').trim() === code)) return;
+      const inField = !!activeField || !!(active as HTMLElement | null)?.isContentEditable;
       // the slower legacy rule only counts when nothing is focused and no dialog is open (as before)
-      if (!step.strict && (inField || anyDialogOpen())) {
-        snap = null;
-        return;
-      }
+      if (!step.strict && (inField || anyDialogOpen())) return;
       // the scanner's Enter / Tab must not submit, confirm or move anything
       e.preventDefault();
       e.stopImmediatePropagation();
       if (step.strict) {
-        // take the scanned characters out of the field / numpad / PIN pad again
-        if (snap && snap.el.isConnected) setFieldValue(snap.el, snap.value);
+        // take the scanned characters out of every field / numpad / PIN pad they landed in (a barcode field the
+        // burst ended in is emptied: the code is handled here)
+        fields.forEach((value, el) => {
+          if (el.isConnected) setFieldValue(el, isBarcodeField(el) ? '' : value);
+        });
+        if (activeField && isBarcodeField(activeField) && activeField.value) setFieldValue(activeField, '');
         restoreBurstAware();
       }
-      snap = null;
-      if (isPaymentOpen()) {
-        toast.warning(PAYMENT_OPEN_SCAN_NOTICE, { id: 'scan-payment-open' });
-        return;
-      }
+      // the POS routes it (also while the payment dialog is open: its success screen starts the next bill, otherwise
+      // a notice, use-pos-controller.ts)
       scanned(code);
     };
 
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    document.addEventListener('focusin', onFocusChange, true);
+    window.addEventListener('blur', onFocusChange);
+    window.addEventListener('focus', onFocusChange);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('focusin', onFocusChange, true);
+      window.removeEventListener('blur', onFocusChange);
+      window.removeEventListener('focus', onFocusChange);
+    };
   }, [enabled]);
+}
+
+/** Notice for a scan the POS cannot take right now (the payment dialog is open). */
+export function paymentOpenScanNotice() {
+  toast.warning(PAYMENT_OPEN_SCAN_NOTICE, { id: 'scan-payment-open' });
 }

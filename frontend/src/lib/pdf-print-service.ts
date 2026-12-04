@@ -386,6 +386,9 @@ export async function printDocumentIframe(
   const electron = getElectronAPI();
   if (electron?.printSilent) {
     const target = electronPrintTarget(format);
+    // a print job must not leave the POS window without the keyboard (scans would go nowhere until a click,
+    // docs/pos-scan-focus-and-start-member.md): when the page had the focus before, ask for it back afterwards
+    const hadFocus = typeof document.hasFocus === 'function' && document.hasFocus();
     try {
       // an old desktop app would send the slip to the driver as text: hand it a picture instead
       const html = isSlip && (await desktopPrintsSlipsAsText(electron)) ? (await slipPictureHtml(fullHtml, title)) || fullHtml : fullHtml;
@@ -397,6 +400,13 @@ export async function printDocumentIframe(
       });
       const failed = failedJobReason(result);
       if (failed) toast.error(`พิมพ์ไม่สำเร็จ: ${failed}`, { id: 'print-failed' });
+      if (hadFocus && !document.hasFocus()) {
+        try {
+          window.focus();
+        } catch {
+          /* best effort */
+        }
+      }
     } catch (err) {
       console.error('Electron silent print failed:', err);
       toast.error('พิมพ์ไม่สำเร็จ (ติดต่อเครื่องพิมพ์ไม่ได้)', { id: 'print-failed' });

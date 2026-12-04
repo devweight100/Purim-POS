@@ -776,10 +776,10 @@ export default function SettingsPage() {
                     className="mt-0.5 w-5 h-5 rounded text-sky-600 focus:ring-sky-500"
                   />
                   <span className="space-y-0.5">
-                    <span className="block text-sm font-semibold text-slate-900">เลือกลูกค้าก่อนเริ่มบิลทุกครั้ง</span>
+                    <span className="block text-sm font-semibold text-slate-900">เลือกลูกค้าก่อนเริ่มบิลทุกครั้ง (เปิดหน้าเลือกสมาชิกตอนเริ่มบิลใหม่)</span>
                     <span className="block text-xs text-slate-600 leading-relaxed">
                       {settings.posAskCustomerAtStart
-                        ? 'เปิดอยู่: สแกน/เลือกสินค้าชิ้นแรกของบิลใหม่ จะถามก่อนว่าเป็นสมาชิกคนไหน หรือลูกค้าทั่วไปราคาไหน (Enter / Esc = ลูกค้าทั่วไป ราคาปลีก) สินค้าชิ้นแรกรอใส่ตะกร้าหลังเลือก'
+                        ? 'เปิดอยู่: เริ่มบิลใหม่ทุกครั้ง (เปิดหน้าขาย / ขายเสร็จ / ล้างตะกร้า / พักบิล) หน้าเลือกสมาชิกจะเปิดขึ้นทันที พิมพ์หรือสแกนบัตรสมาชิกได้เลย · Enter / Esc = ลูกค้าทั่วไป ราคาปลีก · สแกนสินค้าได้เลย = ลูกค้าทั่วไป ราคาปลีก'
                         : 'ปิดอยู่: เริ่มขายได้ทันที เลือกสมาชิกหรือระดับราคาลูกค้าทั่วไปได้ที่ช่องลูกค้าในหน้าขาย (Ctrl+M)'}
                     </span>
                   </span>
@@ -804,7 +804,9 @@ export default function SettingsPage() {
                     </span>
                   </span>
                 </label>
-                <p className="text-[11px] text-slate-500 pl-8">มีผลกับทุกเครื่องหลังกดบันทึก</p>
+                <p className="text-[11px] text-slate-500 pl-8">
+                  มีผลกับทุกเครื่องหลังกดบันทึก · ถ้าเปิด &quot;เลือกลูกค้าก่อนเริ่มบิลทุกครั้ง&quot; ด้วย หลังรับชำระเงินจะแสดงหน้าเลือกลูกค้าตอนเริ่มบิลใหม่หน้าเดียว
+                </p>
               </div>
               {/* Who may sell a walk-in bill at ราคา 2-5 */}
               <div className={`rounded-xl border p-3.5 space-y-1.5 ${settings.walkInLevelNeedsDiscount ? 'border-amber-300 bg-amber-50/60' : 'border-slate-200 bg-slate-50'}`}>

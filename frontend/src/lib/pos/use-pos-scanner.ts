@@ -22,13 +22,15 @@ interface PosScannerOptions {
   blocked: boolean;
   /** called after a product was added (the page clears its search box) */
   onProductAdded: () => void;
+  /** the scan box took a scan while `blocked`: the POS routes it (never dropped without a word) */
+  onBlockedScan?: (code: string) => void;
 }
 
 /**
  * Barcode handling of a POS screen: the hidden scanner input, the global scanner listener and the
  * scan processor (product -> cart, document number -> document search, else an error toast).
  */
-export function usePosScanner({ variant, products, blocked, onProductAdded }: PosScannerOptions) {
+export function usePosScanner({ variant, products, blocked, onProductAdded, onBlockedScan }: PosScannerOptions) {
   const scannerInputRef = useRef<HTMLInputElement>(null);
   const [scannerInputValue, setScannerInputValue] = useState('');
 
@@ -43,6 +45,12 @@ export function usePosScanner({ variant, products, blocked, onProductAdded }: Po
   const handleScan = (scannedBarcode: string, refocus: boolean) => {
     const raw = scannedBarcode.trim();
     if (!raw) return;
+    if (products.length === 0 && useProductStore.getState().products.length === 0) {
+      // the catalogue is not on this screen yet (first load): say so instead of "barcode not found"
+      toast.warning(`ยังโหลดรายการสินค้าไม่เสร็จ สแกน ${raw} ใหม่อีกครั้งในอีกสักครู่`, { id: 'scan-catalogue-loading' });
+      setScannerInputValue('');
+      return;
+    }
 
     // Try the raw code first (ASCII SKUs like "RICE-JAS-5KG" stay intact), then the Thai-keyboard conversion
     const convertedCode = convertThaiToEnBarcode(raw).trim();
@@ -85,7 +93,13 @@ export function usePosScanner({ variant, products, blocked, onProductAdded }: Po
 
   /** the scan box (hidden scanner input) and the search box: ignored while a blocking dialog is open */
   const processBarcodeScan = (scannedBarcode: string) => {
-    if (blocked) return;
+    if (blocked) {
+      // used to return silently: a scan into the scan box while a dialog was open simply vanished
+      const code = scannedBarcode.trim();
+      setScannerInputValue('');
+      if (code) onBlockedScan?.(code);
+      return;
+    }
     handleScan(scannedBarcode, true);
   };
 

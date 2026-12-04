@@ -4,8 +4,11 @@
  * Every "put this product in the cart" of the POS goes through addToCart (docs/pos-price-level.md):
  * - a product without any price (every level 0) is not added: popup "สินค้านี้ยังไม่ได้ตั้งราคา"; a user allowed
  *   to override prices may type a manual price there (the checkout applies the existing approval rules);
- * - with "เลือกลูกค้าก่อนเริ่มบิลทุกครั้ง" on, the first item of a new bill opens the start-of-bill dialog and waits
- *   there (also later scans made while it is open), then goes in at the chosen customer / level.
+ * - with "เลือกลูกค้าก่อนเริ่มบิลทุกครั้ง" on, the start-of-bill dialog opens by itself when a new empty bill begins
+ *   (use-pos-controller.ts, docs/pos-scan-focus-and-start-member.md); if it is not open yet, the first item of a new
+ *   bill opens it and waits there (fallback), then goes in at the chosen customer / level;
+ * - a product added (scanned) while the start dialog is already open = "ลูกค้าทั่วไป ราคาปลีก" (the dialog's Esc):
+ *   the dialog closes and the product goes in, so a scan is never held back or lost.
  */
 import { useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
@@ -35,6 +38,22 @@ export const usePosStart = create<StartState>(() => ({ open: false, pending: [] 
 
 export const startChooserEnabled = () => loadStoreSettings().posAskCustomerAtStart === true;
 
+/** The setting "เลือกลูกค้าก่อนเริ่มบิลทุกครั้ง", reactive (store settings mirror: changes with F5 / live sync). */
+export function usePosAskAtStart(): boolean {
+  return useSyncExternalStore(subscribeSettings, startChooserEnabled, () => false);
+}
+
+/** Open the start-of-bill dialog with nothing waiting (a new empty bill began). */
+export function openStartDialog() {
+  if (!usePosStart.getState().open) usePosStart.setState({ open: true, pending: [] });
+}
+
+/** "ลูกค้าทั่วไป ราคาปลีก" for the bill and close the start dialog (its Esc); what was waiting goes in. */
+export function startAsWalkIn() {
+  useCartStore.getState().setWalkInLevel(1);
+  finishStart();
+}
+
 /** May set prices by hand / sell below the level price without approval (same rule as the checkout). */
 export function canOverridePrice(user = useAuthStore.getState().user): boolean {
   if (!user) return false;
@@ -61,11 +80,13 @@ export function addToCart(product: Product, unit?: ProductUnit, opts: { onAdded?
   }
   const start = usePosStart.getState();
   const cart = useCartStore.getState();
-  if (start.open || (startChooserEnabled() && cart.items.length === 0 && !cart.levelChosen && !cart.onlineOrderId && !cart.editingOrderId)) {
-    usePosStart.setState({ open: true, pending: [...start.pending, { product, unit: selected, onAdded: opts.onAdded }] });
+  // the start dialog is open (by itself or by an earlier item): this product = walk-in retail, like its Esc
+  if (start.open) startAsWalkIn();
+  else if (startChooserEnabled() && cart.items.length === 0 && !cart.levelChosen && !cart.customerId && !cart.onlineOrderId && !cart.editingOrderId) {
+    usePosStart.setState({ open: true, pending: [{ product, unit: selected, onAdded: opts.onAdded }] });
     return 'pending';
   }
-  if (!cart.addItem(product, selected)) return 'no-price';
+  if (!useCartStore.getState().addItem(product, selected)) return 'no-price';
   opts.onAdded?.();
   return 'added';
 }

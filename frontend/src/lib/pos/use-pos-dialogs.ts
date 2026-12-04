@@ -56,6 +56,12 @@ export function usePosDialogs() {
   // บิลส่งของ preview (lib/pos/delivery-note-store.ts)
   const deliveryNoteOpen = useDeliveryNote((s) => !!s.data);
 
+  /** Every POS dialog except the start-of-bill dialog (it opens by itself on a new empty bill, use-pos-controller.ts). */
+  const otherDialogOpen =
+    scanBlocked || deliveryNoteOpen || !!qtyEditItem || showDebtCollectModal || showCashDrawerModal ||
+    showUnitModal || showRedeemModal || showBarcodeScan || showBillDiscount ||
+    !!priceEditItem || showOrderHistoryModal || showCustomerStockModal || !!claimTargetItem;
+
   /** A click on empty space re-focuses the hidden scanner input unless one of these is open. */
   const focusClickBlocked =
     scanBlocked || startOpen || deliveryNoteOpen || !!qtyEditItem || showDebtCollectModal || showCashDrawerModal ||
@@ -112,6 +118,7 @@ export function usePosDialogs() {
     claimTargetItem, setClaimTargetItem,
     showCashDrawerModal, setShowCashDrawerModal,
     scanBlocked,
+    otherDialogOpen,
     focusClickBlocked,
     keyboardBlocked,
     /** "ชำระเงิน" button: warns when the cart is empty */
