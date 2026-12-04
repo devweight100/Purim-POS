@@ -34,6 +34,8 @@ import {
 } from "@/lib/backup-service";
 import { api } from "@/lib/api";
 import { useProductStore } from "@/lib/store/product-store";
+import { isAndroidApp } from "@/lib/electron-api";
+import { deviceSettingsSections } from "@/lib/device-settings";
 import { SellingDeviceSetting } from "@/components/settings/SellingDeviceSetting";
 import { useShiftStore } from "@/lib/store/shift-store";
 import { useCartStore } from "@/lib/store/cart-store";
@@ -351,6 +353,8 @@ export default function SettingsPage() {
 
   // Hardware / Printer detection state
   const [isDesktopApp, setIsDesktopApp] = useState(false);
+  const [isAndroid, setIsAndroid] = useState(false);
+  const deviceSections = deviceSettingsSections(isAndroid);
   const [installedPrinters, setInstalledPrinters] = useState<InstalledPrinter[]>([]);
   const [loadingPrinters, setLoadingPrinters] = useState(false);
   const [testingKick, setTestingKick] = useState(false);
@@ -388,6 +392,7 @@ export default function SettingsPage() {
     const bridge = electronBridge();
     if (bridge) {
       setIsDesktopApp(true);
+      setIsAndroid(isAndroidApp());
       if (bridge.getPrinters) {
         setLoadingPrinters(true);
         bridge.getPrinters().then((printers) => {
@@ -1044,7 +1049,24 @@ export default function SettingsPage() {
             </CardHeader>
             <CardContent className="space-y-4 pt-4">
               {/* Section A: Printer Selection (If running in Electron Desktop App) */}
-              {isDesktopApp && (
+              {isDesktopApp && deviceSections.builtInPrinter && (
+                <div className="p-3.5 border border-sky-200 rounded-2xl bg-sky-50/50 space-y-2.5">
+                  <p className="text-sm font-bold text-sky-950 flex items-center gap-1.5" data-testid="builtin-printer">
+                    <Printer className="w-4 h-4 text-sky-600" />
+                    <span>เครื่องพิมพ์ในตัว: {installedPrinters[0]?.name ?? (loadingPrinters ? "กำลังค้นหา..." : "ไม่พบเครื่องพิมพ์")}</span>
+                  </p>
+                  <Button
+                    type="button"
+                    onClick={handleTestKick}
+                    disabled={testingKick}
+                    className="bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white gap-1.5 cursor-pointer transition-all active:scale-95"
+                  >
+                    <Printer className="w-4 h-4" />
+                    {testingKick ? 'กำลังพิมพ์ทดสอบ...' : 'พิมพ์ทดสอบ'}
+                  </Button>
+                </div>
+              )}
+              {isDesktopApp && deviceSections.windowsPrinterPickers && (
                 <div className="p-3.5 border border-sky-200 rounded-2xl bg-sky-50/50 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-bold text-sky-950 flex items-center gap-1.5">
@@ -1103,6 +1125,7 @@ export default function SettingsPage() {
               {/* Section B: Kick Technique & Automation */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Left: Technique Selector */}
+                {deviceSections.kickTechnique && (
                 <div className="p-3.5 border border-slate-200 rounded-2xl bg-slate-50/70 space-y-2.5">
                   <label className="text-xs font-bold text-slate-900 block">รูปแบบคำสั่งสั่งเตะลิ้นชัก</label>
                   <div className="space-y-2">
@@ -1155,6 +1178,7 @@ export default function SettingsPage() {
                     </label>
                   </div>
                 </div>
+                )}
 
                 {/* Right: Automation & Test Button */}
                 <div className="p-3.5 border border-slate-200 rounded-2xl bg-slate-50/70 space-y-3 flex flex-col justify-between">
@@ -1185,6 +1209,7 @@ export default function SettingsPage() {
                     </label>
                   </div>
 
+                  {!isAndroid && (
                   <div className="pt-2 border-t border-slate-200">
                     <Button
                       type="button"
@@ -1196,6 +1221,7 @@ export default function SettingsPage() {
                       {testingKick ? 'กำลังส่งสัญญาณเตะลิ้นชัก...' : 'ทดสอบสั่งเตะลิ้นชักเก็บเงินเดี๋ยวนี้ (Test Kick)'}
                     </Button>
                   </div>
+                  )}
                 </div>
               </div>
 
