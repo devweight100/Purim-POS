@@ -14,7 +14,18 @@ const { BrowserWindow, nativeImage } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { normalizeLabelJob, labelPrintOptions, withLabelPageCss, thresholdBgra, darkPixelCount, labelImagesHtml } = require('./label-print');
+const {
+  normalizeLabelJob,
+  labelPrintOptions,
+  withLabelPageCss,
+  thresholdBgra,
+  darkPixelCount,
+  labelImagesHtml,
+  labelCaptureGeometry,
+  captureScale,
+  cropBgra,
+  bitmapsEqual,
+} = require('./label-print');
 
 const FONT_WAIT = `Promise.race([Promise.all([document.fonts ? document.fonts.ready : 0, ...Array.from(document.images).map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))]), new Promise(r => setTimeout(r, 2500))]).then(() => true)`;
 const TWO_FRAMES = 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))';
@@ -36,58 +47,97 @@ function removeLater(dir) {
   if (dir) setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }, 5000);
 }
 
-/** Render each sticker row to a black/white PNG exactly widthDots x heightDots. */
-async function renderLabelRows(html, job, { baseURL } = {}) {
+/**
+ * Render each sticker row to a black/white PNG exactly widthDots x heightDots.
+ *
+ * Every row is rendered the same way as a one-row job (the "พิมพ์ทดสอบ 1 ดวง" test print): the
+ * document is reduced to that single row, the frame is captured at the printer's dot grid
+ * (whatever the Windows display scaling is) and only kept once two captures in a row are
+ * identical, so a row is never taken from a half-painted frame or from a capture made at a
+ * different scale. Same sticker in, same dots out, on row 1 or row 300.
+ */
+async function renderLabelRows(html, job, { baseURL, onRow } = {}) {
+  let geo = labelCaptureGeometry(job, 1);
   const win = new BrowserWindow({
     show: false,
-    width: job.widthDots,
-    height: job.heightDots,
+    width: geo.widthDip,
+    height: geo.heightDip,
     useContentSize: true,
     webPreferences: { offscreen: true, nodeIntegration: false, contextIsolation: true, webSecurity: false, backgroundThrottling: false },
   });
   const tmp = writeTemp(withBase(html, baseURL), 'labels.html');
+  const frames = () => win.webContents.executeJavaScript(TWO_FRAMES, true).catch(() => undefined);
+  const applyGeometry = async (scale) => {
+    geo = labelCaptureGeometry(job, scale);
+    win.setContentSize(geo.widthDip, geo.heightDip);
+    // CSS px -> DIP -> device px: zoom * scale = dpi / 96, the row fills widthDots exactly
+    win.webContents.setZoomFactor(geo.zoom);
+    await frames();
+  };
   try {
     win.webContents.setFrameRate(60);
     await win.loadFile(tmp.file);
-    // CSS px -> printer dots: the row (rowWidthCssPx wide) fills the window exactly
-    win.webContents.setZoomFactor(job.dpi / 96);
     await win.webContents.executeJavaScript(FONT_WAIT, true).catch(() => undefined);
+    // keep the rows aside; the page then only ever holds the row being rendered
     const rowCount = await win.webContents.executeJavaScript(
       `(() => {
         document.documentElement.style.overflow = 'hidden';
-        const rows = document.querySelectorAll('.sticker-row');
+        const rows = Array.from(document.querySelectorAll('.sticker-row'));
+        window.__purimRows = rows;
+        rows.forEach((r) => r.remove());
         if (rows.length) return rows.length;
         return Math.max(1, Math.round(document.body.scrollHeight / ${job.rowHeightCssPx}));
       })()`,
       true,
     );
     if (!(rowCount >= 1) || rowCount > 2000) throw new Error(`จำนวนแถวสติ๊กเกอร์ไม่ถูกต้อง (${rowCount})`);
+    await applyGeometry(1);
+    // the real capture scale (Windows display scaling applies to off-screen windows too)
+    const probe = await win.webContents.capturePage({ x: 0, y: 0, width: geo.widthDip, height: geo.heightDip });
+    if (!probe.isEmpty()) {
+      const scale = captureScale(geo.widthDip, probe.getSize().width);
+      if (scale !== geo.scale) await applyGeometry(scale);
+    }
     const pngs = [];
     let dark = 0;
     for (let i = 0; i < rowCount; i++) {
-      // show only row i at the top of the window (or scroll to it when the document has no rows)
       await win.webContents.executeJavaScript(
         `(() => {
-          const rows = document.querySelectorAll('.sticker-row');
-          if (rows.length) { rows.forEach((r, k) => { r.style.display = k === ${i} ? '' : 'none'; }); window.scrollTo(0, 0); }
+          const rows = window.__purimRows || [];
+          if (rows.length) { document.body.replaceChildren(rows[${i}]); window.scrollTo(0, 0); }
           else window.scrollTo(0, ${i} * ${job.rowHeightCssPx});
           return true;
         })()`,
         true,
       );
-      await win.webContents.executeJavaScript(TWO_FRAMES, true).catch(() => undefined);
-      let image = await win.webContents.capturePage({ x: 0, y: 0, width: job.widthDots, height: job.heightDots });
-      if (image.isEmpty()) {
-        await win.webContents.executeJavaScript(TWO_FRAMES, true).catch(() => undefined);
-        image = await win.webContents.capturePage({ x: 0, y: 0, width: job.widthDots, height: job.heightDots });
+      await frames();
+      let kept = null;
+      let last = null;
+      for (let attempt = 0; attempt < 8 && !kept; attempt++) {
+        const image = await win.webContents.capturePage({ x: 0, y: 0, width: geo.widthDip, height: geo.heightDip });
+        if (image.isEmpty()) {
+          await frames();
+          continue;
+        }
+        const size = image.getSize();
+        const scale = captureScale(geo.widthDip, size.width);
+        if (Math.abs(scale - geo.scale) > 0.001) {
+          // the display scale changed under us: re-layout at the new scale, capture again
+          await applyGeometry(scale);
+          last = null;
+          continue;
+        }
+        const bw = thresholdBgra(cropBgra(image.toBitmap(), size.width, size.height, job.widthDots, job.heightDots));
+        if (last && bitmapsEqual(last, bw)) kept = bw;
+        else {
+          last = bw;
+          await frames();
+        }
       }
-      const size = image.getSize();
-      if (size.width !== job.widthDots || size.height !== job.heightDots) {
-        image = image.resize({ width: job.widthDots, height: job.heightDots, quality: 'best' });
-      }
-      const bw = thresholdBgra(image.toBitmap());
-      dark += darkPixelCount(bw);
-      pngs.push(nativeImage.createFromBitmap(bw, { width: job.widthDots, height: job.heightDots }).toPNG());
+      if (!kept) throw new Error(`เรนเดอร์แถวสติ๊กเกอร์ที่ ${i + 1} ไม่สำเร็จ (ภาพไม่นิ่ง)`);
+      dark += darkPixelCount(kept);
+      if (onRow) onRow(i, { scale: geo.scale, zoom: geo.zoom });
+      pngs.push(nativeImage.createFromBitmap(kept, { width: job.widthDots, height: job.heightDots }).toPNG());
     }
     if (dark === 0) throw new Error('ภาพสติ๊กเกอร์ว่างเปล่า (ไม่มีตัวอักษรหรือบาร์โค้ด) จึงไม่ส่งพิมพ์');
     return pngs;

@@ -126,12 +126,60 @@ function darkPixelCount(bitmap, threshold = 160) {
   return n;
 }
 
-/** One page per row picture, each page exactly the label row size. */
+/**
+ * Where to render a row so the captured picture is exactly 1 CSS px = dpi/96 printer dots.
+ * `scale` is the device scale factor the off-screen capture really uses (Windows display
+ * scaling: 1.25 at 125 %, 1.5 at 150 % ...). The page zoom is divided by it and the window is
+ * sized in DIP, so the capture already has the printer's dot grid: the picture is cropped, never
+ * resized (a resize smooths every edge into grey, and the threshold then eats or adds dots).
+ */
+function labelCaptureGeometry(job, scale = 1) {
+  const s = Number(scale) > 0 && Number.isFinite(Number(scale)) ? Number(scale) : 1;
+  return {
+    scale: s,
+    zoom: job.dpi / CSS_PX_PER_INCH / s,
+    // +1 DIP so rounding in the capture never leaves the picture a dot short
+    widthDip: Math.ceil(job.widthDots / s) + 1,
+    heightDip: Math.ceil(job.heightDots / s) + 1,
+  };
+}
+
+/** Device scale factor of a capture: captured pixels / requested DIP (rounded to 1/1000). */
+function captureScale(requestedDip, capturedPx) {
+  const r = Number(capturedPx) / Number(requestedDip);
+  return Number.isFinite(r) && r > 0 ? Math.round(r * 1000) / 1000 : 1;
+}
+
+/** Top-left width x height crop of a BGRA bitmap (no scaling). */
+function cropBgra(bitmap, srcWidth, srcHeight, width, height) {
+  if (srcWidth < width || srcHeight < height) {
+    throw new Error(`ภาพแถวสติ๊กเกอร์เล็กเกินไป (${srcWidth}x${srcHeight} < ${width}x${height} จุด)`);
+  }
+  if (bitmap.length < srcWidth * srcHeight * 4) throw new Error('ภาพแถวสติ๊กเกอร์ไม่ครบ');
+  if (srcWidth === width && srcHeight === height) return Buffer.from(bitmap);
+  const out = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    Buffer.from(bitmap.buffer, bitmap.byteOffset + y * srcWidth * 4, width * 4).copy(out, y * width * 4);
+  }
+  return out;
+}
+
+/** Same pixels? (used to wait for a fully painted, stable frame before keeping a row) */
+function bitmapsEqual(a, b) {
+  return Boolean(a && b) && a.length === b.length && Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
+}
+
+/**
+ * One page per row picture, each page exactly the label row size. The picture is drawn by an
+ * <svg> sized in mm with the picture as its whole viewBox: an <img> sized in mm is snapped to
+ * whole CSS px by the layout (25 mm = 94.49 px became 94 px, so the 200 dot rows were squeezed
+ * into ~199 and resampled), an SVG image is placed at the exact page size, dot for dot.
+ */
 function labelImagesHtml(pngBuffers, job) {
   const pages = pngBuffers
     .map(
       (png) =>
-        `<div class="row"><img src="data:image/png;base64,${Buffer.from(png).toString('base64')}"></div>`,
+        `<div class="row"><svg xmlns="http://www.w3.org/2000/svg" width="${job.widthMm}mm" height="${job.heightMm}mm" viewBox="0 0 ${job.widthDots} ${job.heightDots}" preserveAspectRatio="none"><image href="data:image/png;base64,${Buffer.from(png).toString('base64')}" x="0" y="0" width="${job.widthDots}" height="${job.heightDots}" preserveAspectRatio="none"/></svg></div>`,
     )
     .join('');
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Purim label ${job.widthMm}x${job.heightMm}mm</title><style>
@@ -139,7 +187,8 @@ function labelImagesHtml(pngBuffers, job) {
 html, body { margin: 0; padding: 0; background: #fff; }
 .row { width: ${job.widthMm}mm; height: ${job.heightMm}mm; overflow: hidden; break-after: page; page-break-after: always; }
 .row:last-child { break-after: auto; page-break-after: auto; }
-img { display: block; width: ${job.widthMm}mm; height: ${job.heightMm}mm; image-rendering: pixelated; }
+svg { display: block; width: ${job.widthMm}mm; height: ${job.heightMm}mm; }
+image { image-rendering: pixelated; image-rendering: crisp-edges; }
 </style></head><body>${pages}</body></html>`;
 }
 
@@ -153,4 +202,8 @@ module.exports = {
   thresholdBgra,
   darkPixelCount,
   labelImagesHtml,
+  labelCaptureGeometry,
+  captureScale,
+  cropBgra,
+  bitmapsEqual,
 };

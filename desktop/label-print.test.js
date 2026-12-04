@@ -11,6 +11,10 @@ const {
   darkPixelCount,
   labelImagesHtml,
   mmToDots,
+  labelCaptureGeometry,
+  captureScale,
+  cropBgra,
+  bitmapsEqual,
 } = require('./label-print');
 const { decidePrintRoute } = require('./print-route');
 
@@ -93,10 +97,62 @@ test('threshold makes pure black/white and blank pictures are detected', () => {
   assert.strictEqual(darkPixelCount(Buffer.alloc(16, 255)), 0);
 });
 
-test('picture document: one exact-size page per row', () => {
+test('picture document: one exact-size page per row, the picture drawn dot for dot (no CSS px snapping)', () => {
   const job = normalizeLabelJob({ widthMm: 100, heightMm: 25 });
   const html = labelImagesHtml([Buffer.from([1]), Buffer.from([2]), Buffer.from([3])], job);
   assert.match(html, /@page \{ size: 100mm 25mm; margin: 0; \}/);
-  assert.strictEqual((html.match(/<div class="row"><img src="data:image\/png;base64,/g) || []).length, 3);
-  assert.match(html, /img \{ display: block; width: 100mm; height: 25mm;/);
+  // every page: an svg of exactly the page size whose viewBox is the picture's dot grid
+  const pages = html.match(/<div class="row"><svg [^>]*>/g) || [];
+  assert.strictEqual(pages.length, 3);
+  for (const svg of pages) {
+    assert.match(svg, /width="100mm" height="25mm" viewBox="0 0 799 200" preserveAspectRatio="none"/);
+  }
+  assert.strictEqual((html.match(/<image href="data:image\/png;base64,[^"]+" x="0" y="0" width="799" height="200"/g) || []).length, 3);
+  assert.match(html, /image-rendering: pixelated/);
+  assert.doesNotMatch(html, /<img /);
+});
+
+test('capture geometry: 1 CSS px = dpi/96 dots at any Windows display scaling', () => {
+  const job = normalizeLabelJob({ widthMm: 100, heightMm: 25 });
+  for (const scale of [1, 1.25, 1.5, 1.75, 2]) {
+    const g = labelCaptureGeometry(job, scale);
+    // page zoom x display scale = printer dots per CSS px
+    assert.ok(Math.abs(g.zoom * g.scale - 203 / 96) < 1e-12, `zoom at ${scale}`);
+    // the captured area (DIP x scale) always covers the row's dots, so it is cropped, never resized
+    assert.ok(Math.floor(g.widthDip * scale) >= job.widthDots && Math.floor(g.heightDip * scale) >= job.heightDots, `size at ${scale}`);
+  }
+  assert.strictEqual(labelCaptureGeometry(job, 0).scale, 1);
+  assert.strictEqual(labelCaptureGeometry(job, NaN).scale, 1);
+  assert.strictEqual(captureScale(800, 1000), 1.25);
+  assert.strictEqual(captureScale(641, 961), 1.499);
+  assert.strictEqual(captureScale(0, 10), 1);
+});
+
+test('crop keeps pixels as they are (no scaling) and refuses a too-small capture', () => {
+  // 3x2 source, pixel value = index
+  const src = Buffer.alloc(3 * 2 * 4);
+  for (let i = 0; i < 6; i++) src.fill(i * 10, i * 4, i * 4 + 4);
+  const out = cropBgra(src, 3, 2, 2, 1);
+  assert.deepStrictEqual([...out], [0, 0, 0, 0, 10, 10, 10, 10]);
+  const same = cropBgra(src, 3, 2, 3, 2);
+  assert.ok(bitmapsEqual(same, src));
+  assert.throws(() => cropBgra(src, 3, 2, 4, 2), /เล็กเกินไป/);
+  assert.ok(!bitmapsEqual(src, out));
+  assert.ok(!bitmapsEqual(null, out));
+});
+
+test('test print and batch fixtures (written by the web app) carry the very same sticker markup', () => {
+  const read = (n) => fs.readFileSync(path.join(__dirname, 'test-fixtures', n), 'utf8');
+  const stickers = (html) => html.match(/<div class="sticker">[\s\S]*?<\/div><\/div>(?=<div class="sticker|<\/div>)/g) || [];
+  for (const size of ['32x25x3', '50x30x1']) {
+    const one = read(`labels-${size}-test.html`);
+    const batch = read(`labels-${size}-batch.html`);
+    const head = (html) => html.slice(0, html.indexOf('<body>')).replace(/<title>[^<]*<\/title>/, '');
+    assert.strictEqual(head(one), head(batch), `${size}: same page CSS`);
+    const s1 = stickers(one);
+    const sb = stickers(batch);
+    assert.strictEqual(s1.length, 1, `${size}: the test print has one sticker`);
+    assert.strictEqual(sb.length, 30, `${size}: 3 products x 10 copies`);
+    assert.strictEqual(sb.slice(0, 10).filter((s) => s === s1[0]).length, 10, `${size}: first product's 10 copies = test sticker`);
+  }
 });
