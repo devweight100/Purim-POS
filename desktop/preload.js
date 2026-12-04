@@ -2,6 +2,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isDesktop: true,
+  // what this app version can print; the web app only sends format 'label' when labelPages >= 1
+  // (older apps would treat an unknown format as a receipt)
+  printCapabilities: { labelPages: 1 },
   // durable sales-terminal id of this machine (null until the page stores one)
   getTerminalId: () => ipcRenderer.sendSync('terminal-id-get'),
   setTerminalId: (id) => ipcRenderer.sendSync('terminal-id-set', id),

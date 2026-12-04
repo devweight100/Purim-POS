@@ -1093,6 +1093,7 @@ function printViaDriver(html, printerName, isA4, showDialog = false, slipHeightM
 
 const { printHtmlAsRaster, renderSlipPng, slipImageHtml, warmUp: warmUpPrinting, shutdown: shutdownPrinting } = require('./escpos-raster');
 const { decidePrintRoute } = require('./print-route');
+const { printLabelJob } = require('./label-printer');
 
 function guessPaperDots(printerName) {
   const n = String(printerName || '').toLowerCase();
@@ -1103,7 +1104,7 @@ function guessPaperDots(printerName) {
 // Receipts (80mm/58mm) are printed as an ESC/POS raster image + paper cut, so Thai prints
 // correctly on thermal printers whose drivers substitute device fonts (-> "????").
 // Set receiptPrintMode = "driver" in the app config to use the Windows driver instead.
-ipcMain.handle('print-silent', async (event, { html, printerName, format, mode, cut, showDialog }) => {
+ipcMain.handle('print-silent', async (event, { html, printerName, format, mode, cut, showDialog, label }) => {
   // Never let the document call window.print() itself (that opens Chromium's print preview)
   const cleanHtml = String(html || '').replace(/<script[\s\S]*?<\/script>/gi, '');
   const config = loadConfig();
@@ -1114,6 +1115,17 @@ ipcMain.handle('print-silent', async (event, { html, printerName, format, mode, 
     log(`[Print] "${title.trim()}" format=${format || '-'} paper=${paper} path=${path} printer="${(res && res.printer) || ''}" ${res && res.success ? 'OK' : `FAIL ${(res && (res.failureReason || res.error)) || ''}`} ${Date.now() - started}ms`);
     return res;
   };
+
+  // Barcode stickers: one page per row, exactly the row size (see label-print.js)
+  if (route === 'label') {
+    const name = String(printerName || '').trim();
+    const dialog = Boolean(showDialog) || !name;
+    const target = dialog ? '' : name;
+    const serverBase = (config.serverUrl || 'http://localhost:3000').replace(/\/+$/, '');
+    const res = await printLabelJob(cleanHtml, label, { printerName: target, showDialog: dialog, baseURL: `${serverBase}/` });
+    log(`[Label] ${JSON.stringify({ ...label, printer: target, dialog, mode: res.mode, pages: res.pages, size: res.size, dpi: res.dpi })}`);
+    return done(res, dialog ? 'label-dialog' : res.mode || 'label');
+  }
 
   // A4 documents never go to the receipt (thermal) printer: they use the A4 printer chosen in
   // settings (printerName) or, when none is set, the Windows print dialog.

@@ -33,3 +33,11 @@ test('receiptPrintMode "driver" prints the slip as a picture, never as text', ()
     route: 'driver-image',
   });
 });
+
+test('barcode sticker jobs (format "label") take the label route, never the receipt printer', () => {
+  assert.deepStrictEqual(decidePrintRoute({ format: 'label', html: '' }), { paper: 'label', route: 'label' });
+  assert.strictEqual(resolveFormat({ format: 'label', html: '<style>@page { size: A4 }</style>' }), 'label');
+  // receipts and A4 unchanged
+  assert.deepStrictEqual(decidePrintRoute({ format: 'a4', html: '' }), { paper: 'a4', route: 'a4' });
+  assert.deepStrictEqual(decidePrintRoute({ format: '58mm', html: '' }), { paper: '80mm', route: 'raster' });
+});

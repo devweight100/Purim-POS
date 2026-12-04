@@ -2,6 +2,8 @@
  * Which way a print job from the web app goes (pure, unit-tested in print-route.test.js).
  *
  * - 'a4'           A4 document -> A4 printer (or the Windows dialog)
+ * - 'label'        barcode sticker rows -> label printer, one custom-size page per row
+ *                  (format 'label' + `label: { widthMm, heightMm }`, see label-print.js)
  * - 'raster'       receipt -> ESC/POS raster image sent RAW to the receipt printer (normal path)
  * - 'driver-image' receipt -> Windows driver, as a PICTURE of the slip (receiptPrintMode = "driver",
  *                  or the fallback when RAW sending fails)
@@ -23,6 +25,7 @@ function formatFromHtml(html) {
  */
 function resolveFormat({ format, html }) {
   const f = String(format || '').toLowerCase();
+  if (f === 'label') return 'label';
   if (f === 'a4' || f === '80mm' || f === '58mm') return f === 'a4' ? 'a4' : '80mm';
   const marked = formatFromHtml(html);
   if (marked) return marked;
@@ -32,6 +35,7 @@ function resolveFormat({ format, html }) {
 function decidePrintRoute({ format, html, mode, config = {} }) {
   const paper = resolveFormat({ format, html });
   if (paper === 'a4') return { paper, route: 'a4' };
+  if (paper === 'label') return { paper, route: 'label' };
   const receiptMode = mode || config.receiptPrintMode || 'raster';
   return { paper, route: receiptMode === 'driver' ? 'driver-image' : 'raster' };
 }
