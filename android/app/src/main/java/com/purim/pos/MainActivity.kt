@@ -19,7 +19,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.purim.pos.bridge.BridgeDispatcher
 import com.purim.pos.bridge.BridgeScript
+import com.purim.pos.bridge.NoCustomerDisplay
 import com.purim.pos.bridge.OriginRule
 import com.purim.pos.bridge.PosBridge
 import java.io.ByteArrayInputStream
@@ -72,15 +74,24 @@ class MainActivity : Activity() {
         val metrics = screenMetrics()
         view.setInitialScale(ViewportPolicy.initialScale(metrics.widthPixels, metrics.density))
 
+        val dispatcher = BridgeDispatcher(
+            handlers = PosBridge.coreHandlers(store) { view.post { view.reload() } },
+            display = NoCustomerDisplay { Log.i(TAG, it) },
+            log = { Log.i(TAG, it) },
+        )
+        val messageListener = installMessageListener(view, dispatcher)
+        if (!messageListener) {
+            Log.w(TAG, "WEB_MESSAGE_LISTENER unsupported: bridge messages go through PurimNative.postMessage")
+        }
         val bridge = PosBridge(
             store = store,
             appVersion = BuildConfig.VERSION_NAME,
             isAllowedOrigin = { OriginRule.matches(rules, currentUrl) },
+            log = { Log.i(TAG, it) },
+            fallback = if (messageListener) null else dispatcher,
             deliver = { script ->
                 view.post { if (OriginRule.matches(rules, view.url)) view.evaluateJavascript(script, null) }
             },
-            log = { Log.i(TAG, it) },
-            handlers = PosBridge.coreHandlers(store) { view.post { view.reload() } },
         )
         view.addJavascriptInterface(bridge, "PurimNative")
 
@@ -93,7 +104,25 @@ class MainActivity : Activity() {
             shim
         }
         view.webViewClient = PosWebViewClient(fallbackShim)
-        view.loadUrl(ServerConfig.startUrl(base))
+        val start = ServerConfig.startUrl(base)
+        currentUrl = start // the bridge's origin check must not see null before the first onPageStarted
+        view.loadUrl(start)
+    }
+
+    /**
+     * Bridge messages through `addWebMessageListener`: WebView itself reports each message's frame origin and
+     * isMainFrame, and the reply proxy answers the sending document only. False when the WebView lacks the feature.
+     */
+    // replyProxy.postMessage only runs inside a listener that exists only when WEB_MESSAGE_LISTENER is supported
+    @SuppressLint("RequiresFeature")
+    private fun installMessageListener(view: WebView, dispatcher: BridgeDispatcher): Boolean {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
+        WebViewCompat.addWebMessageListener(view, MESSAGE_OBJECT, rules) { _, message, sourceOrigin, isMainFrame, replyProxy ->
+            dispatcher.onMessage(message.data, isMainFrame, OriginRule.matches(rules, sourceOrigin.toString())) { reply ->
+                view.post { replyProxy.postMessage(reply) }
+            }
+        }
+        return true
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -155,11 +184,19 @@ class MainActivity : Activity() {
             currentUrl = url
         }
 
-        /** The cashier screen stays on the server origin: other main-frame navigations are dropped. */
+        /**
+         * The cashier screen stays on the server origin: main-frame navigations elsewhere are dropped, and so are
+         * http(s) sub-frame navigations to another origin (server pages embed none; about:/blob:/data: frames used
+         * for printing stay allowed). Best effort for sub-frames: WebView does not report every iframe load here.
+         */
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            if (!request.isForMainFrame) return false
-            val blocked = !OriginRule.matches(rules, request.url.toString())
-            if (blocked) Log.w(TAG, "navigation off the server origin blocked")
+            val url = request.url.toString()
+            val blocked = if (request.isForMainFrame) {
+                !OriginRule.matches(rules, url)
+            } else {
+                OriginRule.originOf(url) != null && !OriginRule.matches(rules, url)
+            }
+            if (blocked) Log.w(TAG, "navigation off the server origin blocked (main frame: ${request.isForMainFrame})")
             return blocked
         }
 
@@ -190,5 +227,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val TAG = "PurimPOS"
+
+        /** JS object name of the web message listener (bridge-shim.js `window.PurimNativeMsg`). */
+        private const val MESSAGE_OBJECT = "PurimNativeMsg"
     }
 }

@@ -10,35 +10,15 @@ interface BridgeStore {
     fun putString(key: String, value: String)
 }
 
-/** What an async bridge call resolves (`ok`) or rejects with. */
-class BridgeResult private constructor(private val ok: Boolean, private val value: Any?, private val error: String?) {
-    fun toJson(): String = JSONObject().apply {
-        put("ok", ok)
-        if (ok) put("value", value ?: JSONObject.NULL) else put("error", error)
-    }.toString()
-
-    companion object {
-        /** [value]: JSONObject, JSONArray, String, Number, Boolean or null. */
-        fun ok(value: Any?) = BridgeResult(true, value, null)
-        fun error(message: String) = BridgeResult(false, null, message)
-    }
-}
-
-/** One async method of `PurimNative.call`: reads its JSON args array and calls [reply] exactly once (any thread). */
-fun interface BridgeHandler {
-    fun handle(args: JSONArray, reply: (BridgeResult) -> Unit)
-}
-
 /**
- * The object added to the WebView as `PurimNative`; bridge-shim.js wraps it into `window.electronAPI`.
+ * The object added to the WebView as `PurimNative`: only what must be synchronous for the web app
+ * (terminal id get/set, as in desktop/preload.js `sendSync`) plus the app version.
+ * Async calls and the customer display go through [BridgeDispatcher] over `addWebMessageListener`, which knows the
+ * calling frame. `addJavascriptInterface` does not (it is visible in every frame of every page), so each method
+ * here refuses unless the current main-frame URL is on the server origin ([isAllowedOrigin]).
  *
- * Every method refuses (null / false / no-op / no reply) unless the page's current main-frame URL is on the
- * configured server origin ([isAllowedOrigin]) - the shim is only injected there, but `addJavascriptInterface`
- * itself exposes the object to any page the WebView shows.
- *
- * Async calls go through one dispatcher: [call] looks the method up in [handlers] (method name -> handler) and the
- * handler's result is delivered as `window.__purimNativeResolve(callbackId, json)` via [deliver]. Later tasks
- * (printing, drawer, update, customer display) only add or replace entries in that map.
+ * [fallback]: only on WebViews without WEB_MESSAGE_LISTENER, `postMessage` carries the dispatcher messages instead
+ * and replies are evaluated as `window.__purimNativeMessage(json)` via [deliver]; otherwise `postMessage` refuses.
  *
  * @JavascriptInterface methods run on the WebView's JavaBridge thread, not the UI thread.
  */
@@ -46,13 +26,11 @@ class PosBridge(
     private val store: BridgeStore,
     private val appVersion: String,
     private val isAllowedOrigin: () -> Boolean,
-    /** Runs a JS snippet in the page; must hop to the UI thread and re-check the origin before evaluating. */
-    private val deliver: (script: String) -> Unit,
     private val log: (String) -> Unit,
-    handlers: Map<String, BridgeHandler>,
+    private val fallback: BridgeDispatcher? = null,
+    /** Runs a JS snippet in the page; must hop to the UI thread and re-check the origin before evaluating. */
+    private val deliver: (script: String) -> Unit = {},
 ) {
-    private val handlers = handlers.toMap()
-
     @JavascriptInterface
     fun getTerminalId(): String? {
         if (!allowed("getTerminalId")) return null
@@ -70,57 +48,18 @@ class PosBridge(
     @JavascriptInterface
     fun getAppVersion(): String = if (allowed("getAppVersion")) appVersion else ""
 
+    /** Fallback transport for [BridgeDispatcher] messages (see class doc). */
     @JavascriptInterface
-    fun call(method: String?, argsJson: String?, callbackId: String?) {
-        if (!allowed("call")) return
-        if (callbackId == null || !CALLBACK_ID_RE.matches(callbackId)) {
-            log("bridge: call($method) with an invalid callback id ignored")
+    fun postMessage(json: String?) {
+        val dispatcher = fallback
+        if (dispatcher == null) {
+            log("bridge: postMessage refused (the web message listener is in use)")
             return
         }
-        val handler = method?.let { handlers[it] }
-        if (handler == null) {
-            reply(callbackId, BridgeResult.error("unknown method: $method"))
-            return
+        if (!allowed("postMessage")) return
+        dispatcher.onMessage(json, isMainFrame = true, originAllowed = true) { reply ->
+            deliver("window.__purimNativeMessage&&window.__purimNativeMessage(" + JSONObject.quote(reply) + ")")
         }
-        val args = try {
-            JSONArray(argsJson ?: "[]")
-        } catch (_: Exception) {
-            reply(callbackId, BridgeResult.error("invalid arguments"))
-            return
-        }
-        var replied = false
-        val once: (BridgeResult) -> Unit = { result ->
-            synchronized(this) {
-                if (!replied) {
-                    replied = true
-                    reply(callbackId, result)
-                }
-            }
-        }
-        try {
-            handler.handle(args, once)
-        } catch (e: Exception) {
-            log("bridge: $method failed: ${e.javaClass.simpleName}")
-            once(BridgeResult.error(e.message ?: e.javaClass.simpleName))
-        }
-    }
-
-    /** A secondary (customer) display is attached. Task 14 implements the customer display. */
-    @JavascriptInterface
-    fun displayAvailable(): Boolean = false
-
-    /** Cashier -> customer screen snapshot (fire-and-forget). Stub until Task 14; never logs the content. */
-    @JavascriptInterface
-    fun displayPublish(json: String?) {
-        if (!allowed("displayPublish")) return
-        log("bridge: displayPublish ignored (no customer display yet), ${json?.length ?: 0} chars")
-    }
-
-    /** Customer screen -> cashier event (fire-and-forget). Stub until Task 14; never logs the content. */
-    @JavascriptInterface
-    fun displaySend(json: String?) {
-        if (!allowed("displaySend")) return
-        log("bridge: displaySend ignored (no customer display yet), ${json?.length ?: 0} chars")
     }
 
     private fun allowed(method: String): Boolean {
@@ -129,17 +68,9 @@ class PosBridge(
         return ok
     }
 
-    private fun reply(callbackId: String, result: BridgeResult) {
-        deliver(
-            "window.__purimNativeResolve&&window.__purimNativeResolve(" +
-                JSONObject.quote(callbackId) + "," + JSONObject.quote(result.toJson()) + ")",
-        )
-    }
-
     companion object {
         /** Same rule as desktop/main.js TERMINAL_ID_RE. */
         val TERMINAL_ID_RE = Regex("^[A-Za-z0-9_-]{8,100}$")
-        private val CALLBACK_ID_RE = Regex("^[A-Za-z0-9_-]{1,64}$")
         const val KEY_TERMINAL_ID = "terminal_id"
         const val KEY_CONFIG = "web_config"
 
@@ -158,8 +89,9 @@ class PosBridge(
             store.getString(KEY_CONFIG)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
 
         /**
-         * Handlers of this task. printSilent / kickDrawer / getPrinters / checkAppUpdate / installAppUpdate are
-         * placeholders that resolve "not available" (never throw in the web app); later tasks replace them.
+         * Async handlers of this task for [BridgeDispatcher]. printSilent / kickDrawer / getPrinters / checkAppUpdate /
+         * installAppUpdate are placeholders that resolve "not available" (never throw in the web app); later tasks
+         * replace them.
          */
         fun coreHandlers(store: BridgeStore, reloadPage: () -> Unit): Map<String, BridgeHandler> = mapOf(
             "getPrinters" to BridgeHandler { _, reply -> reply(BridgeResult.ok(JSONArray())) },

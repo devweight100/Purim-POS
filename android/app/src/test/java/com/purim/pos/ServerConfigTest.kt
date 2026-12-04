@@ -29,6 +29,13 @@ class ServerConfigTest {
         assertNull(ServerConfig.normalize("http://"))
         assertNull(ServerConfig.normalize("192.168.1.10:99999"))
         assertNull(ServerConfig.normalize("bad host name"))
+        // numbers browsers would read as an IPv4 address in another notation
+        assertNull(ServerConfig.normalize("3232235786"))
+        assertNull(ServerConfig.normalize("0xc0a8010a"))
+        assertNull(ServerConfig.normalize("http://0x7f000001:3000"))
+        assertNull(ServerConfig.normalize("192.168.1"))
+        assertNull(ServerConfig.normalize("192.168.1.010"))
+        assertNull(ServerConfig.normalize("192.168.1.256"))
     }
 
     @Test
@@ -52,6 +59,22 @@ class ServerConfigTest {
         for (host in listOf("172.15.0.1", "172.32.0.1", "8.8.8.8", "192.169.1.1", "11.0.0.1", "example.com", "10.example.com")) {
             assertFalse(host, ServerConfig.isPrivateLan("http://$host:3000"))
         }
+        // numeric aliases are not single-label PC names (172.016.0.1 = 172.14.0.1 to a browser)
+        for (host in listOf("3232235786", "0xc0a8010a", "0x7f000001", "172.016.0.1", "192.168.1")) {
+            assertFalse(host, ServerConfig.isPrivateLan("http://$host:3000"))
+        }
+    }
+
+    @Test
+    fun ipv6PrivateOnlyForLoopbackUniqueLocalAndLinkLocal() {
+        for (host in listOf("::1", "fc00::1", "fd12:3456:789a::1", "fe80::1", "febf::1")) {
+            assertTrue(host, ServerConfig.isPrivateLan("http://[$host]:3000/"))
+        }
+        for (host in listOf("2001:db8::1", "2606:4700::1111", "fec0::1", "::", "::ffff:8.8.8.8")) {
+            assertFalse(host, ServerConfig.isPrivateLan("http://[$host]:3000/"))
+        }
+        assertFalse(ServerConfig.isCleartextAllowed("http://[2001:db8::1]/x.js"))
+        assertTrue(ServerConfig.isCleartextAllowed("http://[fd00::5]:3000/pos"))
     }
 
     @Test

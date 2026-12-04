@@ -41,7 +41,8 @@ CI runs the same `testDebugUnitTest assembleDebug` (`.github/workflows/ci.yml`, 
 folders and keystores (`*.jks`) are git-ignored.
 
 Unit tests are plain JVM tests (no emulator): the logic that matters is kept in Android-free classes —
-`ServerConfig`, `ViewportPolicy`, `bridge/OriginRule`, `bridge/PosBridge` (with an in-memory store).
+`ServerConfig`, `ViewportPolicy`, `bridge/OriginRule`, `bridge/BridgeDispatcher`, `bridge/PosBridge` (with an
+in-memory store).
 
 ## Start flow (mirrors `desktop/start-url.js`)
 
@@ -58,13 +59,15 @@ device checklist), Back never closes the POS.
 
 Viewport (spec §6.7): `ViewportPolicy.initialScale` sets `WebView.setInitialScale` so the CSS viewport is 1366 px
 wide on panels narrower than 1920 physical px and 1920 px otherwise (the widths the layout tests cover). The percent
-is physical px per CSS px, so display density does not change it. Verify `window.innerWidth` on the real device.
+is physical px per CSS px, so display density does not change it; it is an integer, floored (1280 px panel → 93% →
+1376 CSS px, never narrower than 1366). Verify `window.innerWidth` on the real device.
 
 ## Bridge
 
 ```
-page JS ──window.electronAPI──▶ bridge-shim.js ──PurimNative (@JavascriptInterface)──▶ PosBridge.kt
-        ◀── Promise resolved ── window.__purimNativeResolve(callbackId, json) ◀── evaluateJavascript
+page JS ──window.electronAPI──▶ bridge-shim.js ──PurimNative (@JavascriptInterface, sync only)──▶ PosBridge.kt
+                                               ──PurimNativeMsg (addWebMessageListener, JSON)──▶ BridgeDispatcher.kt
+        ◀── Promise resolved / display state / display events ── JavaScriptReplyProxy.postMessage
 ```
 
 - `assets/bridge-shim.js` builds `window.electronAPI` with the `desktop/preload.js` shape: `isDesktop: true`,
@@ -72,28 +75,37 @@ page JS ──window.electronAPI──▶ bridge-shim.js ──PurimNative (@Jav
   Promise-returning `getAppVersion`, `getPrinters`, `printSilent`, `kickDrawer`, `getConfig`, `saveConfig`,
   `reloadApp`, `checkAppUpdate`, `installAppUpdate`, plus `customerDisplay: { available, publish, send, onEvent }`.
   The object is frozen and the script is idempotent.
-- Every async method goes through one dispatcher, `PurimNative.call(method, argsJson, callbackId)`, which looks the
-  method up in a `Map<String, BridgeHandler>` (`PosBridge.coreHandlers`). Adding a native feature = adding or
-  replacing one map entry. A handler replies `BridgeResult.ok(value)` (Promise resolves) or `BridgeResult.error`
-  (Promise rejects).
-- Terminal id: same validation as `desktop/main.js` (`^[A-Za-z0-9_-]{8,100}$`), stored in SharedPreferences.
+- `PurimNative` (`PosBridge`) only carries what must be synchronous: terminal id get/set (same validation as
+  `desktop/main.js`, `^[A-Za-z0-9_-]{8,100}$`, SharedPreferences) and the app version.
+- Everything async and the customer display are JSON messages over `PurimNativeMsg`
+  (`WebViewCompat.addWebMessageListener`), handled by `BridgeDispatcher`:
+  `{t:'hello'}` → `{t:'display', available}`; `{t:'call', id, method, args}` → `{t:'reply', id, ok, value|error}`;
+  `{t:'publish', data}` / `{t:'send', data}` → `DisplayPort` (no reply); native → page later via `postToPage`
+  (e.g. `{t:'displayEvent', event}` for `onEvent`). Call ids are `<per-document random token>-<n>`.
+- Methods are a `Map<String, BridgeHandler>` (`PosBridge.coreHandlers`); adding a native feature = adding or
+  replacing one entry. The customer display is the `DisplayPort` interface (`NoCustomerDisplay` for now).
 - Not implemented yet (resolve `{ success: false, failureReason: 'ยังไม่รองรับ' }`, `getPrinters` → `[]`):
-  printing, cash drawer, app update. Customer display: `available()` is `false`, `publish` / `send` are logged
-  no-ops; events for `onEvent` arrive through `window.__purimDisplayEvent(json)`.
+  printing, cash drawer, app update. `customerDisplay.available()` is `false`; publish / send are dropped.
 
 ### Origin lock
 
 - `OriginRule.forServer(base)` = exactly `scheme://host:port` of the configured server (default port written out).
 - The shim is injected with `WebViewCompat.addDocumentStartJavaScript(webView, shim, rules)` (AndroidX WebKit), so it
-  runs before page scripts and only on that origin. If the device's WebView lacks
-  `WebViewFeature.DOCUMENT_START_SCRIPT`, the fallback evaluates the shim from `onPageStarted`, only when the URL's
-  origin matches; it may then run after the page's first scripts (the web app reads `electronAPI` lazily).
-- `addJavascriptInterface` exposes `PurimNative` to every page the WebView shows, so every `PosBridge` method also
-  refuses (null / false / no reply) unless the current main-frame URL is on the server origin, and replies are only
-  evaluated while the page is still on that origin.
-- Main-frame navigations off the server origin are blocked. Limitation: a cross-origin `<iframe>` inside a server page
-  would also see `PurimNative` (Android cannot tell frames apart there); the server's pages embed none.
+  runs before page scripts and only on that origin. Fallback when the WebView lacks `DOCUMENT_START_SCRIPT`: the
+  shim is evaluated from `onPageStarted`, only when the URL's origin matches; it may then run after the page's first
+  scripts (the web app reads `electronAPI` lazily).
+- `PurimNativeMsg` exists only in frames on the server origin, and `BridgeDispatcher` also drops every message that is
+  not from the main frame on that origin; replies go to the sending document only.
+- `addJavascriptInterface` exposes `PurimNative` to every frame of every page, so each `PosBridge` method refuses
+  (null / false / "") unless the current main-frame URL is on the server origin. Residual: a cross-origin iframe in a
+  server page could still read/set the terminal id (server pages embed none, and cross-origin iframe navigations are
+  blocked where WebView reports them).
+- Fallback when the WebView lacks `WEB_MESSAGE_LISTENER`: the same messages go through `PurimNative.postMessage`
+  (enabled only in that case, behind the main-frame origin check) and replies are evaluated as
+  `window.__purimNativeMessage(json)` while the page is still on the server origin. In that mode a cross-origin
+  iframe could reach the dispatcher too.
+- Main-frame navigations off the server origin are blocked; so are http(s) sub-frame navigations to other origins.
 - Cleartext: `network_security_config.xml` cannot express IP ranges, so the base config permits cleartext and the
   rule is enforced in code: `ServerConfig.isCleartextAllowed` (http only to 10/8, 172.16/12, 192.168/16, 127/8,
-  `localhost`, single-label PC names, `*.local`). The setup screen refuses an `http://` address outside the LAN and
+  `localhost`, single-label PC names (not numbers), `*.local`, IPv6 ::1 / fc00::/7 / fe80::/10). The setup screen refuses an `http://` address outside the LAN and
   the WebView blocks any cleartext request to a non-LAN host.

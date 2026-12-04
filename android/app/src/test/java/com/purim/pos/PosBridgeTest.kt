@@ -1,8 +1,8 @@
 package com.purim.pos
 
-import com.purim.pos.bridge.BridgeHandler
-import com.purim.pos.bridge.BridgeResult
+import com.purim.pos.bridge.BridgeDispatcher
 import com.purim.pos.bridge.BridgeStore
+import com.purim.pos.bridge.NoCustomerDisplay
 import com.purim.pos.bridge.PosBridge
 import org.json.JSONArray
 import org.json.JSONObject
@@ -24,23 +24,15 @@ class PosBridgeTest {
     private val store = MapStore()
     private val delivered = mutableListOf<String>()
     private var onOrigin = true
-    private var reloads = 0
 
-    private fun bridge(extra: Map<String, BridgeHandler> = emptyMap()) = PosBridge(
+    private fun bridge(withFallback: Boolean = false) = PosBridge(
         store = store,
         appVersion = "1.2.3",
         isAllowedOrigin = { onOrigin },
-        deliver = { delivered += it },
         log = {},
-        handlers = PosBridge.coreHandlers(store) { reloads++ } + extra,
+        fallback = if (withFallback) BridgeDispatcher(PosBridge.coreHandlers(store) {}, NoCustomerDisplay {}) {} else null,
+        deliver = { delivered += it },
     )
-
-    /** Parses `window.__purimNativeResolve&&window.__purimNativeResolve("id","{json}")` back into (id, json). */
-    private fun lastReply(): Pair<String, JSONObject> {
-        val script = delivered.last()
-        val argList = JSONArray("[" + script.substringAfter("__purimNativeResolve(").removeSuffix(")") + "]")
-        return argList.getString(0) to JSONObject(argList.getString(1))
-    }
 
     @Test
     fun terminalId_validatedLikeDesktop() {
@@ -51,93 +43,43 @@ class PosBridgeTest {
         assertFalse(b.setTerminalId(null))
         assertTrue(b.setTerminalId("abcdef0123456789"))
         assertEquals("abcdef0123456789", b.getTerminalId())
+        assertEquals("1.2.3", b.getAppVersion())
         store.map[PosBridge.KEY_TERMINAL_ID] = "bad id!"
         assertNull(b.getTerminalId())
     }
 
     @Test
     fun everythingRefusedOffOrigin() {
-        val b = bridge()
+        val b = bridge(withFallback = true)
         assertTrue(b.setTerminalId("abcdef0123456789"))
         onOrigin = false
         assertNull(b.getTerminalId())
         assertFalse(b.setTerminalId("zzzzzzzz0123456789"))
         assertEquals("", b.getAppVersion())
-        b.call("getConfig", "[]", "cb1")
+        b.postMessage("""{"t":"hello"}""")
+        b.postMessage("""{"t":"call","id":"t-1","method":"getConfig","args":[]}""")
+        b.postMessage("""{"t":"publish","data":{"v":1}}""")
         assertTrue(delivered.isEmpty())
         assertEquals("abcdef0123456789", store.map[PosBridge.KEY_TERMINAL_ID])
     }
 
     @Test
-    fun call_resolvesThroughTheDispatcher() {
-        val b = bridge(mapOf("echo" to BridgeHandler { args, reply -> reply(BridgeResult.ok(args.getString(0))) }))
-        b.call("echo", "[\"he said \\\"hi\\\"</script>\"]", "cb7")
-        val (id, res) = lastReply()
-        assertEquals("cb7", id)
-        assertTrue(res.getBoolean("ok"))
-        assertEquals("he said \"hi\"</script>", res.getString("value"))
-    }
-
-    @Test
-    fun call_unknownMethodAndBadArgsReject_badCallbackIdIgnored() {
-        val b = bridge()
-        b.call("nope", "[]", "cb1")
-        assertFalse(lastReply().second.getBoolean("ok"))
-        b.call("getConfig", "{not json", "cb2")
-        assertEquals("cb2", lastReply().first)
-        assertFalse(lastReply().second.getBoolean("ok"))
-        val before = delivered.size
-        b.call("getConfig", "[]", "x\");alert(1);//")
-        b.call("getConfig", "[]", null)
-        assertEquals(before, delivered.size)
-    }
-
-    @Test
-    fun call_handlerThatThrowsRejectsOnce() {
-        val b = bridge(mapOf("boom" to BridgeHandler { _, reply ->
-            reply(BridgeResult.error("first"))
-            throw IllegalStateException("second")
-        }))
-        b.call("boom", "[]", "cb1")
-        assertEquals(1, delivered.size)
-        assertEquals("first", lastReply().second.getString("error"))
-    }
-
-    @Test
-    fun laterTaskFeaturesResolveNotAvailable() {
-        val b = bridge()
-        for (m in listOf("printSilent", "kickDrawer", "checkAppUpdate", "installAppUpdate")) {
-            b.call(m, "[{}]", "cb")
-            val value = lastReply().second.getJSONObject("value")
-            assertFalse(m, value.getBoolean("success"))
-            assertEquals(m, "ยังไม่รองรับ", value.getString("failureReason"))
-        }
-        b.call("getPrinters", "[]", "cb")
-        assertEquals(0, lastReply().second.getJSONArray("value").length())
-    }
-
-    @Test
-    fun config_mergesAndPersists_reloadCallsBack() {
-        val b = bridge()
-        b.call("saveConfig", "[{\"printerName\":\"built-in\"}]", "cb1")
-        b.call("saveConfig", "[{\"kickMethod\":\"printer\"}]", "cb2")
-        b.call("getConfig", "[]", "cb3")
-        val cfg = lastReply().second.getJSONObject("value")
-        assertEquals("built-in", cfg.getString("printerName"))
-        assertEquals("printer", cfg.getString("kickMethod"))
-        b.call("saveConfig", "[\"not an object\"]", "cb4")
-        assertFalse(lastReply().second.getBoolean("ok"))
-        b.call("reloadApp", "[]", "cb5")
-        assertEquals(1, reloads)
-        assertTrue(lastReply().second.getBoolean("ok"))
-    }
-
-    @Test
-    fun displayStubs() {
-        val b = bridge()
-        assertFalse(b.displayAvailable())
-        b.displayPublish("{}")
-        b.displaySend("{}")
+    fun postMessageRefusedWhenTheMessageListenerIsInUse() {
+        val b = bridge(withFallback = false)
+        b.postMessage("""{"t":"hello"}""")
+        b.postMessage("""{"t":"call","id":"t-1","method":"getConfig","args":[]}""")
         assertTrue(delivered.isEmpty())
+    }
+
+    @Test
+    fun fallbackRepliesAreQuotedIntoTheMessageCallback() {
+        val b = bridge(withFallback = true)
+        b.postMessage("""{"t":"call","id":"t-1","method":"saveConfig","args":[{"printerName":"\");alert(1);//"}]}""")
+        val script = delivered.single()
+        assertTrue(script.startsWith("window.__purimNativeMessage&&window.__purimNativeMessage("))
+        val arg = JSONArray("[" + script.substringAfter("__purimNativeMessage(").removeSuffix(")") + "]").getString(0)
+        val reply = JSONObject(arg)
+        assertEquals("t-1", reply.getString("id"))
+        assertEquals("\");alert(1);//", reply.getJSONObject("value").getString("printerName"))
     }
 }
