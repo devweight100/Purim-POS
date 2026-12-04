@@ -286,8 +286,15 @@ async function main() {
     frontendDir,
     [path.join('node_modules', 'next', 'dist', 'bin', 'next'), 'start', '-H', '0.0.0.0', '-p', String(FRONT_PORT)],
     // online shop: the shop's public host name (backend/.env, written by setup-cloudflare-tunnel.ps1) is internet
-    // traffic for the web server too (only /shop is served for it)
-    { NODE_ENV: 'production', SHOP_PUBLIC_HOST: process.env.SHOP_PUBLIC_HOST || backendEnv('SHOP_PUBLIC_HOST') || '' },
+    // traffic for the web server too (only /shop is served for it). Staff remote access (setup-staff-remote.ps1,
+    // docs/staff-remote-access.md): the web server checks the Cloudflare Access login itself, so it needs the same
+    // settings as the backend.
+    {
+      NODE_ENV: 'production',
+      ...Object.fromEntries(
+        ['SHOP_PUBLIC_HOST', 'STAFF_REMOTE_HOST', 'CF_ACCESS_TEAM_DOMAIN', 'CF_ACCESS_AUD', 'CF_ACCESS_ALLOWED_EMAILS'].map((k) => [k, process.env[k] || backendEnv(k) || '']),
+      ),
+    },
   );
 
   for (let i = 0; i < 60; i++) {

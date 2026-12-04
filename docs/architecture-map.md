@@ -21,12 +21,15 @@ Purim POS is a **LIVE production** retail POS, inventory, purchasing, accounting
   │     └── Electron Desktop Shell (desktop/) -> loads http://<server-ip>:3000
   │           (bridges terminalId, silent ESC/POS 80mm raster printing, Windows/ES-9920 driver printing, cash drawer kick)
   │
-  └── Mobile / Tablet (Owner & Staff over Wi-Fi / Tailscale)
+  └── Mobile / Tablet (Owner & Staff over Wi-Fi)
         └── Browser PWA (/m mobile summary + responsive back-office)
 
 [Internet — Strictly Isolated]
-  └── Cloudflare Tunnel -> ONLY /shop/* and /api/public/shop/* (+ /api/public/line/webhook)
-        3-layer isolation: Tunnel config + Next.js proxy.ts + Backend middleware (shared/src/public-exposure.ts)
+  ├── Cloudflare Tunnel shop.<domain> -> :3080 shop gateway -> ONLY /shop/* and /api/public/shop/* (+ /api/public/line/webhook)
+  │     3-layer isolation: gateway + Next.js proxy.ts + Backend middleware (shared/src/public-exposure.ts)
+  └── (opt-in, STAFF_REMOTE_HOST) Cloudflare Access (e-mail OTP) + Tunnel pos.<domain> -> :3090 staff gateway -> full app
+        Access JWT (RS256, aud/iss/exp) verified in gateway + proxy.ts + backend middleware (shared/src/cf-access.ts);
+        no valid JWT = 403. docs/staff-remote-access.md
 ```
 
 | Layer | Folder | Stack & Pinned Versions |
@@ -61,7 +64,8 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 | `member-import.ts` | Customer/member Excel/CSV import normalization & validation |
 | `online-shop.ts` | LINE LIFF online shop cart/order rules and public price visibility |
 | `shop-catalog.ts` | Online shop grid request/address rules (`view` all / favorites / frequent, paging, search words, `?category=&view=&q=`) |
-| `public-exposure.ts` | Allowlist of paths permitted through Cloudflare Tunnel (`/shop`, `/api/public/shop/*`, `/api/public/line/webhook`) |
+| `public-exposure.ts` | Allowlist of paths permitted through Cloudflare Tunnel (`/shop`, `/api/public/shop/*`, `/api/public/line/webhook`); `classifyRequest` = lan / shop / staff |
+| `cf-access.ts` | Staff remote access: Cloudflare Access JWT rules (RS256 via injected verifier, iss/aud/exp/nbf, allowed e-mails), key cache, Thai 403 page |
 | `promptpay.ts` | EMVCo PromptPay QR payload + CRC16 generation with locked amount |
 | `receipt-options.ts` | Receipt & slip header/footer/visibility settings normalization |
 | `thai-banks.ts` | Thai bank codes, colours, and bank logo validation |
@@ -73,7 +77,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 ### 3.1 Cross-Cutting Backend Infrastructure
 - **Entry & Guards (`src/main.ts`, `src/auth/`)**:
   - Global `/api` prefix, `ValidationPipe({ whitelist: true, transform: true })` (**every new request field MUST be decorated on its DTO or `whitelist: true` strips it!**), `JwtAuthGuard`, `RolesGuard` (`@Roles(...)`, `@RequirePermissions(...)`).
-  - Public-tunnel isolation middleware blocks any non-allowlisted route when `cf-ray` / tunnel headers are present.
+  - Public-tunnel isolation middleware blocks any non-allowlisted route when `cf-ray` / tunnel headers are present; requests for `STAFF_REMOTE_HOST` need a valid Cloudflare Access JWT (`src/remote-access/staff-remote.ts`: verifier + staff gateway `:3090`; sets `req.staffRemote`, remote logins audited `LOGIN_REMOTE`, throttled per Access e-mail).
 - **Quantity Serialization (`src/common/qty.ts`)**:
   - Global `QtyResponseInterceptor` walks JSON responses: any Prisma `Decimal` under keys in `QTY_KEYS` (`quantity`, `stock`, `minQuantity`, `lowStockThreshold`, `minStockAlert`, etc.) is converted to a JS `number`; also applies `snapshotName` / `snapshotSku` on historical document lines whose product was replaced (`applyLineSnapshot`).
 - **Transactions (`src/prisma/business-transaction.ts`)**:
@@ -207,7 +211,8 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 ## 8. Recent Rounds Snapshot (Up to `2026-12-03`)
 
 - **Latest Git tag on `origin`**: `v1.5.17` → **Next release tag**: `v1.5.18` (no `desktop/` changes pending; server update only, includes additive migrations `20261215000000_product_min_stock_alert`, `20261216000000_order_item_line_discount_kind`, `20261217000000_claim_stock_adjustments` and `20261220000000_customer_favorite_products`).
-- **Completed in recent rounds (`2026-11-28` → `2026-12-03`)**:
+- **Completed in recent rounds (`2026-11-28` → `2026-12-04`)**:
+  - `2026-12-04`: staff remote access without VPN — `pos.<domain>` behind Cloudflare Access (e-mail one-time PIN), JWT verified in staff gateway / Next proxy / backend, `setup-staff-remote.ps1` + Thai guide (`docs/staff-remote-access.md`). Off unless `STAFF_REMOTE_HOST` is set.
   - `2026-12-03`: claim stock — one server-side claim supplier rule (fixes "ไม่ระบุผู้จำหน่าย" on every row), defective stock adjustments ADD / SUB / SET with DA numbers, row supplier change (`docs/claim-stock-supplier-and-adjust.md`, migration `20261217000000_claim_stock_adjustments`).
   - `2026-12-03`: LINE shop storefront redesign — photo grid of all products, category dropdown, server-side ♥ favourites per member (`customer_favorite_products`), สั่งบ่อย from online orders + POS bills, photo zoom viewer (`docs/online-shop-catalog-redesign.md`).
   - `2026-12-03`: per-unit line discount stored (additive migration) and shown on every reprint / bill history (`docs/pos-line-discount-per-unit.md`); all A4 documents on the shared fixed frame (`docs/a4-fixed-layout.md`).

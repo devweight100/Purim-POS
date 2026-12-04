@@ -14,6 +14,7 @@
        traffic by the backend and the web server too)
     4. checks that the gateway port answers /shop and refuses the back office
   Guide (Thai): Installer\Server\คู่มือร้านออนไลน์ LINE (Cloudflare Tunnel).txt
+  Staff access from outside the shop on a second host name (pos.<domain>, Cloudflare Access): setup-staff-remote.ps1
 #>
 param(
   [string]$Token = '',

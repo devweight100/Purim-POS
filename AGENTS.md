@@ -73,6 +73,7 @@ The online shop is exposed to the internet only through a Cloudflare Tunnel limi
 
 ### Online shop / LINE (`docs/online-shop.md`)
 - Tunnel isolation has 3 layers (gateway, Next `proxy.ts`, backend middleware). Only `/shop`, `/api/public/shop/*` and needed static files may be reachable from the internet. Never widen this.
+- The ONE exception is the opt-in staff remote host (`STAFF_REMOTE_HOST`, `docs/staff-remote-access.md`): it reaches the app only with a Cloudflare Access JWT verified in every layer (403 otherwise). Never trust a header or mark instead of that JWT, and never let the shop gateway / shop host serve staff paths.
 - Links sent in LINE messages go through `https://liff.line.me/<LIFF ID>/...` (`shopLink`), not the plain web address.
 - The Messaging API token and channel secret are write-only (never returned by the API).
 - The POS never creates, edits or deletes the LINE rich menu.

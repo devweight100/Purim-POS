@@ -25,6 +25,14 @@ Branch `ccr-8f8b0741-si1a0o`. Owner request 2026-11-16. A later agent: read this
 3. Backend middleware (AppModule + first `app.use` in main.ts): public requests may only reach `/api/public/shop/*` and `/api/public/line/webhook` (X-Line-Signature checked with the channel secret, else 401); CORS is off for public routes.
 Detection is fail-closed: anything that looks like it came through Cloudflare is public. A LAN request that spoofs those headers only restricts itself.
 
+Staff remote host (2026-12-04, `docs/staff-remote-access.md`): with `STAFF_REMOTE_HOST` set, ONE more host name
+(e.g. `pos.<domain>`, behind a Cloudflare Access application) is classified `staff` by `classifyRequest`
+(`shared/src/public-exposure.ts`) and reaches the full app only with a valid Cloudflare Access JWT, verified in each
+layer: its own gateway port `127.0.0.1:${STAFF_GATEWAY_PORT:-3090}` (Host + JWT before forwarding), the Next proxy and
+the backend middleware; otherwise 403. The shop gateway mark and the shop host always win (`shop`), and any other
+Cloudflare-looking request keeps the shop-only rule, so the shop allow list above is unchanged and the shop gateway
+port never serves staff paths. Empty `STAFF_REMOTE_HOST` = exactly the rule above.
+
 ## Plan / done
 1. [x] Schema + migration `20261201000000_online_shop` (`online_orders`, `online_order_items`, `line_link_requests`, `shop_visitors`, `online_shop_config`, `products.is_service`), shared rules `shared/src/online-shop.ts` + `shared/src/public-exposure.ts` with tests (`shared/test/online-shop.spec.ts`, `public-exposure.spec.ts`). The ค่าส่ง product is created on first use (`OnlineShopService.ensureDeliveryProduct`), not by the migration.
 2. [x] Backend `backend/src/online-shop/`: `public-exposure.ts` (middleware in AppModule + first `app.use` in main.ts, gateway port), `online-shop.controller.ts` (public `/api/public/shop/*`: config, session, me, categories, products, images, quote, orders, orders/:id, cancel, link, qr png; staff `/api/online-shop/*`: counts, orders list/detail/edit/accept/reject/status/pos, link-requests + decide, customers/:id/line, unlink, config GET/PUT + test-line), `line.service.ts` (verify / push / bot info; `LINE_API_BASE` env for tests), `shop-session.ts` (HMAC session + rate limiter), `qr-png.ts` (PNG encoder), `online-order-payment.ts` (checkout link / void unlink). Checkout: `onlineOrderId`; service products skip FIFO / stock logs (checkout, void, returns) and stock filters / counts / valuation. Customer `deliveryFee` validated in the customers controller (profile JSON). Realtime entity `onlineOrder`.
