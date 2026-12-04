@@ -18,6 +18,7 @@
     <string name="settings_kind_auto">อัตโนมัติ (ตามยี่ห้อเครื่อง)</string>
     <string name="settings_kind_sunmi">Sunmi (ในตัวเครื่อง)</string>
     <string name="settings_kind_imin">iMin (ในตัวเครื่อง)</string>
+    <string name="settings_kind_imin_missing">iMin (ต้องติดตั้ง SDK)</string>
     <string name="settings_kind_lan">เครื่องพิมพ์เครือข่าย (LAN)</string>
     <string name="settings_lan_label">ที่อยู่เครื่องพิมพ์ LAN (เช่น 192.168.1.50:9100)</string>
     <string name="settings_lan_invalid">ที่อยู่เครื่องพิมพ์ต้องเป็น IP ในวงแลน เช่น 192.168.1.50:9100</string>

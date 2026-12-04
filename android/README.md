@@ -99,18 +99,25 @@ page JS ──window.electronAPI──▶ bridge-shim.js ──PurimNative (@Jav
 
 ### Settings screen (`SettingsActivity`)
 
-Long-press the top-left 72 dp corner of the cashier screen for 3 s, or "ตั้งค่าเครื่องพิมพ์" on the setup screen. Printer
-kind, LAN address (validated), "พิมพ์ทดสอบ" (Thai test slip through `PrintService`), "เปิดลิ้นชัก", and "เปลี่ยนที่อยู่เครื่องแม่"
+Reached by pressing the top-left 72 dp corner of the cashier screen for 3 s (a touch gesture: touchscreen devices
+only; there is no keyboard shortcut) or by "ตั้งค่าเครื่องพิมพ์" on the setup screen. Printer kind (the iMin option is
+disabled with "(ต้องติดตั้ง SDK)" while the SDK class is absent), LAN address (validated: private LAN or link-local,
+never localhost / 127.x), "พิมพ์ทดสอบ" (Thai test slip through `PrintService`), "เปิดลิ้นชัก", and "เปลี่ยนที่อยู่เครื่องแม่"
 (opens `SetupActivity`). The long-press is a touch listener on the WebView that returns false (no overlay view), so
-taps, scrolling and keyboard focus of the web UI are never affected.
+taps, scrolling and keyboard focus of the web UI are never affected; a pending press is cancelled in `onPause`.
+A LAN address saved earlier in the web config (`printerLanAddress`) is copied once into the native setting.
 
 ### Built-in printers: vendor SDK decision
 
 | Vendor | Choice | Why |
 |---|---|---|
-| Sunmi | `com.sunmi:printerlibrary:1.0.24` from Maven Central (POM licence: Apache-2.0). AAR holds only the AIDL stubs of the `woyou.aidlservice.jiuiv5` system service (`InnerPrinterManager`, `SunmiPrinterService`). | Reachable, licence stated, tiny. The receipt is sent as one raw ESC/POS job (`sendRAWData`: init + the same GS v 0 raster as LAN + feed + cut; drawer = ESC p), so output matches the LAN printer. `updatePrinterState()` maps to paper out / cover open / overheated. Manifest `<queries>` lists the service package (Android 11+ visibility). |
-| iMin | No SDK dependency: `IMinPrinter` calls `com.imin.printer.PrinterHelper` by reflection. | The iMin SDK is not on Maven Central (only JitPack/GitHub) and no licence was verifiable from here, so it is not bundled. Without the class every call reports "ไม่พบเครื่องพิมพ์ในตัว". Method names (`initPrinterService`, `printBitmap`, `printAndFeedPaper`, `partialCutPaper`, `opencashBox`) follow iMin's documentation from memory and are UNVERIFIED. On an iMin device the practical options today are the LAN printer, or adding the licensed SDK jar once the licence is cleared. |
+| Sunmi | `com.sunmi:printerlibrary:1.0.24` from Maven Central (POM licence: Apache-2.0). AAR holds only the AIDL stubs of the `woyou.aidlservice.jiuiv5` system service (`InnerPrinterManager`, `SunmiPrinterService`). | Reachable, licence stated, tiny. The receipt is sent as raw ESC/POS (`sendRAWData`, at most 1000 raster rows per call; init + the same GS v 0 raster as LAN + feed + cut; drawer = ESC p), so output matches the LAN printer. `updatePrinterState()` maps to paper out / cover open / overheated / black mark; `getPrinterPaper()` (1 = 58 mm, 2 = 80 mm) selects the width. Manifest `<queries>` lists the service package (Android 11+ visibility). |
+| iMin | No SDK dependency: `IMinPrinter` calls `com.imin.printer.PrinterHelper` (SDK 2.0) by reflection, overloads chosen by exact parameter types. | The iMin SDK is not on Maven Central (only JitPack/GitHub) and no licence was verifiable from here, so it is not bundled. Without the class every call reports "ไม่พบเครื่องพิมพ์ในตัว", and `auto` on an iMin device falls back to the saved LAN printer. Names follow iMin's PrinterDemo: `initPrinterService(Context, InitPrinterCallback)` (waits for `onConnected`), `deInitPrinterService`, `sendRAWData(byte[], callback)` (same raw job as Sunmi), `partialCut()`, `openDrawer()`, `getPrinterStatus()` (0 ok, 3 cover open, 4 low power, 5 overheated, 6 cutter error, 7 paper out), `getPrinterPaperType()` (assumed 1 = 80 mm, 2 = 58 mm). UNVERIFIED on a device. When the licensed SDK is added: add its aar/jar, and add `<queries><package android:name="com.imin.printerservice"/></queries>` (verify the service package name in the SDK manifest) for Android 11+ package visibility. |
 
+Paper width: 80 mm renders at 576 dots (layout 288 CSS px), 58 mm at 384 dots (layout 192 CSS px, `dots / 2`; desktop has no
+58 mm mode and always uses 576). Slips designed for 288 px wrap narrower on 58 mm.
+
+The vendor adapters are process-wide (`PrinterProvider.get`) and unbind when the cashier screen finishes.
 A missing vendor service is never a crash: status -> `PrinterStatus.Error("ไม่พบเครื่องพิมพ์ในตัว")`, print / drawer ->
 `IOException` -> Thai failure reason. Needs real Sunmi / iMin hardware to verify (no emulator in CI).
 

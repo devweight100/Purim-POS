@@ -101,3 +101,30 @@ object Raster {
         return out.toByteArray()
     }
 }
+
+/** Splits a receipt into raw ESC/POS byte jobs for vendor services that take one binder transaction per call. */
+object RawJobs {
+    const val MAX_ROWS = 1000
+
+    /** Row-wise slices of [b], each at most [maxRows] rows (a blank bitmap gives no slice). */
+    fun slices(b: Bitmap1Bit, maxRows: Int = MAX_ROWS): List<Bitmap1Bit> {
+        require(maxRows > 0)
+        val out = mutableListOf<Bitmap1Bit>()
+        var y = 0
+        while (y < b.height) {
+            val n = minOf(maxRows, b.height - y)
+            out += Bitmap1Bit(b.width, n, b.rows.copyOfRange(y * b.bytesPerRow, (y + n) * b.bytesPerRow))
+            y += n
+        }
+        return out
+    }
+
+    /** init + raster slices + feed (+ cut): the first job starts with INIT, the last one ends with the feed / cut. */
+    fun receipt(b: Bitmap1Bit, cut: Boolean, maxRows: Int = MAX_ROWS): List<ByteArray> {
+        val parts = slices(b, maxRows).map { Raster.gsV0(it) }.toMutableList()
+        if (parts.isEmpty()) parts += ByteArray(0)
+        parts[0] = Raster.INIT + parts[0]
+        parts[parts.lastIndex] = parts.last() + Raster.feed() + if (cut) Raster.CUT else ByteArray(0)
+        return parts
+    }
+}

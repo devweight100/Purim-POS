@@ -23,9 +23,9 @@ import android.widget.FrameLayout
 /** A rendered slip: non-premultiplied ARGB pixels, row-major. */
 class RenderedSlip(val argb: IntArray, val width: Int, val height: Int)
 
-/** Turns slip HTML into pixels. May be called from any thread; [callback] runs on an arbitrary thread, once. */
+/** Turns slip HTML into pixels [dots] wide (layout width dots / 2 CSS px). May be called from any thread; [callback] runs on an arbitrary thread, once. */
 interface SlipSource {
-    fun render(html: String, callback: (slip: RenderedSlip?, error: String?) -> Unit)
+    fun render(html: String, dots: Int, callback: (slip: RenderedSlip?, error: String?) -> Unit)
 }
 
 /** A4 jobs go through the Android print dialog; [callback] gets null once the dialog was started, else an error text. */
@@ -45,11 +45,11 @@ interface A4Printer {
  * Known fidelity gap: desktop emulates CSS `@media print`; Android WebView cannot, so `@media print` rules of the
  * slip do not apply (see android/README.md). Needs a real device to verify (no emulator in CI).
  */
-class SlipRenderer(private val activity: Activity, private val dots: Int = 576, private val baseUrl: () -> String?) : SlipSource {
+class SlipRenderer(private val activity: Activity, private val baseUrl: () -> String?) : SlipSource {
     private val ui = Handler(Looper.getMainLooper())
 
-    override fun render(html: String, callback: (RenderedSlip?, String?) -> Unit) {
-        ui.post { RenderJob(SlipHtml.clean(html), callback).start() }
+    override fun render(html: String, dots: Int, callback: (RenderedSlip?, String?) -> Unit) {
+        ui.post { RenderJob(SlipHtml.clean(html), dots, callback).start() }
     }
 
     /** Container that never takes touches, so the POS underneath keeps working while a slip renders. */
@@ -58,7 +58,7 @@ class SlipRenderer(private val activity: Activity, private val dots: Int = 576, 
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private inner class RenderJob(private val html: String, private val callback: (RenderedSlip?, String?) -> Unit) {
+    private inner class RenderJob(private val html: String, private val dots: Int, private val callback: (RenderedSlip?, String?) -> Unit) {
         private var view: WebView? = null
         private var container: FrameLayout? = null
         private var finished = false

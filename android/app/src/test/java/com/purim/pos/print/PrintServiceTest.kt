@@ -21,8 +21,10 @@ class PrintServiceTest {
 
     private val slips = object : SlipSource {
         var renders = 0
-        override fun render(html: String, callback: (RenderedSlip?, String?) -> Unit) {
+        var lastDots = 0
+        override fun render(html: String, dots: Int, callback: (RenderedSlip?, String?) -> Unit) {
             renders++
+            lastDots = dots
             callback(RenderedSlip(IntArray(16 * 4) { 0xff000000.toInt() }, 16, 4), null)
         }
     }
@@ -79,7 +81,7 @@ class PrintServiceTest {
     @Test
     fun blankCapture_failsInsteadOfPrintingBlankPaper() {
         val white = object : SlipSource {
-            override fun render(html: String, callback: (RenderedSlip?, String?) -> Unit) = callback(RenderedSlip(IntArray(64) { -1 }, 8, 8), null)
+            override fun render(html: String, dots: Int, callback: (RenderedSlip?, String?) -> Unit) = callback(RenderedSlip(IntArray(64) { -1 }, 8, 8), null)
         }
         val p = FakePrinter()
         val svc = PrintService({ p }, white, a4, {}, Executors.newSingleThreadExecutor())
@@ -168,13 +170,13 @@ class PrintServiceTest {
 
     @Test
     fun jobDeadline_countsFromStart_notFromQueueing() {
-        val p = SlowPrinter(400)
-        val svc = PrintService({ p }, slips, a4, {}, Executors.newSingleThreadExecutor(), jobTimeoutMs = 700, queueTimeoutMs = 5000)
+        val p = SlowPrinter(600)
+        val svc = PrintService({ p }, slips, a4, {}, Executors.newSingleThreadExecutor(), jobTimeoutMs = 1000, queueTimeoutMs = 10_000)
         val latch = CountDownLatch(2)
         val outs = java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
         repeat(2) { svc.printSilent(JSONObject("""{"html":"x"}""")) { outs += it; latch.countDown() } }
         assertTrue(latch.await(5, TimeUnit.SECONDS))
-        // the second job waited ~400 ms in the queue then ran ~400 ms: over 700 ms since queueing, under it since start
+        // the second job waited ~600 ms in the queue then ran ~600 ms: over 1000 ms since queueing, under it since start
         assertTrue(outs.all { it.getBoolean("success") })
         assertEquals(2, p.printed.get())
     }
@@ -203,6 +205,49 @@ class PrintServiceTest {
         assertTrue(first.await(3, TimeUnit.SECONDS))
         Thread.sleep(300)
         assertEquals(0, second.printed.get())
+    }
+
+    @Test
+    fun slipHtml_stripsHandlersAfterSlashOrQuote() {
+        assertEquals("<svg>", SlipHtml.clean("<svg/onload=alert(1)>"))
+        assertEquals("""<a href="x">y</a>""", SlipHtml.clean("""<a href="x"onclick=z()>y</a>"""))
+        assertEquals("<img src=a.png>", SlipHtml.clean("<img/src=a.png/onerror=q>").replace("<img/src", "<img src"))
+    }
+
+    @Test
+    fun paperWidth_comesFromAdapter() {
+        val narrow = object : PrinterAdapter {
+            override val name = "n"
+            override fun printBitmap(bmp: Bitmap1Bit) {}
+            override fun cut() {}
+            override fun openDrawer() {}
+            override fun status() = PrinterStatus.Ok
+            override fun paperDots() = DOTS_58MM
+        }
+        val r = run(null, """{"html":"x"}""") { narrow }
+        assertTrue(r.getBoolean("success"))
+        assertEquals(384, slips.lastDots)
+    }
+
+    @Test
+    fun thaiAdapterMessages_surface_englishOnesDoNot() {
+        fun failing(msg: String) = object : PrinterAdapter {
+            override val name = "v"
+            override fun printBitmap(bmp: Bitmap1Bit) { throw java.io.IOException(msg) }
+            override fun cut() {}
+            override fun openDrawer() {}
+            override fun status() = PrinterStatus.Ok
+        }
+        assertEquals("ไม่พบเครื่องพิมพ์ในตัว", run(null, """{"html":"x"}""") { failing("ไม่พบเครื่องพิมพ์ในตัว") }.getString("failureReason"))
+        assertEquals("เชื่อมต่อเครื่องพิมพ์ไม่ได้ (v)", run(null, """{"html":"x"}""") { failing("Binder died") }.getString("failureReason"))
+        val st = object : PrinterAdapter {
+            override val name = "v"
+            override fun printBitmap(bmp: Bitmap1Bit) {}
+            override fun cut() {}
+            override fun openDrawer() {}
+            override fun status() = PrinterStatus.Error("เครื่องพิมพ์ร้อนเกินไป")
+        }
+        assertEquals("เครื่องพิมพ์ร้อนเกินไป", run(null, """{"html":"x"}""") { st }.getString("failureReason"))
     }
 
     @Test

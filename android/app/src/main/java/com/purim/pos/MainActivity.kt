@@ -44,6 +44,8 @@ class MainActivity : Activity() {
     private var webView: WebView? = null
     private var printService: PrintService? = null
     private lateinit var rules: Set<String>
+    private val settingsHandler = Handler(Looper.getMainLooper())
+    private val openSettings = Runnable { startActivity(SettingsActivity.intent(this)) }
 
     /** Main-frame URL the page is on (updated from WebViewClient callbacks; read by the bridge on its own thread). */
     @Volatile
@@ -86,7 +88,7 @@ class MainActivity : Activity() {
 
         installSettingsGesture(view)
 
-        val printers = PrinterProvider(this, store)
+        val printers = PrinterProvider.get(this)
         val serverBaseUrl = { base.trimEnd('/') + "/" }
         val printService = PrintService(
             printer = { printers.current() },
@@ -136,8 +138,8 @@ class MainActivity : Activity() {
      */
     @SuppressLint("ClickableViewAccessibility")
     private fun installSettingsGesture(view: WebView) {
-        val handler = Handler(Looper.getMainLooper())
-        val open = Runnable { startActivity(SettingsActivity.intent(this)) }
+        val handler = settingsHandler
+        val open = openSettings
         val corner = (CORNER_DP * resources.displayMetrics.density)
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var downX = 0f
@@ -189,7 +191,14 @@ class MainActivity : Activity() {
         // otherwise stay: Back must never close the cashier screen
     }
 
+    override fun onPause() {
+        settingsHandler.removeCallbacks(openSettings) // a pending 3 s press must not fire into another screen
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        settingsHandler.removeCallbacks(openSettings)
+        if (isFinishing) PrinterProvider.get(this).release()
         printService?.shutdown()
         printService = null
         webView?.apply {

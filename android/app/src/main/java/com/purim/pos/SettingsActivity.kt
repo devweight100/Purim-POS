@@ -12,6 +12,7 @@ import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.TextView
 import com.purim.pos.print.A4Printer
+import com.purim.pos.print.IMinPrinter
 import com.purim.pos.print.PrintService
 import com.purim.pos.print.PrinterProvider
 import com.purim.pos.print.PrinterSelector
@@ -39,6 +40,12 @@ class SettingsActivity : Activity() {
         lan = findViewById(R.id.settings_lan)
         status = findViewById(R.id.settings_status)
 
+        if (!IMinPrinter.isAvailable()) {
+            findViewById<android.widget.RadioButton>(R.id.settings_kind_imin).apply {
+                isEnabled = false
+                setText(R.string.settings_kind_imin_missing)
+            }
+        }
         if (savedInstanceState == null) {
             kind.check(radioFor(store.printerKind))
             lan.setText(store.printerLan ?: "")
@@ -103,7 +110,7 @@ class SettingsActivity : Activity() {
 
     private fun service(): PrintService {
         printService?.let { return it }
-        val provider = PrinterProvider(this, store)
+        val provider = PrinterProvider.get(this)
         val base = store.serverBase?.trimEnd('/')?.plus("/")
         val noA4 = object : A4Printer {
             override fun print(html: String, callback: (String?) -> Unit) = callback(PrintService.LABEL_UNSUPPORTED_TH)

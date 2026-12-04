@@ -116,10 +116,11 @@ class PrintService(
             when (val s = p.status()) {
                 PrinterStatus.NoPaper -> return failure(p.name, NO_PAPER_TH)
                 PrinterStatus.CoverOpen -> return failure(p.name, COVER_OPEN_TH)
-                is PrinterStatus.Error -> return failure(p.name, CONNECT_FAILED_TH + " (" + p.name + ")").also { log("print: status error ${s.msg}") }
+                is PrinterStatus.Error -> return failure(p.name, thaiOr(s.msg, CONNECT_FAILED_TH + " (" + p.name + ")")).also { log("print: status error ${s.msg}") }
                 PrinterStatus.Ok -> Unit
             }
-            val slip = renderBlocking(html) ?: return failure(p.name, RENDER_FAILED_TH)
+            val dots = p.paperDots()
+            val slip = renderBlocking(html, dots) ?: return failure(p.name, RENDER_FAILED_TH)
             val mono = Raster.toMono(slip.argb, slip.width, slip.height)
             if (!mono.hasInk()) {
                 log("print: render produced a blank bitmap, nothing sent")
@@ -135,10 +136,10 @@ class PrintService(
         }
     }
 
-    private fun renderBlocking(html: String): RenderedSlip? {
+    private fun renderBlocking(html: String, dots: Int): RenderedSlip? {
         val latch = CountDownLatch(1)
         var result: RenderedSlip? = null
-        slips.render(html) { slip, error ->
+        slips.render(html, dots) { slip, error ->
             result = slip
             if (slip == null) log("print: render failed: $error")
             latch.countDown()
@@ -148,8 +149,11 @@ class PrintService(
 
     private fun connectFailure(p: PrinterAdapter, e: IOException): String {
         log("print: ${p.name} I/O failed: ${e.javaClass.simpleName}")
-        return CONNECT_FAILED_TH + " (" + p.name + ")"
+        return thaiOr(e.message, CONNECT_FAILED_TH + " (" + p.name + ")")
     }
+
+    /** Vendor adapters raise Thai messages for known conditions; any other (English) raw text is replaced by [generic]. */
+    private fun thaiOr(msg: String?, generic: String) = if (msg != null && THAI.containsMatchIn(msg)) msg else generic
 
     private fun failure(printerName: String?, reason: String) = JSONObject().apply {
         put("success", false)
@@ -169,6 +173,7 @@ class PrintService(
         const val UNRESPONSIVE_TH = "เครื่องพิมพ์ไม่ตอบสนอง"
         const val PRINT_FAILED_TH = "พิมพ์ไม่สำเร็จ"
         const val RENDER_FAILED_TH = "วาดใบเสร็จเพื่อพิมพ์ไม่สำเร็จ"
+        private val THAI = Regex("[\u0E00-\u0E7F]")
         private const val RENDER_WAIT_S = 30L
         private val WATCHDOG = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "purim-print-job-watchdog").apply { isDaemon = true } }
 
@@ -194,7 +199,7 @@ object SlipHtml {
     // Attributes only: inside a start tag, quoted values are matched first (and kept) so that text like
     // "total on sale onclick=5" outside tags, or inside an attribute value, is never touched.
     private val START_TAG = Regex("""<[a-zA-Z][^\s/>]*(?:"[^"]*"|'[^']*'|[^>"'])*>""")
-    private val HANDLER_OR_QUOTED = Regex("""("[^"]*"|'[^']*')|\s+on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", RegexOption.IGNORE_CASE)
+    private val HANDLER_OR_QUOTED = Regex("""("[^"]*"|'[^']*')|(?:\s|/|(?<=["']))+on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", RegexOption.IGNORE_CASE)
 
     /** Like desktop print-silent (scripts removed, the document never prints itself) plus inline `on*=` handlers. */
     fun clean(html: String): String = html.replace(SCRIPT, "").replace(START_TAG) { tag ->

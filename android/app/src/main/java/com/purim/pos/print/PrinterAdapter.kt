@@ -24,6 +24,12 @@ interface PrinterAdapter {
         if (cut) try { cut() } catch (_: java.io.IOException) { }
     }
     fun cut()
+
+    /** Printable width in dots: 576 (80 mm) by default, 384 for 58 mm paper. May block (service query). */
+    fun paperDots(): Int = DEFAULT_DOTS
     fun openDrawer()
     fun status(): PrinterStatus
 }
+
+const val DEFAULT_DOTS = 576
+const val DOTS_58MM = 384
