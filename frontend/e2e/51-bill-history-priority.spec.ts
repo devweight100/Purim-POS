@@ -106,7 +106,9 @@ test('/orders and POS Ctrl+H: Customer, Total, and Date/Time lead columns; Bill 
 
   // 1. POS Ctrl+H OrderHistoryModal
   const shiftDlg = page.getByRole('dialog').filter({ hasText: 'ระบุเงินในลิ้นชัก' });
-  await shiftDlg.or(page.locator('input[data-barcode-input]')).first().waitFor({ state: 'attached', timeout: 20_000 });
+  // wait for the shift check itself (the scan box exists before it answers; the open-shift dialog may come later and
+  // would cover the history dialog)
+  await shiftDlg.or(page.getByRole('button', { name: 'ปิดกะ', exact: true })).first().waitFor({ timeout: 20_000 });
   if (await shiftDlg.isVisible()) {
     // an earlier spec may have left this admin's shift open on another terminal: reuse it, else open one
     const reuse = shiftDlg.getByRole('button', { name: 'ใช้กะนี้ต่อที่เครื่องนี้' }).first();

@@ -179,6 +179,28 @@ test('opens by itself on a new bill; a product scan = walk-in retail + the produ
   }
 });
 
+test('a product scanned while the catalogue is still loading waits for it (not shown as an unknown code)', async ({ browser }) => {
+  const { ctx, page } = await posPage(browser);
+  try {
+    // the dialog opens as soon as the shift is known; hold the end of the catalogue load (categories) back
+    await page.route('**/api/categories', async (route) => {
+      await new Promise((r) => setTimeout(r, 2500));
+      await route.continue().catch(() => undefined);
+    });
+    await page.evaluate(() => localStorage.removeItem('purim-pos-cart'));
+    await page.reload();
+    await expect(startDlg(page)).toBeVisible({ timeout: 20_000 });
+    expect(await page.getByTestId('pos-product-card').count()).toBe(0);
+    await burst(page, P.cement.barcode);
+    await expect.poll(async () => (await cart(page)).items.map((i) => i.name), { timeout: 15_000 }).toEqual([P.cement.name]);
+    await expect(startDlg(page)).toBeHidden();
+    expect((await cart(page)).priceLevel).toBe(1);
+    await page.unroute('**/api/categories');
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('both settings on: one picker after a sale (the start dialog), never two; product scan there = walk-in', async ({ browser }) => {
   await api('PATCH', '/settings', admin, { posAskCustomerAtStart: true, posPickMemberAfterSale: true });
   const { ctx, page } = await posPage(browser);

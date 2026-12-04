@@ -33,6 +33,10 @@ import { useDocumentSearchStore } from '@/lib/store/document-search-store';
 import { pendingAsks } from '@/lib/ask-dialog';
 import { START_DIALOG_SCAN_EVENT } from './member-scan';
 
+/** a scan in the start dialog while the catalogue is still loading waits up to 40 x 200 ms for it */
+const START_SCAN_WAIT_MS = 200;
+const START_SCAN_WAIT_TRIES = 40;
+
 /**
  * After the payment dialog closed: back to standby (focus on the scan box) once the dialog's own focus return is
  * done (also after a focus return to the button / field that opened it), unless another dialog opened meanwhile.
@@ -159,7 +163,7 @@ export function usePosController(variant: PosVariant) {
   });
 
   /** routeScan below; the scan box needs it before it is declared (set after every render) */
-  const routeRef = useRef<(code: string) => void>(() => undefined);
+  const routeRef = useRef<(code: string, tries?: number) => void>(() => undefined);
   const scanner = usePosScanner({
     variant,
     products,
@@ -176,9 +180,18 @@ export function usePosController(variant: PosVariant) {
   const afterSale = usePaymentClosedStandby(dialogs.showPayment, dialogs.openCustomerSelectAuto);
 
   /** A scan while the start-of-bill dialog is open; true when used up here (a product goes on to the cart flow). */
-  const startDialogScan = (code: string): boolean => {
+  const startDialogScan = (code: string, tries = 0): boolean => {
     if (isExactProductCode(products, code)) return false; // addToCart: walk-in retail + the product
     const member = memberForScan(loadCustomers(), code);
+    // the dialog opens as soon as the shift is known, often before the catalogue: a product scanned then is not in
+    // `products` yet. Wait for the load (checked again on the next renders) instead of calling it an unknown code.
+    if (!member && (products.length === 0 || useProductStore.getState().isLoading) && tries < START_SCAN_WAIT_TRIES) {
+      setTimeout(() => {
+        if (usePosStart.getState().open) routeRef.current(code, tries + 1);
+        else (currentScanHandler() ?? scanner.processDetectedScan)(code);
+      }, START_SCAN_WAIT_MS);
+      return true;
+    }
     if (member) {
       useCartStore.getState().setCustomer(member.id, member.name, member.priceLevel);
       finishStart();
@@ -246,7 +259,7 @@ export function usePosController(variant: PosVariant) {
    * - member picker: member codes / phones (docs/pos-member-picker.md);
    * - else the add-to-cart flow of the layout on screen.
    */
-  const routeScan = (code: string) => {
+  const routeScan = (code: string, tries = 0) => {
     if (isPaymentOpen()) {
       const finishSale = currentSaleSuccessFinisher();
       if (!finishSale) {
@@ -259,7 +272,7 @@ export function usePosController(variant: PosVariant) {
       (currentScanHandler() ?? scanner.processDetectedScan)(code);
       return;
     }
-    if (usePosStart.getState().open && startDialogScan(code)) return;
+    if (usePosStart.getState().open && startDialogScan(code, tries)) return;
     if (dialogs.showCustomerSelect && memberPickerScan(code)) return;
     (currentScanHandler() ?? scanner.processDetectedScan)(code);
   };
