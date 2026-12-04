@@ -10,8 +10,10 @@
 # Release assets used (private repo: downloaded through the API with the read-only token):
 #   Purim-POS-Server-Payload.zip   program files (same as inside Purim-POS-Server-Setup.exe, without the client app)
 #   Purim-POS-Client-Setup.exe + client-version.json   -> <install dir>\downloads\
-#   Purim-POS-Android.apk + android-version.json (optional: only releases built with the Android signing secrets)
-#                                  -> <install dir>\downloads\ (served to Android tills by GET /api/client-app/android)
+#   Purim-POS-Android.apk + android-version.json + SHA256SUMS-android.txt (optional: only releases built with the
+#                                  Android signing secrets) -> <install dir>\downloads\ (served to Android tills by
+#                                  GET /api/client-app/android). Checked against SHA256SUMS-android.txt, also when the
+#                                  server itself is already up to date (then only these files are copied, no restart).
 #   SHA256SUMS.txt                 every download is checked against it
 param(
   [string]$InstallDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path,
@@ -40,6 +42,7 @@ $ClientAsset     = 'Purim-POS-Client-Setup.exe'
 $ClientJsonAsset = 'client-version.json'
 $AndroidAsset     = 'Purim-POS-Android.apk'
 $AndroidJsonAsset = 'android-version.json'
+$AndroidSumsAsset = 'SHA256SUMS-android.txt'
 $SumsAsset       = 'SHA256SUMS.txt'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -183,6 +186,48 @@ function Test-Sha($file, $expected) {
   return ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -eq "$expected".ToLowerInvariant())
 }
 
+# Android app (optional release assets). Get-Android downloads and verifies them into $dir (never throws:
+# no files, or files that do not match SHA256SUMS-android.txt / android-version.json, just return $false);
+# Install-Android copies them to downloads\ (json last, so the advertised version always has its APK).
+function Get-Android($latest, $dir) {
+  foreach ($n in @($AndroidAsset, $AndroidJsonAsset, $AndroidSumsAsset)) {
+    if (-not $latest.assets.ContainsKey($n)) { Say '    Release นี้ไม่มีแอป Android — ข้าม' 'Gray'; return $false }
+  }
+  try {
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Save-Asset $latest $AndroidSumsAsset (Join-Path $dir $AndroidSumsAsset)
+    Save-Asset $latest $AndroidJsonAsset (Join-Path $dir $AndroidJsonAsset)
+    Save-Asset $latest $AndroidAsset (Join-Path $dir $AndroidAsset)
+    $asums = Get-Sums (Join-Path $dir $AndroidSumsAsset)
+    $av = Read-JsonFile (Join-Path $dir $AndroidJsonAsset)
+    if (-not (Test-Sha (Join-Path $dir $AndroidAsset) $asums[$AndroidAsset]) -or -not (Test-Sha (Join-Path $dir $AndroidJsonAsset) $asums[$AndroidJsonAsset]) -or -not $av -or -not (Test-Sha (Join-Path $dir $AndroidAsset) $av.sha256)) {
+      throw "$AndroidAsset ไม่ตรงกับ SHA256SUMS-android.txt / android-version.json"
+    }
+    return $true
+  } catch {
+    Say "    !! ข้ามแอป Android: $($_.Exception.Message)" 'Yellow'
+    return $false
+  }
+}
+function Install-Android($dir) {
+  New-Item -ItemType Directory -Force -Path $DownloadsDir | Out-Null
+  Remove-Item (Join-Path $DownloadsDir $AndroidJsonAsset) -Force -ErrorAction SilentlyContinue
+  Copy-Item -LiteralPath (Join-Path $dir $AndroidAsset) -Destination (Join-Path $DownloadsDir $AndroidAsset) -Force
+  Copy-Item -LiteralPath (Join-Path $dir $AndroidJsonAsset) -Destination (Join-Path $DownloadsDir $AndroidJsonAsset) -Force
+}
+# Server already on this release but downloads\ lacks (or has another version of) its Android app: copy only that.
+function Sync-AndroidOnly($latest) {
+  if (-not ($latest.assets.ContainsKey($AndroidAsset) -and $latest.assets.ContainsKey($AndroidJsonAsset) -and $latest.assets.ContainsKey($AndroidSumsAsset))) { return }
+  $have = Read-JsonFile (Join-Path $DownloadsDir $AndroidJsonAsset)
+  if ($have -and "$($have.version)" -eq $latest.version -and (Test-Path -LiteralPath (Join-Path $DownloadsDir $AndroidAsset))) { return }
+  Say 'ดาวน์โหลดแอป Android ของ Release นี้ (เครื่องแม่เป็นเวอร์ชันล่าสุดอยู่แล้ว ไม่ต้องหยุดเซิร์ฟเวอร์)' 'Cyan'
+  Set-Status 'running' 'download' 'กำลังดาวน์โหลดแอป Android'
+  $dir = Join-Path $env:TEMP "purim-android-$($latest.tag)"
+  Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+  if (Get-Android $latest $dir) { Install-Android $dir; Say '    แอป Android พร้อมให้เครื่อง Android อัปเดตแล้ว' 'Green' }
+  Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # ---------------------------------------------------------------- set-token
 if ($Mode -eq 'set-token') {
   $plain = $env:PURIM_GH_TOKEN
@@ -233,7 +278,10 @@ if ($installed) {
   $installedLabel = if ($installed.tag) { "$($installed.tag)" } elseif ($installed.commit) { "$($installed.commit)".Substring(0, [Math]::Min(7, "$($installed.commit)".Length)) } else { '-' }
   Say "ที่ติดตั้งอยู่:    $installedLabel  $($installed.installedAt)"
 }
-if ($upToDate -and -not $Force) { Done 0 'เป็นเวอร์ชันล่าสุดอยู่แล้ว ไม่ต้องอัปเดต' 'Green' }
+if ($upToDate -and -not $Force) {
+  Sync-AndroidOnly $latest
+  Done 0 'เป็นเวอร์ชันล่าสุดอยู่แล้ว ไม่ต้องอัปเดต' 'Green'
+}
 if ($Interactive) {
   $answer = Read-Host 'อัปเดตตอนนี้เลยไหม? ระหว่างอัปเดตเครื่องขายจะใช้งานไม่ได้ประมาณ 5-10 นาที (y/n)'
   if ($answer -notmatch '^(y|Y|yes|ใช่)$') { Done 0 'ยกเลิกการอัปเดต' 'Yellow' }
@@ -250,10 +298,6 @@ $sumsFile = Join-Path $work $SumsAsset
 $clientExe = Join-Path $work $ClientAsset
 $clientJson = Join-Path $work $ClientJsonAsset
 $withClient = $latest.assets.ContainsKey($ClientAsset) -and $latest.assets.ContainsKey($ClientJsonAsset)
-$androidExe = Join-Path $work $AndroidAsset
-$androidJson = Join-Path $work $AndroidJsonAsset
-# optional: a release built without the Android signing secrets has no Android files
-$withAndroid = $latest.assets.ContainsKey($AndroidAsset) -and $latest.assets.ContainsKey($AndroidJsonAsset)
 try {
   Save-Asset $latest $SumsAsset $sumsFile
   $sums = Get-Sums $sumsFile
@@ -270,23 +314,10 @@ try {
   }
 } catch { Done 1 "ดาวน์โหลดไม่สำเร็จ: $($_.Exception.Message)" 'Red' }
 # The Android app is optional and never blocks the server update: no file, or a file that does not match
-# SHA256SUMS.txt / android-version.json, only means the tills keep the Android app they have.
-if ($withAndroid) {
-  try {
-    Set-Status 'running' 'download' 'กำลังดาวน์โหลดแอป Android (สำหรับอัปเดตเครื่องขาย Android)'
-    Save-Asset $latest $AndroidJsonAsset $androidJson
-    Save-Asset $latest $AndroidAsset $androidExe
-    $av = Read-JsonFile $androidJson
-    if (-not (Test-Sha $androidExe $sums[$AndroidAsset]) -or -not (Test-Sha $androidJson $sums[$AndroidJsonAsset]) -or -not $av -or -not (Test-Sha $androidExe $av.sha256)) {
-      throw "$AndroidAsset ไม่ตรงกับ SHA256SUMS / android-version.json"
-    }
-  } catch {
-    $withAndroid = $false
-    Say "    !! ข้ามแอป Android: $($_.Exception.Message)" 'Yellow'
-  }
-} else {
-  Say "    Release นี้ไม่มีแอป Android — ข้าม" 'Gray'
-}
+# SHA256SUMS-android.txt / android-version.json, only means the tills keep the Android app they have.
+Set-Status 'running' 'download' 'กำลังดาวน์โหลดแอป Android (สำหรับอัปเดตเครื่องขาย Android)'
+$androidDir = Join-Path $work 'android'
+$withAndroid = Get-Android $latest $androidDir
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $src = Join-Path $work 'x'
 try { [IO.Compression.ZipFile]::ExtractToDirectory($zip, $src) } catch { Done 1 "แตกไฟล์ไม่สำเร็จ: $($_.Exception.Message)" 'Red' }
@@ -322,13 +353,7 @@ if ($withClient) {
   # the old location (installs before v1.5) is no longer used
   Remove-Item (Join-Path $InstallDir 'Installer\Client') -Recurse -Force -ErrorAction SilentlyContinue
 }
-if ($withAndroid) {
-  # served to Android tills by GET /api/client-app/android and android/file; json last, as for the Windows client
-  New-Item -ItemType Directory -Force -Path $DownloadsDir | Out-Null
-  Remove-Item (Join-Path $DownloadsDir $AndroidJsonAsset) -Force -ErrorAction SilentlyContinue
-  Copy-Item -LiteralPath $androidExe -Destination (Join-Path $DownloadsDir $AndroidAsset) -Force
-  Copy-Item -LiteralPath $androidJson -Destination (Join-Path $DownloadsDir $AndroidJsonAsset) -Force
-}
+if ($withAndroid) { Install-Android $androidDir }  # served to Android tills by GET /api/client-app/android
 Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 if (-not (Test-Path (Join-Path $InstallDir 'backend\src\main.ts'))) { Done 1 'คัดลอกไฟล์ไม่สำเร็จ — กดอัปเดตอีกครั้ง' 'Red' }
 

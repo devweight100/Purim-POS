@@ -6,7 +6,8 @@ name: Release
 # Assets: Purim-POS-Server-Setup.exe, Purim-POS-Client-Setup.exe, client-version.json,
 #         Purim-POS-Server-Payload.zip (server updater), SHA256SUMS.txt
 # Optional Android assets (job "android", only when the four ANDROID_* signing secrets exist; see
-# Installer/android/new-signing-key.ps1): Purim-POS-Android.apk, android-version.json, plus their lines in SHA256SUMS.txt
+# Installer/android/new-signing-key.ps1): Purim-POS-Android.apk, android-version.json, SHA256SUMS-android.txt
+# (a separate file: the Windows assets and SHA256SUMS.txt are never touched by the android job)
 on:
   push:
     tags: ['v*.*.*']
@@ -158,10 +159,12 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
   # Signed Android APK, added to the release the windows job published. It never touches the Windows assets
-  # (except appending its two lines to SHA256SUMS.txt) and a failure here cannot fail the Windows release:
-  # that job has already finished. Without the four signing secrets this job logs one line and does nothing.
+  # (its checksums go to their own SHA256SUMS-android.txt) and a failure here cannot fail the Windows release:
+  # that job has already finished and continue-on-error keeps the run green. Without the four signing secrets
+  # this job logs one line and does nothing.
   android:
     needs: windows
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -223,7 +226,7 @@ jobs:
         run: |
           umask 077
           export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/purim-release.jks"
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$ANDROID_KEYSTORE_FILE"
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n \t' | base64 -d > "$ANDROID_KEYSTORE_FILE"
           ./gradlew --no-daemon assembleRelease
 
       - name: Package APK, version json and checksums
@@ -242,19 +245,20 @@ jobs:
           SIZE=$(stat -c %s dist/Purim-POS-Android.apk)
           printf '{"version":"%s","versionCode":%s,"sha256":"%s","size":%s,"file":"Purim-POS-Android.apk"}\n' "$VERSION" "$CODE" "$SHA" "$SIZE" > dist/android-version.json
           cat dist/android-version.json
-          # SHA256SUMS.txt of the Windows job + our two lines (any older Android lines of a re-run are replaced)
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir dist --clobber
-          grep -v -e ' Purim-POS-Android.apk$' -e ' android-version.json$' dist/SHA256SUMS.txt > dist/SHA256SUMS.new || true
-          (cd dist && sha256sum Purim-POS-Android.apk android-version.json | sed 's/ \*/  /') >> dist/SHA256SUMS.new
-          mv dist/SHA256SUMS.new dist/SHA256SUMS.txt
-          cat dist/SHA256SUMS.txt
+          # own checksum file: SHA256SUMS.txt belongs to the Windows job and is not modified
+          (cd dist && sha256sum Purim-POS-Android.apk android-version.json | sed 's/ \*/  /' > SHA256SUMS-android.txt)
+          cat dist/SHA256SUMS-android.txt
 
       - name: Add the Android assets to the GitHub Release
         if: steps.sign.outputs.enabled == 'true'
         env:
           TAG: ${{ steps.ver.outputs.tag }}
         run: |
-          gh release upload "$TAG" dist/Purim-POS-Android.apk dist/android-version.json dist/SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" dist/Purim-POS-Android.apk dist/android-version.json dist/SHA256SUMS-android.txt --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Report a failed Android build without failing the release
+        if: failure() && steps.sign.outputs.enabled == 'true'
+        run: echo "::warning::The Android APK could not be built or published. The Windows release is complete and unaffected; re-run the android job to retry."
 
       # the decoded keystore must not stay on the runner, whatever happened above
       - name: Delete the decoded keystore

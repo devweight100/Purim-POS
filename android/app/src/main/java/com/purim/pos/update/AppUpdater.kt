@@ -4,10 +4,12 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.KeyEvent
+import android.widget.Toast
+import androidx.core.net.toUri
 import android.widget.Button
 import androidx.core.content.FileProvider
 import com.purim.pos.BuildConfig
@@ -88,6 +90,8 @@ class AppUpdater(
             .setNegativeButton(R.string.update_later, null)
             .create()
         dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.requestFocus() }
+        // a barcode scanner types digits + Enter: only a touch may choose "ติดตั้งเลย"
+        dialog.setOnKeyListener { _, keyCode, _ -> keyCode in CONFIRM_KEYS }
         dialog.show()
     }
 
@@ -110,6 +114,7 @@ class AppUpdater(
             return fail(activity.getString(R.string.update_permission_title))
         }
         if (!busy.compareAndSet(false, true)) return fail(activity.getString(R.string.update_busy))
+        ui.post { Toast.makeText(activity, R.string.update_downloading, Toast.LENGTH_LONG).show() }
         try {
             val info = checker.check() ?: return fail(activity.getString(R.string.update_current))
             val file = checker.download(info)
@@ -119,7 +124,12 @@ class AppUpdater(
                 launched.set(launchInstaller(file))
                 done.countDown()
             }
-            done.await()
+            try {
+                done.await()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return fail(activity.getString(R.string.update_open_failed))
+            }
             if (launched.get()) reply(BridgeResult.ok(JSONObject().put("started", true))) else fail(activity.getString(R.string.update_open_failed))
         } catch (e: UpdateException) {
             log("update: install failed (${e.message})")
@@ -153,7 +163,7 @@ class AppUpdater(
             .setMessage(R.string.update_permission_message)
             .setPositiveButton(R.string.update_permission_open) { _, _ ->
                 activity.startActivity(
-                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName)),
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${activity.packageName}".toUri()),
                 )
             }
             .setNegativeButton(R.string.update_permission_cancel, null)
@@ -165,6 +175,7 @@ class AppUpdater(
     companion object {
         private const val APK_MIME = "application/vnd.android.package-archive"
         private const val PROMPT_WINDOW_MS = 20_000L
+        private val CONFIRM_KEYS = setOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER)
         private val startChecked = AtomicBoolean(false)
     }
 }

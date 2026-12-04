@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { apiFetch } from '@/lib/api';
+import { isAndroidApp } from '@/lib/electron-api';
 
 export interface BuildInfo {
   source: string;
@@ -89,8 +90,15 @@ function useVersionState() {
     }
     setDesktop(await desktopInfo());
     try {
-      const latest = (await apiFetch('/client-app/latest')) as { version?: string };
-      setLatestApp(latest?.version || null);
+      if (isAndroidApp()) {
+        // the Android app asks its own bridge (server android-version.json), not the Windows installer's version
+        const api = (window as unknown as { electronAPI?: ElectronVersionApi }).electronAPI;
+        const res = (await api?.checkAppUpdate?.()) as { available?: boolean; latest?: { version?: string } } | undefined;
+        setLatestApp(res?.available && res.latest?.version ? res.latest.version : null);
+      } else {
+        const latest = (await apiFetch('/client-app/latest')) as { version?: string };
+        setLatestApp(latest?.version || null);
+      }
     } catch {
       setLatestApp(null);
     }
@@ -149,9 +157,14 @@ export function VersionDetails() {
   const installUpdate = async () => {
     const api = (window as unknown as { electronAPI?: ElectronVersionApi }).electronAPI;
     if (!api?.installAppUpdate) return;
-    setUpdating('กำลังดาวน์โหลดและติดตั้ง… แอปจะปิดแล้วเปิดใหม่เอง (Windows อาจถามสิทธิ์ผู้ดูแล)');
+    setUpdating(
+      isAndroidApp()
+        ? 'กำลังดาวน์โหลดและตรวจไฟล์… จากนั้น Android จะเปิดหน้าติดตั้ง กด "ติดตั้ง" แล้วกด "เปิด" เพื่อกลับเข้าแอป'
+        : 'กำลังดาวน์โหลดและติดตั้ง… แอปจะปิดแล้วเปิดใหม่เอง (Windows อาจถามสิทธิ์ผู้ดูแล)',
+    );
     const res = await api.installAppUpdate();
-    if (!res?.started) setUpdating(res?.error ? `อัปเดตไม่สำเร็จ: ${res.error}` : null);
+    if (isAndroidApp() && res?.started) setUpdating('เปิดหน้าติดตั้งของ Android แล้ว — กด "ติดตั้ง" แล้วกด "เปิด"');
+    else if (!res?.started) setUpdating(res?.error ? `อัปเดตไม่สำเร็จ: ${res.error}` : null);
   };
   return (
     <div className="space-y-3">

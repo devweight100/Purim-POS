@@ -10,9 +10,10 @@
 #   ANDROID_KEY_PASSWORD       key password
 # With these secrets .github/workflows/release.yml builds a signed Purim-POS-Android.apk on every release.
 # Needs keytool (comes with a JDK). Windows PowerShell 5.1 compatible. Nothing is uploaded and nothing is
-# written inside the repository: the key lives only in -OutDir. NEVER commit the keystore or the passwords.
+# written inside the repository: the key lives only in -OutDir (default %LOCALAPPDATA%\PurimPOS\android-key, not synced by OneDrive). NEVER commit the keystore or the passwords.
 param(
-  [string]$OutDir = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PurimPOS-Android-Key'),
+  # a local folder that OneDrive / cloud backup does not sync (Documents often is synced)
+  [string]$OutDir = (Join-Path $env:LOCALAPPDATA 'PurimPOS\android-key'),
   [string]$Alias = 'purim-pos',
   [string]$Repo = 'devweight100/Purim-POS'
 )
@@ -88,19 +89,27 @@ $storePass = New-RandomPassword 32
 $keyPass = $storePass   # PKCS12 keystores use one password for both; the GitHub secret simply repeats it
 
 Write-Host "สร้างกุญแจที่ $keystore ..." -ForegroundColor Gray
-$keytoolArgs = @(
-  '-genkeypair', '-keystore', $keystore, '-storetype', 'PKCS12',
-  '-alias', $Alias, '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000',
-  '-storepass', $storePass, '-keypass', $keyPass,
-  '-dname', 'CN=PurimPOS,O=PurimPOS,C=TH'
-)
-& $keytool @keytoolArgs 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $keystore)) {
-  Stop-Here "สร้างกุญแจไม่สำเร็จ (keytool รหัส $LASTEXITCODE) — ตรวจว่าโฟลเดอร์ปลายทางเขียนได้ แล้วลองใหม่"
+# the password goes to keytool through an environment variable, not on the command line (visible to other programs)
+$env:PURIM_KEYSTORE_PASS = $storePass
+try {
+  $keytoolArgs = @(
+    '-genkeypair', '-keystore', $keystore, '-storetype', 'PKCS12',
+    '-alias', $Alias, '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000',
+    '-storepass:env', 'PURIM_KEYSTORE_PASS', '-keypass:env', 'PURIM_KEYSTORE_PASS',
+    '-dname', 'CN=PurimPOS,O=PurimPOS,C=TH'
+  )
+  & $keytool @keytoolArgs 2>&1 | Out-Null
+  $genExit = $LASTEXITCODE
+  # prove the file opens with the password before anything is printed
+  $listOut = & $keytool -list -keystore $keystore -storepass:env PURIM_KEYSTORE_PASS -alias $Alias 2>&1
+  $listExit = $LASTEXITCODE
+} finally {
+  Remove-Item Env:\PURIM_KEYSTORE_PASS -ErrorAction SilentlyContinue
 }
-# prove the file opens with the password before anything is printed
-& $keytool -list -keystore $keystore -storepass $storePass -alias $Alias 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) { Stop-Here 'ตรวจกุญแจที่สร้างไม่ผ่าน — ลบโฟลเดอร์ปลายทางแล้วรันใหม่' }
+if ($genExit -ne 0 -or -not (Test-Path -LiteralPath $keystore)) {
+  Stop-Here "สร้างกุญแจไม่สำเร็จ (keytool รหัส $genExit) — ตรวจว่าโฟลเดอร์ปลายทางเขียนได้ แล้วลองใหม่"
+}
+if ($listExit -ne 0) { Stop-Here 'ตรวจกุญแจที่สร้างไม่ผ่าน — ลบโฟลเดอร์ปลายทางแล้วรันใหม่' }
 
 $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($keystore))
 $secrets = [ordered]@{
@@ -134,7 +143,7 @@ foreach ($k in $secrets.Keys) {
 }
 Write-Host ''
 Write-Host '=== ขั้นตอนที่ 2: เก็บสำรองไว้นอกเครื่อง (สำคัญมาก) ===' -ForegroundColor Cyan
-Write-Host "คัดลอกทั้งโฟลเดอร์ $OutDir ไปเก็บในแฟลชไดรฟ์/ที่เก็บส่วนตัวอย่างน้อย 1 ที่ (offline backup)"
+Write-Host "คัดลอกทั้งโฟลเดอร์ $OutDir ไปเก็บในแฟลชไดรฟ์/ที่เก็บส่วนตัวอย่างน้อย 1 ที่ (offline backup) — อย่าเก็บใน OneDrive / Google Drive / โฟลเดอร์ที่ซิงก์ขึ้นคลาวด์"
 Write-Host 'ไฟล์ purim-pos-release.jks + รหัสผ่านในไฟล์ github-secrets.txt ต้องมีครบ — ถ้าทำหายทั้งหมด จะออกแอปอัปเดตให้เครื่องที่ติดตั้งไว้แล้วไม่ได้'
 Write-Host 'อย่าส่งไฟล์เหล่านี้ทางแชท/อีเมล และอย่า commit เข้า Git'
 Write-Host 'เมื่อสำรองและใส่ใน GitHub เรียบร้อยแล้ว ควรลบ github-secrets.txt ออกจากเครื่องนี้ (เก็บเฉพาะในที่สำรอง)'

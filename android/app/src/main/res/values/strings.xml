@@ -34,7 +34,7 @@
     <string name="settings_print_failed">ไม่สำเร็จ: %1$s</string>
 
     <string name="update_title">มีแอปเวอร์ชันใหม่</string>
-    <string name="update_message">มีแอปเวอร์ชันใหม่ %1$s (เครื่องนี้ใช้ %2$s)\nใช้เวลาประมาณ 1 นาที แอปจะปิดแล้วเปิดใหม่เอง</string>
+    <string name="update_message">มีแอปเวอร์ชันใหม่ %1$s (เครื่องนี้ใช้ %2$s)\nใช้เวลาประมาณ 1 นาที หลังติดตั้งเสร็จให้กด \"เปิด\" เพื่อกลับเข้าแอป</string>
     <string name="update_install">ติดตั้งเลย</string>
     <string name="update_later">ภายหลัง</string>
     <string name="update_downloading">กำลังดาวน์โหลดแอปเวอร์ชันใหม่ …</string>
