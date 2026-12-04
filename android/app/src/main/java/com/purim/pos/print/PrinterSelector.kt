@@ -49,7 +49,8 @@ object PrinterSelector {
         val h = host.lowercase()
         if (h == "localhost" || h.startsWith("127.")) return null // the printer is never this tablet
         if (ServerConfig.normalize(host) == null) return null
-        if (!ServerConfig.isPrivateLan("http://$host") && !LINK_LOCAL.matches(h)) return null
+        val linkLocal = LINK_LOCAL.matchEntire(h)?.groupValues?.drop(1)?.all { it.toInt() <= 255 } == true
+        if (!ServerConfig.isPrivateLan("http://$host") && !linkLocal) return null
         return "${host.lowercase()}:$port"
     }
 }

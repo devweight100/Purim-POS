@@ -105,7 +105,7 @@ class IMinPrinter(context: Context, private val log: (String) -> Unit = {}) : Pr
 
     override fun openDrawer() { invoke("openDrawer") }
 
-    /** `getPrinterPaperType()`: 1 = 80 mm, 2 = 58 mm (iMin demo); anything else = 80 mm. */
+    /** `getPrinterPaperType()` reports millimetres: 58 = 58 mm (iMin PrinterDemo `PRINTER_TYPE_58 = 58`); anything else = 80 mm. */
     override fun paperDots(): Int = try {
         if ((invoke("getPrinterPaperType") as? Int) == PAPER_58MM) DOTS_58MM else DEFAULT_DOTS
     } catch (_: IOException) {
@@ -130,7 +130,7 @@ class IMinPrinter(context: Context, private val log: (String) -> Unit = {}) : Pr
         private const val HELPER_CLASS = "com.imin.printer.PrinterHelper"
         private const val BIND_WAIT_MS = 3000L
         private const val LEGACY_BIND_WAIT_MS = 1000L
-        private const val PAPER_58MM = 2
+        private const val PAPER_58MM = 58
 
         /** True when the iMin SDK class is part of the APK (it is not bundled by default). */
         fun isAvailable(): Boolean = try {
