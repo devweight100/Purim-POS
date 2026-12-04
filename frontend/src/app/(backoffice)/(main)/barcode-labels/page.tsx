@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   ArrowDown,
@@ -23,6 +23,16 @@ import { Input } from '@/components/ui/input';
 import { StatusChip } from '@/components/ui/status-chip';
 import { apiFetch } from '@/lib/api';
 import { getElectronAPI } from '@/lib/electron-api';
+import {
+  buildLabelPrintRequest,
+  desktopSupportsLabelPrint,
+  interpretPrintResult,
+  labelRowSizeMm,
+  loadLabelRenderMode,
+  oldClientLabelHint,
+  saveLabelRenderMode,
+  type LabelRenderMode,
+} from '@/lib/label-print';
 import { capturePrintable as html2canvas } from '@/lib/pdf-print-service';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
 import { formatCurrency } from '@/lib/utils';
@@ -85,6 +95,14 @@ function printRawHtmlInIframe(html: string) {
   }, 250);
 }
 
+const noopSubscribe = () => () => {};
+/** 'new' = desktop app that prints label pages at their real size; 'old' = older desktop app */
+function readDesktopKind(): 'none' | 'old' | 'new' {
+  const electron = getElectronAPI();
+  if (!electron?.printSilent) return 'none';
+  return desktopSupportsLabelPrint(electron) ? 'new' : 'old';
+}
+
 function BarcodeLabelsStudio() {
   const searchParams = useSearchParams();
   const initialProductId = searchParams?.get('productId') || '';
@@ -108,6 +126,8 @@ function BarcodeLabelsStudio() {
   const [printers, setPrinters] = useState<Array<{ name: string; displayName?: string; isDefault?: boolean }>>([]);
   const [selectedPrinter, setSelectedPrinter] = useState<string>(() => loadSavedBarcodePrinter());
   const [isPrinting, setIsPrinting] = useState(false);
+  const desktopKind = useSyncExternalStore(noopSubscribe, readDesktopKind, () => 'none' as const);
+  const [renderMode, setRenderMode] = useState<LabelRenderMode>(() => loadLabelRenderMode());
   const pdfRowsRef = useRef<HTMLDivElement>(null);
 
   // Persist designer config
@@ -365,34 +385,49 @@ function BarcodeLabelsStudio() {
   const singleStickerScale = Math.min(zoom, Number((300 / (config.widthMm * MM_TO_PX)).toFixed(2)));
   const rollRowScale = Math.min(1.05, Number((330 / (rowWidthMm * MM_TO_PX)).toFixed(2)));
 
-  const handlePrint = async (forceSystemDialog = false) => {
-    const stickersToPrint = expandedStickers.length > 0 ? expandedStickers : [activePreviewData];
+  const handlePrint = async (opts: { forceSystemDialog?: boolean; testOne?: boolean } = {}) => {
+    const forceSystemDialog = Boolean(opts.forceSystemDialog);
+    const all = expandedStickers.length > 0 ? expandedStickers : [activePreviewData];
+    const stickersToPrint = opts.testOne ? all.slice(0, 1) : all;
     if (stickersToPrint.some((s) => s.codeMissing)) {
       toast.error('มีรายการที่ยังไม่มีบาร์โค้ด กรุณาสลับเป็น "รหัสสินค้า (SKU)" หรือเพิ่มบาร์โค้ดให้สินค้าก่อนพิมพ์');
       return;
     }
+    const size = labelRowSizeMm(config);
+    const what = opts.testOne ? 'สติ๊กเกอร์ทดสอบ 1 ดวง' : `สติ๊กเกอร์ ${stickersToPrint.length} ดวง`;
     setIsPrinting(true);
     try {
       const html = buildThermalStickerPrintHtml(stickersToPrint, config);
       const electron = getElectronAPI();
-      if (electron?.printSilent) {
-        await electron.printSilent({
-          html,
-          format: 'a4',
+      if (electron?.printSilent && desktopSupportsLabelPrint(electron)) {
+        // one page per sticker row, exactly row width x label height (docs/barcode-label-printing.md)
+        const request = buildLabelPrintRequest(html, size, {
           printerName: forceSystemDialog ? '' : selectedPrinter,
-          showDialog: forceSystemDialog || !selectedPrinter,
+          showDialog: forceSystemDialog,
+          render: renderMode,
         });
-        toast.success(
-          selectedPrinter && !forceSystemDialog
-            ? `ส่งพิมพ์สติ๊กเกอร์ ${stickersToPrint.length} ดวง ไปยัง ${selectedPrinter} แล้ว`
-            : `เปิดหน้าต่างพิมพ์สติ๊กเกอร์ ${stickersToPrint.length} ดวงแล้ว`,
+        const result = interpretPrintResult(await electron.printSilent(request));
+        if (!result.ok) {
+          toast.error(`พิมพ์${what}ไม่สำเร็จ: ${result.reason}`, { duration: 10000 });
+        } else if (request.showDialog) {
+          toast.success(`ส่ง${what} (หน้า ${size.widthMm} × ${size.heightMm} มม.) ผ่านหน้าต่างพิมพ์แล้ว`);
+        } else {
+          toast.success(`ส่งพิมพ์${what} ไปยัง ${request.printerName} แล้ว (หน้า ${size.widthMm} × ${size.heightMm} มม.)`);
+        }
+      } else if (electron?.printSilent) {
+        // Older desktop app: a silent 'a4' job reaches the label driver as an A4 page and the
+        // stickers come out blank, so always let the user pick the paper in the Windows dialog.
+        toast.warning(oldClientLabelHint(size), { duration: 15000 });
+        const result = interpretPrintResult(
+          await electron.printSilent({ html, format: 'a4', printerName: '', showDialog: true }),
         );
+        if (!result.ok) toast.error(`พิมพ์${what}ไม่สำเร็จ: ${result.reason}`, { duration: 10000 });
       } else {
         printRawHtmlInIframe(html);
       }
     } catch (err) {
       console.error(err);
-      toast.error('ส่งคำสั่งพิมพ์สติ๊กเกอร์ไม่สำเร็จ');
+      toast.error(`ส่งคำสั่งพิมพ์${what}ไม่สำเร็จ: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsPrinting(false);
     }
@@ -487,7 +522,7 @@ function BarcodeLabelsStudio() {
             type="button"
             data-testid="barcode-print-btn"
             disabled={isPrinting}
-            onClick={() => void handlePrint(false)}
+            onClick={() => void handlePrint()}
             className="bg-primary hover:bg-primary/90 text-white font-bold"
           >
             <Printer className="w-4 h-4" />
@@ -1259,22 +1294,74 @@ function BarcodeLabelsStudio() {
                 </div>
               )}
 
+              {desktopKind === 'new' && (
+                <div className="space-y-2">
+                  <div>
+                    <label htmlFor="barcode-render-select" className="text-xs font-bold text-slate-700 block mb-1">
+                      วิธีส่งงานให้เครื่องพิมพ์
+                    </label>
+                    <select
+                      id="barcode-render-select"
+                      data-testid="barcode-render-select"
+                      value={renderMode}
+                      onChange={(e) => {
+                        const next = e.target.value === 'vector' ? 'vector' : 'image';
+                        setRenderMode(next);
+                        saveLabelRenderMode(next);
+                      }}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold"
+                    >
+                      <option value="image">ภาพขาวดำ (แนะนำ — ภาษาไทยไม่เพี้ยน)</option>
+                      <option value="vector">ตัวอักษร + เส้น (ใช้เมื่อภาพไม่คม)</option>
+                    </select>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed" data-testid="barcode-page-size-note">
+                    ส่งพิมพ์แถวละ 1 หน้า ขนาด{' '}
+                    <span className="font-mono font-bold">{rowWidthMm} × {config.heightMm} มม.</span>{' '}
+                    — ในไดรเวอร์เครื่องพิมพ์ควรตั้งขนาดสติ๊กเกอร์ให้ตรงกัน
+                  </p>
+                </div>
+              )}
+
+              {desktopKind === 'old' && (
+                <p
+                  className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs leading-relaxed text-amber-900"
+                  data-testid="barcode-old-client-note"
+                >
+                  <strong>โปรแกรม POS เครื่องนี้เป็นรุ่นเก่า:</strong> สั่งพิมพ์สติ๊กเกอร์แบบอัตโนมัติจะออกเป็นดวงเปล่า
+                  ระบบจะเปิดหน้าต่างพิมพ์ของ Windows ให้เลือกเครื่องพิมพ์สติ๊กเกอร์ ขนาดกระดาษ{' '}
+                  <span className="font-mono font-bold">{rowWidthMm} × {config.heightMm} มม.</span> และขนาด 100% —
+                  อัปเดตโปรแกรม POS บนเครื่องนี้เพื่อพิมพ์อัตโนมัติ
+                </p>
+              )}
+
               <div className="flex flex-wrap items-center justify-end gap-btn">
-                {printers.length > 0 && selectedPrinter && (
+                {printers.length > 0 && selectedPrinter && desktopKind === 'new' && (
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     disabled={isPrinting}
-                    onClick={() => void handlePrint(true)}
+                    onClick={() => void handlePrint({ forceSystemDialog: true })}
                   >
                     เลือกเครื่องพิมพ์อื่น...
                   </Button>
                 )}
                 <Button
                   type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="barcode-test-print-btn"
                   disabled={isPrinting}
-                  onClick={() => void handlePrint(false)}
+                  onClick={() => void handlePrint({ testOne: true })}
+                >
+                  พิมพ์ทดสอบ 1 ดวง
+                </Button>
+                <Button
+                  type="button"
+                  data-testid="barcode-print-panel-btn"
+                  disabled={isPrinting}
+                  onClick={() => void handlePrint()}
                   className="bg-primary hover:bg-primary/90 text-white font-bold flex-1 sm:flex-initial"
                 >
                   <Printer className="w-4 h-4" />
