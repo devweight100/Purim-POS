@@ -7,6 +7,9 @@ const http = require('http');
 const os = require('os');
 
 let mainWindow = null;
+// keeps the keyboard on the POS page after print / drawer jobs (focus-keeper.js, docs/pos-scan-window-focus.md)
+const { createFocusKeeper } = require('./focus-keeper');
+let focusKeeper = null;
 let autoConnectCancelled = false;
 
 // Persistent configuration path in userData
@@ -218,6 +221,9 @@ function createWindow() {
       webSecurity: false // Allow loading LAN resources
     }
   });
+
+  focusKeeper = createFocusKeeper({ BrowserWindow, getMain: () => mainWindow, log: (s) => log(s) });
+  focusKeeper.attach(mainWindow);
 
   mainWindow.maximize();
   mainWindow.show();
@@ -1104,7 +1110,10 @@ function guessPaperDots(printerName) {
 // Receipts (80mm/58mm) are printed as an ESC/POS raster image + paper cut, so Thai prints
 // correctly on thermal printers whose drivers substitute device fonts (-> "????").
 // Set receiptPrintMode = "driver" in the app config to use the Windows driver instead.
-ipcMain.handle('print-silent', async (event, { html, printerName, format, mode, cut, showDialog, label }) => {
+// every print goes through the focus keeper: a job that took the keyboard gives it back to the POS page
+ipcMain.handle('print-silent', (event, opts) => (focusKeeper ? focusKeeper.job('print', () => printSilent(opts || {})) : printSilent(opts || {})));
+
+async function printSilent({ html, printerName, format, mode, cut, showDialog, label }) {
   // Never let the document call window.print() itself (that opens Chromium's print preview)
   const cleanHtml = String(html || '').replace(/<script[\s\S]*?<\/script>/gi, '');
   const config = loadConfig();
@@ -1178,10 +1187,16 @@ ipcMain.handle('print-silent', async (event, { html, printerName, format, mode, 
   } catch {}
   const res = await printViaDriver(slipImageHtml(png), targetPrinter, false, false, heightMm);
   return done({ ...res, mode: 'driver-image' }, 'driver-image');
-});
+}
+
+// the page asks when it does not have the keyboard (POS focus guard, about once a second while that lasts):
+// repaired only when it is ours to repair (focus-keeper.js), never taken from another program
+ipcMain.handle('ensure-page-focus', () => (focusKeeper ? focusKeeper.repair('page asks') : 'none'));
 
 // Hardware: Cash Drawer Kick pulse supporting Auto (Dual ESC/POS + Epson APD Font), ESC/POS only, or APD Font only
-ipcMain.handle('kick-drawer', async (event, options) => {
+ipcMain.handle('kick-drawer', (event, options) => (focusKeeper ? focusKeeper.job('drawer', () => kickDrawer(options)) : kickDrawer(options)));
+
+async function kickDrawer(options) {
   try {
     let reqPrinter = null;
     let method = 'auto'; // 'auto' | 'escpos' | 'epson_font'
@@ -1255,11 +1270,17 @@ ipcMain.handle('kick-drawer', async (event, options) => {
     console.error('[KickDrawer] Unexpected error:', err);
     return { success: false, error: err.message };
   }
-});
+}
 
 // ─────────────────────────────────────────────────────────────
 // App Lifecycle
 // ─────────────────────────────────────────────────────────────
+
+// every hidden helper window (print, slip render, label render, drawer kick) is known to the focus keeper: if one
+// of them takes the keyboard, the POS window gets it back
+app.on('browser-window-created', (event, win) => {
+  if (focusKeeper && win !== mainWindow) focusKeeper.track(win);
+});
 
 app.whenReady().then(() => {
   log('[Boot] Electron ready');

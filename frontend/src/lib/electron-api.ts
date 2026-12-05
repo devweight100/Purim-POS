@@ -19,6 +19,8 @@ export interface ElectronAPI {
   getAppVersion?: () => Promise<string>;
   saveConfig?: (config: { printerName?: string; kickMethod?: string }) => Promise<unknown>;
   kickDrawer?: (options: { printerName?: string; method?: string }) => Promise<{ success?: boolean; printer?: string; output?: string; error?: string } | null>;
+  /** desktop 2026-12-05+: the page does not have the keyboard; the app gives it back when that is its to repair */
+  ensurePageFocus?: () => Promise<'none' | 'contents' | 'window'>;
   getPrinters?: () => Promise<Array<{ name: string; displayName?: string; isDefault?: boolean }>>;
   printSilent?: (options: {
     html: string;

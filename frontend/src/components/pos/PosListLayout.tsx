@@ -1,9 +1,9 @@
 'use client';
 
-import { matchesOtherNames } from '@shared/product-names';
+import { filterPosProducts } from '@/lib/pos/use-product-filter';
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import { useOnlineCounts } from '@/lib/online-orders';
-import { useState, useRef, useEffect, useEffectEvent } from 'react';
+import { useState, useRef, useEffect, useEffectEvent, useMemo } from 'react';
 import Link from 'next/link';
 import { toPricingLine, useCartStore, validateLineDiscount } from '@/lib/store/cart-store';
 import { lineDiscountNote } from '@shared/pricing';
@@ -13,7 +13,7 @@ import { getProductAvailableUnits, getDefaultSelectedUnit } from '@/lib/product-
 import { 
   Grid, Calculator, ChevronDown, Edit3, Trash2, 
   Clock, User, ShoppingBag, ScanLine, StickyNote, Coins,
-  ShieldCheck, ShieldAlert, Package, ArrowLeft, LogIn, LogOut, ClipboardList, CreditCard
+  ShieldCheck, ShieldAlert, Package, ArrowLeft, LogIn, LogOut, ClipboardList, CreditCard, X
 } from 'lucide-react';
 import { printCartPickingSlip } from '@/lib/pos/picking';
 import { formatCurrency, formatNumber } from '@/lib/utils';
@@ -63,6 +63,9 @@ interface PosListLayoutProps {
   selectedCartIndex?: number;
   onSelectCartIndex?: (index: number) => void;
 }
+
+/** rows the search dropdown draws at a time (more on scroll / ↓) */
+const LIST_PAGE = 30;
 
 export function PosListLayout({
   viewMode,
@@ -186,18 +189,14 @@ export function PosListLayout({
   const lastTouched = useLastTouchedRow(cartListRef, cartBottomRef, cart.items);
   const lastKey = lastTouched ? cartLineKey(lastTouched) : null;
 
-  // Filter products for search dropdown
-  const filteredProducts = products.filter(p => {
-    if (!searchQuery.trim()) return false;
-    const q = searchQuery.toLowerCase();
-    return p.name.toLowerCase().includes(q) || 
-           p.sku.toLowerCase().includes(q) ||
-           p.units?.some(u => 
-             (u.barcode && u.barcode.toLowerCase().includes(q)) ||
-             (u.unitName && u.unitName.toLowerCase().includes(q))
-           ) ||
-           matchesOtherNames(p, searchQuery);
-  }).slice(0, 10);
+  // Search dropdown: EVERY match (filterPosProducts, the same rule as the grid view); the list draws LIST_PAGE rows
+  // more whenever it is scrolled / arrowed to its end (it used to stop at 10 rows without a word, owner 2026-12-05)
+  const allMatches = useMemo(() => (searchQuery.trim() ? filterPosProducts(products, searchQuery, null) : []), [products, searchQuery]);
+  const [listShown, setListShown] = useState({ q: '', n: LIST_PAGE });
+  const shownCount = listShown.q === searchQuery ? listShown.n : LIST_PAGE;
+  const filteredProducts = allMatches.slice(0, shownCount);
+  const moreCount = allMatches.length - filteredProducts.length;
+  const showMore = () => setListShown({ q: searchQuery, n: shownCount + LIST_PAGE });
 
   const handleSelectProduct = (product: Product, specificUnit?: ProductUnit) => {
     const availableUnits = getProductAvailableUnits(product);
@@ -244,7 +243,13 @@ export function PosListLayout({
         e.stopPropagation();
         e.nativeEvent?.stopImmediatePropagation?.();
         const n = filteredProducts.length;
-        setSelectedIndex((rowIndex + (e.key === 'ArrowDown' ? 1 : -1) + n) % n);
+        // ↓ on the last drawn row draws the next rows instead of jumping back to the top
+        if (e.key === 'ArrowDown' && rowIndex === n - 1 && moreCount > 0) {
+          showMore();
+          setSelectedIndex(n);
+        } else {
+          setSelectedIndex((rowIndex + (e.key === 'ArrowDown' ? 1 : -1) + n) % n);
+        }
         setSelectedUnitIndex(0);
         setArrowPicked(true);
       }
@@ -473,6 +478,24 @@ export function PosListLayout({
                 onFocus={() => setIsSearchOpen(true)}
                 className="w-full text-base sm:text-lg font-bold outline-none bg-transparent px-3.5 text-slate-900 placeholder:text-slate-400"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setSearchQuery('');
+                    setIsSearchOpen(false);
+                    resetSearchSelection();
+                    searchInputRef.current?.focus();
+                  }}
+                  className="mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                  aria-label="ล้างคำค้นหา"
+                  title="ล้างคำค้นหา"
+                  data-testid="pos-search-clear"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              )}
               <button 
                 type="button"
                 onClick={onOpenBarcodeScan}
@@ -485,7 +508,15 @@ export function PosListLayout({
 
             {/* Dropdown Results */}
             {isSearchOpen && filteredProducts.length > 0 && (
-              <div ref={dropdownRef} className="absolute left-0 top-full mt-1.5 w-full bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 z-50 overflow-hidden max-h-80 overflow-y-auto divide-y divide-slate-100">
+              <div
+                ref={dropdownRef}
+                data-testid="pos-search-results"
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  if (moreCount > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 120) showMore();
+                }}
+                className="absolute left-0 top-full mt-1.5 w-full bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 z-50 overflow-hidden max-h-80 overflow-y-auto divide-y divide-slate-100"
+              >
                 {filteredProducts.map((p, idx) => {
                   const availableUnits = getProductAvailableUnits(p);
                   const isCurrentRow = idx === rowIndex;
@@ -562,6 +593,22 @@ export function PosListLayout({
                     </div>
                   );
                 })}
+                {/* last child (rows keep their child index for scrollIntoView) */}
+                <div className="sticky bottom-0 flex items-center justify-between gap-2 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-600" data-testid="pos-search-count">
+                  <span>
+                    {moreCount > 0 ? `แสดง ${filteredProducts.length} จาก ${allMatches.length} รายการ · เลื่อนลงหรือกด ↓ เพื่อดูเพิ่ม` : `พบ ${allMatches.length} รายการ`}
+                  </span>
+                  {moreCount > 0 && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={showMore}
+                      className="h-7 shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 font-bold text-sky-700 hover:bg-sky-50"
+                    >
+                      แสดงเพิ่ม
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>

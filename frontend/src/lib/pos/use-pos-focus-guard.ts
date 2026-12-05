@@ -6,6 +6,7 @@ import { useDocumentSearchStore } from '@/lib/store/document-search-store';
 import { usePosStart } from './pos-add';
 import { focusScanBox } from './scan-burst';
 import { anyDialogOpen } from './use-pos-scan-burst';
+import { getElectronAPI } from '@/lib/electron-api';
 
 /**
  * Lost focus: nothing that takes keys has it. The page itself (body / html / none), or a frame: keys typed while an
@@ -25,6 +26,20 @@ export function posIsIdle(): boolean {
 export function rescueLostFocus(): boolean {
   if (!posIsIdle() || !focusIsLost()) return false;
   return focusScanBox();
+}
+
+/**
+ * The page itself does not have the keyboard while it is on screen (the desktop app's window lost it, or the page
+ * inside the window did - after a print job, a hidden print window, the print helper): a scan then never reaches the
+ * page and nothing on the page can notice it. Ask the desktop app (new clients) to give it back; it only does so when
+ * the keyboard went to the app's own windows / jobs, never from another program (desktop/focus-keeper.js).
+ */
+export function askDesktopForKeyboard(): boolean {
+  if (typeof document === 'undefined' || document.visibilityState !== 'visible' || document.hasFocus()) return false;
+  const ask = getElectronAPI()?.ensurePageFocus;
+  if (!ask) return false;
+  void ask().catch(() => undefined);
+  return true;
 }
 
 /**
@@ -50,12 +65,19 @@ export function usePosFocusGuard(enabled: boolean) {
       later(0);
       later(150);
     };
-    // focus went into a frame (the top window blurs; activeElement is then the <iframe>)
-    const onWindowBlur = () => later(0);
+    // focus went into a frame (the top window blurs; activeElement is then the <iframe>), or the window lost the
+    // keyboard: the desktop app decides whether that was its own doing (a print job) and gives it back
+    const onWindowBlur = () => {
+      later(0);
+      setTimeout(askDesktopForKeyboard, 120);
+    };
     const onFocusOut = (e: FocusEvent) => {
       if (!e.relatedTarget) later(30);
     };
-    const interval = setInterval(() => rescueLostFocus(), 1000);
+    const interval = setInterval(() => {
+      askDesktopForKeyboard();
+      rescueLostFocus();
+    }, 1000);
     window.addEventListener('focus', onWindowFocus);
     window.addEventListener('blur', onWindowBlur);
     document.addEventListener('focusout', onFocusOut, true);

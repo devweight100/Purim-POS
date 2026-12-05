@@ -172,7 +172,8 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 - **POS Controller & Scanner (`src/lib/pos/`)**:
   - `use-pos-controller.ts` orchestrates cart, shift gate, customer price level, keyboard shortcuts (`use-pos-keyboard.ts`), and scanner (`use-pos-scanner.ts`).
   - `scan-burst.ts` + `use-pos-scan-burst.ts`: global scanner detector (`>= 4` chars `<= 35 ms` apart + `Enter`/`Tab`) routes scans from *anywhere* on `/pos` into add-to-cart without polluting focused inputs or numpads (**Playwright tests typing human input must type slower than 35ms/char or use `.fill()`**).
-  - `use-pos-focus-guard.ts`: idle POS + lost focus (body / iframe) -> scan box; `routeScan` in `use-pos-controller.ts` is the one place a scan is routed (payment success screen, start dialog, member picker, cart).
+  - `use-pos-focus-guard.ts`: idle POS + lost focus (body / iframe) -> scan box; the visible page without the keyboard (`document.hasFocus()` false) asks the desktop `ensurePageFocus` (`askDesktopForKeyboard`, docs/pos-scan-window-focus.md); `routeScan` in `use-pos-controller.ts` is the one place a scan is routed (payment success screen, start dialog, member picker, cart).
+  - `use-product-filter.ts`: `posProductMatches` / `filterPosProducts` = the POS search rule for both screens (whole text or every word, any order; name / SKU / unit barcode / unit name / other names; never capped). List screen draws 30 rows at a time with a count footer; both screens have an ✕ clear button (`pos-search-clear`).
   - `PosUnknownScanAlert.tsx` + `unknown-scan-store.ts`: centered `role="alert"` (`pointer-events-none` backdrop, **never** `role="dialog"`) + Web Audio buzzer so missed scans stay visible on screen while subsequent valid scans keep adding to the cart.
 - **Keyboard-First Helpers (`src/lib/keyboard/`, `src/lib/use-row-nav.ts`)**:
   - `pad-field.ts`, `pad-keys.ts`, `PinPad.tsx`: physical-key digit mapping (works even when Windows is set to Thai Kedmanee layout!).
@@ -194,6 +195,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
   - **80mm Slips** (receipts, debt slips, shift summary slips — rendered inside `SlipPaper` at `288px` = `576 dots`): routed through `escpos-raster.js` (1-bit raster image + ESC/POS cut) so Thai fonts never garble on thermal receipt printers.
   - **A4 Documents** (`format: 'a4'`): routed through `printViaDriver` in Chromium with `margins: { marginType: 'none' }` and NO `pageSize` — Electron then sends an A4 media size and Chromium ignores the CSS `@page` size, so only A4 documents may use it.
   - **Barcode Stickers** (`format: 'label'` + `label: { widthMm, heightMm, dpi, render }`, desktop with `printCapabilities.labelPages >= 1`): `label-print.js` / `label-printer.js` print one page per sticker row with an explicit custom `pageSize` in microns (default: each row as a 1-bit picture at 203 dpi). Old desktop apps get the Windows dialog instead (`docs/barcode-label-printing.md`).
+- **Keyboard focus (`desktop/focus-keeper.js`)**: after a print / drawer job, when a hidden app window took it, or when the page inside the POS window lost it, the keyboard goes back to the POS page (never taken from another program except within 3 s after the app's own job); IPC `ensure-page-focus`; `[Focus]` log lines (`docs/pos-scan-window-focus.md`).
 - **Important**: Any edit inside `desktop/` requires the shop owner to reinstall the client setup on every POS PC. Prefer solving features in `frontend/` / `backend/` whenever possible.
 
 ---
@@ -212,10 +214,11 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ---
 
-## 8. Recent Rounds Snapshot (Up to `2026-12-03`)
+## 8. Recent Rounds Snapshot (Up to `2026-12-05`)
 
-- **Latest Git tag on `origin`**: `v1.5.18` → **Next release tag**: `v1.5.19` (**`desktop/` change pending: barcode sticker `label` route, 2026-12-04 — every client PC that prints stickers needs the new client**; server update includes additive migrations `20261217000000_claim_stock_adjustments` and `20261220000000_customer_favorite_products`).
+- **Latest Git tag on `origin`**: `v1.5.20` → **Next release tag**: `v1.5.21` (**`desktop/` change pending: keyboard focus keeper, 2026-12-05 — every POS PC needs the new client**; server update includes additive migration `20261222000000_online_shop_card_layout`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-05`)**:
+  - `2026-12-05`: POS search shows every match (every word, paged list with a count) + ✕ clear; desktop focus keeper gives the keyboard back to the POS page after print / drawer jobs (scans that vanished until a click) — **desktop change** (`docs/pos-scan-window-focus.md`).
   - `2026-12-05`: online shop product card layout set by the owner in the back office (`/online-shop-cards`, migration `20261222000000_online_shop_card_layout`, docs/online-shop-card-layout.md).
   - `2026-12-04`: POS scans never lost silently (bursts across focus changes, scan-box take-over, focus safety net `use-pos-focus-guard.ts`, scan on the success screen = next bill) + start-of-bill member dialog opens by itself on every new bill (`docs/pos-scan-focus-and-start-member.md`).
   - `2026-12-04`: barcode stickers printed blank — desktop `label` print route with an exact page size per sticker row (`docs/barcode-label-printing.md`).

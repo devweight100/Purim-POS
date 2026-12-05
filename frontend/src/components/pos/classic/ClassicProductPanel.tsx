@@ -2,7 +2,7 @@
 
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import Link from 'next/link';
-import { Search, ScanLine, Clock, LogOut, ArrowLeft, CreditCard } from 'lucide-react';
+import { Search, ScanLine, Clock, LogOut, ArrowLeft, CreditCard, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -225,8 +225,24 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
                 }
               }
             }}
-            className="h-11 bg-white pl-9 text-xs sm:text-sm font-medium"
+            className={`h-11 bg-white pl-9 text-xs sm:text-sm font-medium ${filter.searchQuery ? 'pr-11' : ''}`}
           />
+          {filter.searchQuery && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                filter.setSearchQuery('');
+                (e.currentTarget.previousElementSibling as HTMLInputElement | null)?.focus();
+              }}
+              className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              aria-label="ล้างคำค้นหา"
+              title="ล้างคำค้นหา"
+              data-testid="pos-search-clear"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* Scan Barcode Modal Button */}

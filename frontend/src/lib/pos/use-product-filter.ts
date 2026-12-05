@@ -2,23 +2,35 @@
 
 import { useMemo, useState } from 'react';
 import type { Product } from '@/lib/types';
-import { matchesOtherNames } from '@shared/product-names';
+import { matchesOtherNames, searchWords } from '@shared/product-names';
+
+/** One search word (lower case) in the product's name, SKU, a unit barcode / unit name, or another name. */
+function productHasWord(p: Product, word: string): boolean {
+  return (
+    p.name.toLowerCase().includes(word) ||
+    String(p.sku || '').toLowerCase().includes(word) ||
+    (p.units || []).some((u) => (u.barcode && u.barcode.toLowerCase().includes(word)) || (u.unitName && u.unitName.toLowerCase().includes(word))) ||
+    matchesOtherNames(p, word)
+  );
+}
 
 /**
- * Products matching the search text (name, SKU, unit barcode or unit name, or another name of the product:
- * ชื่อผู้ผลิต / ชื่อ / รหัสสินค้าของผู้ขาย) and the chosen category.
+ * POS search rule (both POS layouts): the whole text, or EVERY word of it in any field and any order
+ * ("ปูน 50" finds "ปูนซีเมนต์ ตราช้าง 50 กก."). Empty text matches everything.
+ */
+export function posProductMatches(p: Product, searchQuery: string): boolean {
+  const q = searchQuery.trim().toLowerCase();
+  if (!q) return true;
+  return productHasWord(p, q) || searchWords(q).every((w) => productHasWord(p, w));
+}
+
+/**
+ * Products matching the search text (posProductMatches: name, SKU, unit barcode or unit name, or another name of
+ * the product: ชื่อผู้ผลิต / ชื่อ / รหัสสินค้าของผู้ขาย) and the chosen category. Every match, never capped: the screens
+ * page what they show.
  */
 export function filterPosProducts(products: Product[], searchQuery: string, categoryId: string | null): Product[] {
-  const q = searchQuery.toLowerCase();
-  return products.filter((p) => {
-    const matchesSearch =
-      p.name.toLowerCase().includes(q) ||
-      p.sku.toLowerCase().includes(q) ||
-      p.units.some((u) => (u.barcode && u.barcode.includes(searchQuery)) || (u.unitName && u.unitName.toLowerCase().includes(q))) ||
-      matchesOtherNames(p, searchQuery);
-    const matchesCategory = categoryId ? p.categoryId === categoryId : true;
-    return matchesSearch && matchesCategory;
-  });
+  return products.filter((p) => (categoryId ? p.categoryId === categoryId : true) && posProductMatches(p, searchQuery));
 }
 
 /**

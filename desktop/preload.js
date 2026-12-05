@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getPrinters: () => ipcRenderer.invoke('get-printers'),
   printSilent: (options) => ipcRenderer.invoke('print-silent', options),
   kickDrawer: (options) => ipcRenderer.invoke('kick-drawer', options),
+  // the page does not have the keyboard: the app gives it back when that is its to repair (focus-keeper.js)
+  ensurePageFocus: () => ipcRenderer.invoke('ensure-page-focus'),
 
   // Server & App Configuration
   getServerUrl: () => ipcRenderer.invoke('get-server-url'),

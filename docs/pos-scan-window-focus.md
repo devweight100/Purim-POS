@@ -1,0 +1,80 @@
+# POS search shows every match + ✕ clear, and scans that vanish until a click (2026-12-05)
+
+Owner (2026-12-05):
+
+> เจอปัญหาค้นหาสินค้าในช่องค้นหาในหน้าขายแล้ว สินค้าแสดงขึ้นมาไม่หมด
+> แล้วปัญหาสแกนบาร์โค้ดในหน้าขายสินค้าแล้วไม่เกิดอะไรขึ้นเลยยังอยู่ แต่เป็นช่วงๆ ... ต้องคลิกที่พื้นที่ว่างทีนึงแล้วก็สแกนได้ปกติ
+> แล้วในช่องค้นหาต้องการให้มีปุ่มกากบาท ที่เอาไว้กดเพื่อลบตัวหนังสือในช่องค้นหาออกด้วย
+
+## 1. Search showed only part of the matches
+
+Root causes:
+
+- **List screen (`PosListLayout.tsx`)** cut the result list at the first **10** rows (`.slice(0, 10)`) without saying so. A
+  search with more matches looked complete but was not.
+- **Both screens** matched only the whole typed text: `ปูน ช้าง` did not find `ปูนซีเมนต์ ตราช้าง 50 กก.`.
+
+Fix:
+
+- One rule for both POS screens: `posProductMatches` / `filterPosProducts` in `frontend/src/lib/pos/use-product-filter.ts`.
+  A product matches if the whole text, or **every word** of it (any order, `searchWords` from `@shared/product-names`),
+  is in its name, SKU, a unit barcode / unit name, or another name (`matchesOtherNames`). No cap.
+- List screen: every match, drawn 30 rows at a time (`LIST_PAGE`) so a 1-letter search stays fast. Scrolling near the
+  bottom of the list, ↓ on the last drawn row (it no longer jumps back to the top), or the **แสดงเพิ่ม** button draws
+  30 more. A sticky footer (`pos-search-count`) says **แสดง X จาก Y รายการ** or **พบ Y รายการ**.
+- Touch (grid) screen already paged with "load more"; it gets the every-word rule.
+
+## 2. ✕ in the search box
+
+Both screens show an ✕ (`pos-search-clear`, "ล้างคำค้นหา") while the box has text. It clears the text, closes the list,
+and keeps the keyboard in the search box (the button never takes the focus: `onMouseDown` prevents it).
+
+## 3. Scans that vanish until the cashier clicks
+
+The page already catches a scan **anywhere inside itself** (2026-12-04, `docs/pos-scan-focus-and-start-member.md`):
+in a field, on the body, in a frame, during a dialog, with an unknown-code alert. So "nothing at all happens, not even
+'not found', and one click fixes it" means the keys never reached the page: **the desktop window, or the page inside
+it, did not have the keyboard.** A click gives both back. Nothing in a web page can see keys it does not receive, so
+this is fixed in the desktop app.
+
+When Windows takes the keyboard away from the POS page:
+
+- after a silent print or a drawer kick: the hidden print window, the PowerShell print helper, or the printer driver
+  takes the foreground for a moment and does not give it back;
+- inside the window, the page (webContents) loses the keyboard while the window keeps it (a hidden window closed, a
+  native dialog, Alt / the menu bar).
+
+`desktop/focus-keeper.js` (`createFocusKeeper`, wired in `main.js`):
+
+| State | Action |
+| --- | --- |
+| POS window has the keyboard, page inside does not | give it to the page (`webContents.focus()`), always safe |
+| one of the app's own hidden windows (print / render / kick) has it | back to the POS window |
+| another window of the app has it | leave it |
+| nobody in the app has it (another program, or a helper) | back to the POS **only within 3 s after a print / drawer job that started while the POS had the keyboard** (`AFTER_JOB_MS`) |
+| minimized | nothing |
+
+So a cashier who switches to another program on purpose is never pulled back. The rule is `decideRepair` (pure,
+tested in `desktop/focus-keeper.test.js`).
+
+- `print-silent` and `kick-drawer` run inside `focusKeeper.job(...)`: repair right after the job and again 400 ms later.
+- Every window the app creates besides the POS window is tracked as "ours" (`browser-window-created`).
+- The POS window's `focus` event gives the page the keyboard; `blur` logs who took it.
+- New IPC `ensure-page-focus` (`window.electronAPI.ensurePageFocus()`): the page's focus guard
+  (`use-pos-focus-guard.ts`, `askDesktopForKeyboard`) asks once a second, and after a window blur, while the page is
+  visible but `document.hasFocus()` is false. Older clients do not have it; the page then does nothing.
+- Log lines start with `[Focus]` (client log). If a scan still vanishes, they say who took the keyboard
+  (`window lost the keyboard to ...`) and whether it was given back.
+
+**Desktop change: every POS PC needs the new client installed.** The search and ✕ parts are server-only.
+
+## Tests
+
+- `frontend/src/lib/pos/use-product-filter.test.ts`: every word / any order / every field, no cap, category.
+- `frontend/src/lib/pos/use-pos-focus-guard.test.ts`: asks the desktop only when the visible page lacks the keyboard;
+  older clients and failures are harmless.
+- `desktop/focus-keeper.test.js`: the decision table; a print job that leaves nobody with the keyboard gives it back;
+  another program keeps it after the grace time; a job started while another program had the keyboard never pulls
+  the POS forward; hidden windows recognised; every local `require` is packed into the installer (`build.files`).
+- `frontend/e2e/63-pos-search.spec.ts`: list screen 45 matches (30 + scroll, count text, ↓ draws more), every-word
+  search, ✕ clears and keeps the focus, no horizontal scroll at the 3 sizes; touch screen every-word + ✕.
