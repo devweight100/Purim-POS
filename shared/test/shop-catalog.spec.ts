@@ -42,6 +42,10 @@ describe('shop catalogue grid', () => {
     // round trip
     const s = { q: 'สี ขาว', category: 'none', view: 'favorites' as const };
     expect(readShopGridState(new URLSearchParams(shopGridSearch(s)))).toEqual(s);
+    // the same text as the browser's URLSearchParams, also for characters that encodeURIComponent leaves alone
+    const odd = { q: "ท่อ (PVC) 1/2\" ~ ไม่ใช่ 50%! O'ring & *", category: 'c=1', view: 'favorites' as const };
+    expect(shopGridSearch(odd)).toBe(`?${new URLSearchParams({ q: odd.q, category: odd.category, view: odd.view })}`);
+    expect(readShopGridState(new URLSearchParams(shopGridSearch(odd)))).toEqual(odd);
   });
 
   it('♥ / ↻ are toggles: pressing the active one returns to every product', () => {

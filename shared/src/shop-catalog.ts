@@ -68,13 +68,25 @@ export function readShopGridState(params: { get(name: string): string | null }):
   };
 }
 
+/**
+ * `a=1&b=x+y`: the same text as URLSearchParams (form encoding: space -> '+', `!'()~` escaped too). shared/ has no DOM
+ * or Node lib (shared/tsconfig.json), so URLSearchParams is not used here.
+ */
+function formQuery(pairs: [string, string][]): string {
+  const enc = (v: string) =>
+    encodeURIComponent(v)
+      .replace(/[!'()~]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+      .replace(/%20/g, '+');
+  return pairs.map(([k, v]) => `${enc(k)}=${enc(v)}`).join('&');
+}
+
 /** The page address part for a grid state (empty values left out; '' when it is the plain "all products" grid). */
 export function shopGridSearch(s: ShopGridState): string {
-  const p = new URLSearchParams();
-  if (s.q) p.set('q', s.q);
-  if (s.category) p.set('category', s.category);
-  if (s.view !== 'all') p.set('view', s.view);
-  const out = p.toString();
+  const p: [string, string][] = [];
+  if (s.q) p.push(['q', s.q]);
+  if (s.category) p.push(['category', s.category]);
+  if (s.view !== 'all') p.push(['view', s.view]);
+  const out = formQuery(p);
   return out ? `?${out}` : '';
 }
 
@@ -85,9 +97,9 @@ export function toggleShopView(current: ShopView, pressed: Exclude<ShopView, 'al
 
 /** API request for one page of the grid. */
 export function shopCatalogRequest(s: ShopGridState, page: number, limit: number): string {
-  const p = new URLSearchParams({ page: String(page), limit: String(limit) });
-  if (s.q) p.set('q', s.q);
-  if (s.category) p.set('categoryId', s.category);
-  if (s.view !== 'all') p.set('view', s.view);
-  return `/products?${p}`;
+  const p: [string, string][] = [['page', String(page)], ['limit', String(limit)]];
+  if (s.q) p.push(['q', s.q]);
+  if (s.category) p.push(['categoryId', s.category]);
+  if (s.view !== 'all') p.push(['view', s.view]);
+  return `/products?${formQuery(p)}`;
 }
