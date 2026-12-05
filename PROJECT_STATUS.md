@@ -333,6 +333,34 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - **`desktop/` change: every POS PC needs the new client (release `v1.5.21`).** No backend change, no migration.
 - Verified: frontend tsc + eslint 0 errors (77 warnings, baseline) + vitest 69 files / 513 tests + next build; desktop `npm test` 33/33 (+ real Electron under xvfb: keys reach the page after a print job; app boots); Playwright full suite on a fresh DB 209 passed, 3 skipped (screenshot helpers), 0 failed (incl. new `63-pos-search` 2/2 and `60-pos-scan-focus` 9/9). Screenshots before/after (POS list + touch screen, search `ปูน` and `ปูน ช้าง 50`, 1366x768, 1920x1080, 1093x614, DSF 2, no horizontal scroll) in the session scratchpad `search-before/`, `search-after/`.
 
+## 2026-12-05 POS view switch, cash-only drawer, start dialog = Ctrl+M window, change screen time, type-to-pick dropdowns (docs/pos-switch-drawer-member-change.md, docs/searchable-pickers.md)
+
+- Owner: "dropdown ... เปลี่ยนหน้าต่างหน้าขาย ... ทำให้ส่วน footer กินพื้นที่เป็นสองบรรทัด ให้ใช้เป็นปุ่มแบบ switch", "dropdown หมวดหมู่ ... ให้ใช้เป็นแบบพิมพ์เลือกได้ ... เรียงจาก น้อยไปมาก ก-ฮ A-Z (วันที่ / เลขที่เอกสาร ก่อน)", "รับชำระเป็นเงินโอน ... ไม่ต้องเด้งลิ้นชัก ... รับชำระหนี้เป็นเงินสด ... เด้งลิ้นชักด้วย", "หน้าต่างค้นหาสมาชิก ... ก่อนเริ่มการขาย ให้ใช้หน้าต่างเดียวกับ ctrl+m", "ตั้งค่าเวลาการแสดงหน้าต่างเงินทอนเอง".
+- `PosViewModeSwitch` replaces the touch / list select (touch header + list bottom bar). Its words, and the list bar's sync time, show from `2xl`. The list bar is one line at 1093 / 1366 / 1920, also with long held / online labels.
+- Drawer: root cause, a QR sale recorded its total as "cash received", so `hasCash` opened the drawer.
+  - New `paymentTakesCash` / `kickDrawerForCashIn` / `debtCashGoesToThisDrawer` (`lib/cash-drawer-service.ts`).
+  - Only CASH lines open it, and only with this machine's `openOnCashPayment` on.
+  - Cash debt payments open it on the POS, or in the back office into an open shift of this terminal.
+- The start-of-bill dialog is `CustomerSelectModal` in start mode (`PosStartDialog` is now a thin wrapper).
+  - Enter on an empty search / Esc = walk-in retail; Alt+1..5 = walk-in level.
+  - The member list draws at most 60 rows (it is re-rendered on every key a scanner types into it).
+  - A scan's first keys left in its search are joined back when the whole code is exact.
+- `StoreSettings.posChangeScreenSeconds` (default 5, 0 = until Enter / Esc / next scan; 3-60 choices in ตั้งค่า > การขายและใบเสร็จ).
+  - Shared rule: `shared/src/pos-change-screen.ts`.
+  - **Additive migration `20261223000000_pos_change_screen_seconds`.**
+- Data dropdowns (accounts, banks, categories, suppliers, customers, shifts, cashiers, printers, products to adjust) are now `SearchableSelect`.
+  - Type to pick; the list is portaled into the dialog / page and opens upwards when needed.
+  - Sorted by `shared/src/option-sort.ts`: date ↑, document number, then numbers → ก-ฮ → A-Z.
+  - Fixed-choice selects keep their order and stay native. POS product search order is unchanged.
+  - e2e helpers `pickOption` / `comboOptions`.
+- No `desktop/` change this round. The previous round's desktop change still needs the new client on every POS PC (`v1.5.21`).
+- Verified:
+  - frontend: tsc, eslint 0 errors (warnings baseline), vitest 72 files / 521 tests, next build.
+  - backend: tsc, jest 44 suites / 259, e2e 2 suites / 191; `prisma migrate diff` empty on a fresh DB.
+  - desktop: `npm test` passed.
+  - Playwright full suite on a fresh DB: 215 passed, 3 skipped, 0 failed (new `64-round3-switch-drawer-change-pickers` 6/6).
+  - Screenshots before / after at 3 sizes, DSF 2, no horizontal scroll (session scratchpad `r3-before/`, `r3-after/`, `r3-compare/`).
+
 ## Production Readiness Work In Progress
 
 ### Product Data
