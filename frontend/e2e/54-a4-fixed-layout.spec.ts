@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ADMIN } from './env';
-import { api, apiLogin, uiLogin } from './helpers';
+import { api, apiLogin, comboOptions, pickOption, uiLogin } from './helpers';
 import { horizontalOverflow } from './layout';
 
 /**
@@ -161,9 +161,8 @@ test('Billing note A4: fixed bands and page label', async ({ page }) => {
   const modal = page.getByTestId('billing-note-a4-modal');
   await expect(modal).toBeVisible();
   const select = modal.getByTestId('billing-note-customer-select');
-  const option = select.locator('option', { hasText: customerName }).first();
-  await expect(option).toBeAttached({ timeout: 20_000 });
-  await select.selectOption((await option.getAttribute('value'))!);
+  await expect.poll(async () => (await comboOptions(select)).some((t) => t.includes(customerName)), { timeout: 20_000 }).toBe(true);
+  await pickOption(select, customerName);
   await expect(modal).toContainText(customerName);
   await expect(modal.getByTestId('billing-note-row')).toHaveCount(1);
   const f = await frame(modal);
