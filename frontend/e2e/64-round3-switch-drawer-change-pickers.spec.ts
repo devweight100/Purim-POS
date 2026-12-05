@@ -92,10 +92,20 @@ test('list screen: the touch / list switch keeps the bottom bar on one line; key
     await expect(bar).toBeVisible();
     await expect(page.getByTestId('pos-view-list')).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('select[aria-label="รูปแบบหน้าจอขาย"]')).toHaveCount(0);
+    // the longest label the bar shows (held bills + online orders to collect; CI found it after spec 43's orders)
+    await page.getByTestId('pos-held-btn').locator('span', { hasText: 'ดูบิลพัก' }).first().evaluate((el) => { el.textContent = 'ดูบิลพัก · ออนไลน์ 99'; });
     for (const size of SIZES) {
       await page.setViewportSize(size);
       await page.waitForTimeout(150);
       expect(await horizontalOverflow(page), `${size.width}x${size.height}`).toEqual([]);
+      // room left on the row (printed so a narrower font on another machine can be judged)
+      const slack = await bar.evaluate((el) => {
+        const sw = el.querySelector('[data-testid="pos-view-switch"]')!.getBoundingClientRect();
+        const kids = Array.from(el.querySelectorAll('button')).filter((b) => !b.closest('[data-testid="pos-view-switch"]'))
+          .map((b) => b.getBoundingClientRect()).filter((b) => b.width > 0 && b.top < sw.bottom);
+        return Math.round(sw.left - 8 - Math.max(...kids.map((b) => b.right)));
+      });
+      console.log(`[bar] ${size.width}: ${slack}px left`);
       // one line: every control of the bar sits on the same row as the switch
       const sw = (await page.getByTestId('pos-view-switch').boundingBox())!;
       const b = (await bar.boundingBox())!;
