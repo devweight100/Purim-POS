@@ -1073,6 +1073,7 @@ model StoreSettings {
   posAskCustomerAtStart   Boolean @default(false) @map("pos_ask_customer_at_start") // POS: start-of-bill customer / price level dialog
   walkInLevelNeedsDiscount Boolean @default(false) @map("walk_in_level_needs_discount") // POS: walk-in bill at ราคา 2-5 needs POS_DISCOUNT / manager
   posPickMemberAfterSale  Boolean @default(false) @map("pos_pick_member_after_sale") // POS: open the member picker after every completed sale (docs/pos-member-picker.md)
+  posChangeScreenSeconds  Int     @default(5) @map("pos_change_screen_seconds") // POS: seconds the success / change screen stays (0 = until Enter / Esc / next scan; shared/src/pos-change-screen.ts)
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 

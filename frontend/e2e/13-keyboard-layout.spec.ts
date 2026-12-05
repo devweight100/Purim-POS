@@ -150,7 +150,7 @@ test('BUG-11: category and supplier made from the product form, selected, form i
   await page.keyboard.type(`ผู้จำหน่ายใหม่ ${TAG}`);
   await page.keyboard.press('Enter');
   await expect(qs).toBeHidden();
-  await expect(form.getByLabel('ผู้จำหน่าย 1').locator('option:checked')).toHaveText(`ผู้จำหน่ายใหม่ ${TAG}`);
+  await expect(form.getByLabel('ผู้จำหน่าย 1', { exact: true })).toHaveValue(`ผู้จำหน่ายใหม่ ${TAG}`);
 
   await form.getByLabel('ชื่อสินค้า *').focus();
   await page.keyboard.press('Control+Enter');

@@ -284,7 +284,7 @@ test('F2 / F4 on a cart line open the POS dialogs (web), F5 hint fits the 3 size
     expect(new URL(page.url()).pathname).toBe('/pos');
 
     for (const mode of ['touch_screen', 'list_view']) {
-      await page.locator('select[title="สลับรูปแบบหน้าจอขาย"], select').filter({ has: page.locator(`option[value="${mode}"]`) }).first().selectOption(mode);
+      await page.getByTestId(mode === 'touch_screen' ? 'pos-view-touch' : 'pos-view-list').click();
       await expect(page.getByTestId('pos-refresh')).toBeVisible();
       for (const size of SIZES) {
         await page.setViewportSize(size);
@@ -298,7 +298,7 @@ test('F2 / F4 on a cart line open the POS dialogs (web), F5 hint fits the 3 size
       }
       else await shot(page, 'pos-list-f5-hint');
     }
-    await page.locator('select').filter({ has: page.locator('option[value="touch_screen"]') }).first().selectOption('touch_screen');
+    await page.getByTestId('pos-view-touch').click();
   } finally {
     await ctx.close();
   }

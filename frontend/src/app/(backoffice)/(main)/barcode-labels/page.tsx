@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -1252,22 +1253,18 @@ function BarcodeLabelsStudio() {
                   <label htmlFor="barcode-printer-select" className="text-xs font-bold text-slate-700 block mb-1">
                     เลือกเครื่องพิมพ์บาร์โค้ด (เช่น ES-9920)
                   </label>
-                  <select
+                  <SearchableSelect
                     id="barcode-printer-select"
+                    testId="barcode-printer"
+                    inputClassName="h-9 text-xs font-semibold"
                     value={selectedPrinter}
-                    onChange={(e) => {
-                      setSelectedPrinter(e.target.value);
-                      saveBarcodePrinter(e.target.value);
+                    onChange={(v) => {
+                      setSelectedPrinter(v);
+                      saveBarcodePrinter(v);
                     }}
-                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold"
-                  >
-                    <option value="">-- เลือกผ่านหน้าต่างพิมพ์ของ Windows --</option>
-                    {printers.map((p) => (
-                      <option key={p.name} value={p.name}>
-                        {p.displayName || p.name}
-                      </option>
-                    ))}
-                  </select>
+                    emptyLabel="-- เลือกผ่านหน้าต่างพิมพ์ของ Windows --"
+                    options={printers.map((p) => ({ value: p.name, label: p.displayName || p.name }))}
+                  />
                 </div>
               ) : (
                 <div className="text-xs text-slate-600 leading-relaxed">

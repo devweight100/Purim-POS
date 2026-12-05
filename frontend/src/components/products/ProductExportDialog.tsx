@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Download } from "lucide-react";
@@ -132,15 +133,14 @@ export function ProductExportDialog({ open, onOpenChange, categories, suppliers,
           </div>
           <label className="block space-y-1">
             <span className="text-sm font-semibold text-slate-700">ผู้จำหน่าย</span>
-            <select
-              className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+            <SearchableSelect
+              ariaLabel="ผู้จำหน่าย"
+              testId="export-supplier"
               value={filters.supplierId || ""}
-              onChange={(e) => setFilters((f) => ({ ...f, supplierId: e.target.value || undefined }))}
-              aria-label="ผู้จำหน่าย"
-            >
-              <option value="">ทุกผู้จำหน่าย</option>
-              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+              onChange={(v) => setFilters((f) => ({ ...f, supplierId: v || undefined }))}
+              emptyLabel="ทุกผู้จำหน่าย"
+              options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
+            />
           </label>
           <DialogFooter className="gap-btn">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>ยกเลิก</Button>

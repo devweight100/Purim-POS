@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ADMIN, CASHIER } from './env';
-import { api, apiLogin, scan, uiLogin } from './helpers';
+import { api, apiLogin, pickOption, scan, uiLogin } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 
 /**
@@ -250,7 +250,7 @@ test('POS: Ctrl+M stays open in touch & list views (even with key repeat), debto
   await expect(page.getByTestId('pos-held-badge')).toHaveText('2');
 
   // 3. Switch to list_view -> check layout, badges, AND Ctrl+M staying open!
-  await page.locator('select[title="สลับรูปแบบหน้าจอขาย"]').selectOption('list_view');
+  await page.getByTestId('pos-view-list').click();
   await expect(page.getByTestId('pos-list-action-bar')).toBeVisible();
   for (const size of SIZES) {
     await page.setViewportSize(size);
@@ -271,7 +271,7 @@ test('POS: Ctrl+M stays open in touch & list views (even with key repeat), debto
   await expect(picker).toBeHidden();
 
   // Switch back to touch_screen
-  await page.locator('select[aria-label="รูปแบบหน้าจอขาย"]').selectOption('touch_screen');
+  await page.getByTestId('pos-view-touch').click();
   await expect(page.getByTestId('pos-product-card').first()).toBeVisible();
 
   // 4. Open POS Debtor modal -> check A4 Billing Notes & collect full payment from CUST_B
@@ -412,7 +412,7 @@ test('Back-office /debts & /purchase-orders: Multi-bill & Itemized A4 Billing No
   const multiModal = page.getByTestId('billing-note-a4-modal');
   await expect(multiModal).toBeVisible();
   const custSelect = multiModal.getByTestId('billing-note-customer-select');
-  await custSelect.selectOption({ value: custAId });
+  await pickOption(custSelect, CUST_A);
   await expect(multiModal).toContainText(CUST_A);
   await expect(multiModal).toContainText('1,200.00');
   await expect(multiModal).toContainText('ผู้รับวางบิล');

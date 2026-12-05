@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { ADMIN, CASHIER } from './env';
-import { api, apiLogin, uiLogin } from './helpers';
+import { api, apiLogin, comboOptions, pickOption, uiLogin } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 
 /**
@@ -202,7 +202,7 @@ test('back-office debt payment: into a chosen open shift, into no shift, and a s
     await page.getByRole('button', { name: 'รับชำระ' }).first().click();
     const dlg = page.getByRole('dialog').filter({ has: page.getByTestId('pay-debt-shift') });
     await expect(dlg).toBeVisible();
-    await expect(dlg.getByTestId('pay-debt-shift').locator('option', { hasText: s.cashierShift.shiftNumber! })).toHaveCount(1);
+    expect((await comboOptions(dlg.getByTestId('pay-debt-shift'))).filter((t) => t.includes(s.cashierShift.shiftNumber!))).toHaveLength(1);
     return dlg;
   };
   const payPart = async (dlg: ReturnType<Page['getByRole']>, amount: string) => {
@@ -221,9 +221,9 @@ test('back-office debt payment: into a chosen open shift, into no shift, and a s
   };
   const before = await api<{ debtCollectionCash: number; expectedCash: number }>('GET', `/shifts/${s.cashierShift.id}/summary`, A);
 
-  // 1. into the cashier's open shift (keyboard: the picker is a select)
+  // 1. into the cashier's open shift (the picker is a type-to-pick dropdown)
   let dlg = await openPay();
-  await dlg.getByTestId('pay-debt-shift').selectOption(s.cashierShift.id);
+  await pickOption(dlg.getByTestId('pay-debt-shift'), s.cashierShift.shiftNumber!);
   await expect(dlg.getByTestId('pay-debt-shift-hint')).toContainText('ลิ้นชักของกะนี้');
   await expectLayoutOk(page, 'pay dialog');
   await payPart(dlg, '100');
@@ -235,7 +235,7 @@ test('back-office debt payment: into a chosen open shift, into no shift, and a s
 
   // 2. not into any shift: cash goes to the safe, the shift does not change
   dlg = await openPay();
-  await dlg.getByTestId('pay-debt-shift').selectOption('NONE');
+  await pickOption(dlg.getByTestId('pay-debt-shift'), 'ไม่เข้ากะแคชเชียร์');
   await expect(dlg.getByTestId('pay-debt-shift-hint')).toContainText('เซฟ');
   await payPart(dlg, '50');
   await expect(dlg).toBeHidden();
@@ -248,14 +248,14 @@ test('back-office debt payment: into a chosen open shift, into no shift, and a s
 
   // 3. the chosen shift is closed before saving: refused, the list reloads, pick again
   dlg = await openPay();
-  await dlg.getByTestId('pay-debt-shift').selectOption(s.cashierShift.id);
+  await pickOption(dlg.getByTestId('pay-debt-shift'), s.cashierShift.shiftNumber!);
   await api('POST', `/shifts/${s.cashierShift.id}/close`, C, { actualCash: after.expectedCash });
   await payPart(dlg, '20');
   await expect(page.getByText(/ปิดไปแล้ว กรุณาเลือกกะที่ยังเปิดอยู่/)).toBeVisible();
   await expect(dlg).toBeVisible();
-  await expect(dlg.getByTestId('pay-debt-shift')).toHaveValue('');
-  await expect(dlg.getByTestId('pay-debt-shift').locator('option', { hasText: s.cashierShift.shiftNumber! })).toHaveCount(0);
-  await dlg.getByTestId('pay-debt-shift').selectOption('NONE');
+  await expect(dlg.locator('#pay-debt-shift')).toHaveValue('');
+  expect((await comboOptions(dlg.getByTestId('pay-debt-shift'))).filter((t) => t.includes(s.cashierShift.shiftNumber!))).toHaveLength(0);
+  await pickOption(dlg.getByTestId('pay-debt-shift'), 'ไม่เข้ากะแคชเชียร์');
   await dlg.getByRole('button', { name: /ยืนยันรับชำระ/ }).click();
   await expect(dlg).toBeHidden();
 });

@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { ADMIN, CASHIER } from './env';
-import { api, apiLogin, uiLogin } from './helpers';
+import { api, apiLogin, pickOption, uiLogin } from './helpers';
 
 /**
  * The shop owner's tester report on v1.5.3 (docs/bugfix-v1.5.3.md), replayed like the tester did it:
@@ -71,7 +71,7 @@ test('setup + BUG-10: product made through the form, stock 0 -> 24 through the i
   const form = page.getByRole('dialog').filter({ hasText: 'เพิ่มสินค้าใหม่' });
   await form.getByLabel('ชื่อสินค้า *', { exact: true }).fill(NAME);
   await form.getByRole('button', { name: 'เพิ่มแถวผู้จำหน่าย' }).click();
-  await form.getByLabel('ผู้จำหน่าย 1', { exact: true }).selectOption({ label: SUPPLIER });
+  await pickOption(form.getByLabel('ผู้จำหน่าย 1', { exact: true }), SUPPLIER);
   await form.getByLabel('ต้นทุน/ชิ้น ผู้จำหน่าย 1', { exact: true }).fill(String(COST));
   await form.getByLabel('ต้นทุน', { exact: true }).fill(String(COST));
   await form.getByLabel('ราคา 1', { exact: true }).fill(String(PRICE));
@@ -303,7 +303,7 @@ test('BUG-06: the supplier and its cost chosen when creating the product are sav
   };
   let form = await openEdit();
   await expect(form).not.toContainText('ยังไม่มีผู้จำหน่าย');
-  await expect(form.getByLabel('ผู้จำหน่าย 1', { exact: true }).locator('option:checked')).toHaveText(SUPPLIER);
+  await expect(form.getByLabel('ผู้จำหน่าย 1', { exact: true })).toHaveValue(SUPPLIER);
   await expect(form.getByLabel('ต้นทุน/ชิ้น ผู้จำหน่าย 1', { exact: true })).toHaveValue(String(COST));
   await form.getByLabel('ต้นทุน/ชิ้น ผู้จำหน่าย 1', { exact: true }).fill('11');
   await form.getByRole('button', { name: 'บันทึกการแก้ไข' }).click();

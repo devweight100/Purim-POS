@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { useState, useEffect, useRef } from 'react';
 import { useHasChanged } from '@/lib/pos/use-has-changed';
 import { useShiftStore, CashPurposeInput } from '@/lib/store/shift-store';
@@ -415,24 +416,24 @@ export function CashDrawerModal({
                   ))}
                 </div>
                 {purpose === 'EXPENSE' && (
-                  <select
+                  <SearchableSelect
+                    ariaLabel="หมวดค่าใช้จ่าย"
+                    testId="drawer-expense-category"
                     value={expenseCategoryId}
-                    onChange={(e) => setExpenseCategoryId(e.target.value)}
-                    className="w-full h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold"
-                  >
-                    <option value="">{expenseCategories.length ? '— เลือกหมวดค่าใช้จ่าย —' : '— ไม่มีหมวดค่าใช้จ่าย —'}</option>
-                    {expenseCategories.map((c) => <option key={c.id} value={c.id}>หมวด: {c.name}</option>)}
-                  </select>
+                    onChange={setExpenseCategoryId}
+                    placeholder={expenseCategories.length ? '— เลือกหมวดค่าใช้จ่าย —' : '— ไม่มีหมวดค่าใช้จ่าย —'}
+                    options={expenseCategories.map((c) => ({ value: c.id, label: c.name }))}
+                  />
                 )}
                 {(purpose === 'TO_BANK' || purpose === 'FROM_BANK') && (
-                  <select
+                  <SearchableSelect
+                    ariaLabel="บัญชีธนาคาร"
+                    testId="drawer-bank"
                     value={bankAccountId}
-                    onChange={(e) => setBankAccountId(e.target.value)}
-                    className="w-full h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold"
-                  >
-                    {banks.length === 0 && <option value="">บัญชีธนาคารหลัก</option>}
-                    {banks.map((b) => <option key={b.id} value={b.id}>{b.bankName} {b.accountNumber}</option>)}
-                  </select>
+                    onChange={setBankAccountId}
+                    placeholder="บัญชีธนาคารหลัก"
+                    options={banks.map((b) => ({ value: b.id, label: b.bankName, hint: b.accountNumber }))}
+                  />
                 )}
               </div>
 

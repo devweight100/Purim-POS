@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { matchesOtherNames } from '@shared/product-names';
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import { useState, useEffect, useMemo, useRef } from 'react';
@@ -1015,18 +1016,17 @@ export function ProductClaimModal({
                   </label>
                   {bankAccounts.length > 0 ? (
                     <>
-                      <select
+                      <SearchableSelect
+                        ariaLabel="บัญชีการเงินที่ใช้คืนเงินโอน"
+                        testId="claim-refund-account"
                         value={refundAccountId}
-                        onChange={(e) => setRefundAccountId(e.target.value)}
-                        className="w-full h-10 rounded-xl border border-sky-200 bg-white px-3 text-xs font-bold text-slate-900 outline-none focus:border-sky-500"
-                      >
-                        {bankAccounts.map((account) => (
-                          <option key={account.id} value={account.id}>
-                            {account.bankName} - {account.accountName} ({account.accountNumber})
-                            {account.isDefault ? ' - บัญชีหลัก' : ''}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setRefundAccountId}
+                        options={bankAccounts.map((account) => ({
+                          value: account.id,
+                          label: `${account.bankName} - ${account.accountName}`,
+                          hint: `${account.accountNumber}${account.isDefault ? ' · บัญชีหลัก' : ''}`,
+                        }))}
+                      />
                       <p className="text-[10.5px] text-sky-700">
                         ระบบจะบันทึกบัญชีนี้ลงในใบเคลม เพื่อใช้ต่อกับรายจ่าย/กระทบยอดบัญชีภายหลัง
                       </p>

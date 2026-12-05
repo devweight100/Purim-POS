@@ -1521,6 +1521,8 @@ export interface ApiStoreSettings {
   posAskCustomerAtStart?: boolean;
   walkInLevelNeedsDiscount?: boolean;
   posPickMemberAfterSale?: boolean;
+  /** seconds the POS success / change screen stays (0 = until Enter / Esc / next scan) */
+  posChangeScreenSeconds?: number;
   /** shop names of the price levels (online shop config), read-only */
   levelNames?: Record<string, string>;
   /** levels some active product has a price at (1 always) */

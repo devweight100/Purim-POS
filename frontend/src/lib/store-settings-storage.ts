@@ -1,3 +1,4 @@
+import { normalizeChangeScreenSeconds, POS_CHANGE_SCREEN_DEFAULT_SECONDS } from '@shared/pos-change-screen';
 import { api } from './api';
 import { setShopLoyaltyConfig } from './loyalty-rates';
 import type { ApiStoreSettings } from './types';
@@ -38,6 +39,8 @@ export interface StoreSettings {
   walkInLevelNeedsDiscount?: boolean;
   /** POS: open the member picker after every completed sale (docs/pos-member-picker.md), default off */
   posPickMemberAfterSale?: boolean;
+  /** POS: seconds the success / change screen stays (0 = until Enter / Esc / next scan), default 5 */
+  posChangeScreenSeconds?: number;
   /** names of the price levels (shop settings), read-only here; mirrored for the POS offline */
   levelNames?: Record<PriceLevel, string>;
   /** price levels the shop uses (some product has a price at it); 1 always */
@@ -71,6 +74,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   posAskCustomerAtStart: false,
   walkInLevelNeedsDiscount: false,
   posPickMemberAfterSale: false,
+  posChangeScreenSeconds: POS_CHANGE_SCREEN_DEFAULT_SECONDS,
 };
 
 export function loadStoreSettings(): StoreSettings {
@@ -100,6 +104,7 @@ function normalizeStoreSettings(settings: Partial<StoreSettings> | ApiStoreSetti
     posAskCustomerAtStart: settings?.posAskCustomerAtStart === true,
     walkInLevelNeedsDiscount: settings?.walkInLevelNeedsDiscount === true,
     posPickMemberAfterSale: settings?.posPickMemberAfterSale === true,
+    posChangeScreenSeconds: normalizeChangeScreenSeconds(settings?.posChangeScreenSeconds),
     levelNames: levelNames(settings?.levelNames),
     usedLevels: Array.isArray(settings?.usedLevels)
       ? [...new Set([1, ...settings.usedLevels.map((l: unknown) => normalizeLevel(l))])].sort() as PriceLevel[]

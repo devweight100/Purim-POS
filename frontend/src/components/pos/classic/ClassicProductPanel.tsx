@@ -13,7 +13,7 @@ import { backOfficeHomeFor } from '@/lib/permissions';
 import { formatQty } from '@/lib/qty';
 import { useProductCardUnit } from '@/lib/pos/use-product-card-unit';
 import type { PosController } from '@/lib/pos/use-pos-controller';
-import type { PosViewMode } from '@/lib/pos/pos-variant';
+import { PosViewModeSwitch } from '../PosViewModeSwitch';
 import type { Product, ProductUnit } from '@/lib/types';
 import { PosLogoutButton } from '../PosLogoutButton';
 import { PosRefreshButton } from '../PosRefreshButton';
@@ -271,16 +271,8 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
           <span className="text-[10px] font-mono px-1 py-0.5 rounded bg-white text-indigo-700 border border-indigo-200 font-bold">F3</span>
         </Button>
 
-        {/* Screen View Mode Selector */}
-        <select
-          value={pos.viewMode}
-          onChange={(e) => pos.changeViewMode(e.target.value as PosViewMode)}
-          className="h-11 bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-bold rounded-xl px-2 outline-none shadow-2xs cursor-pointer transition-all shrink-0"
-          title="สลับรูปแบบหน้าจอขาย"
-        >
-          <option value="touch_screen">📱 Touch Screen</option>
-          <option value="list_view">📋 แบบรายการ</option>
-        </select>
+        {/* Screen view: touch / list switch */}
+        <PosViewModeSwitch value={pos.viewMode} onChange={pos.changeViewMode} className="h-11" labelClassName="hidden xl:inline" />
 
         {/* Order History (Ctrl+H) */}
         <Button

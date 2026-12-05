@@ -14,19 +14,35 @@ import { useHasChanged } from '@/lib/pos/use-has-changed';
 import { canUseWalkInLevel, usePosLevels } from '@/lib/pos/pos-add';
 import type { PriceLevel } from '@shared/price-level';
 import { useEnterSubmit } from '@/lib/keyboard/enter-submit';
-import { MEMBER_PICKER_SCAN_EVENT, MEMBER_SEARCH_ID, memberAddress, memberForScan, memberSearchText } from '@/lib/pos/member-scan';
+import { MEMBER_PICKER_SCAN_EVENT, MEMBER_SEARCH_ID, START_DIALOG_SCAN_EVENT, memberAddress, memberForScan, memberSearchText } from '@/lib/pos/member-scan';
+import { currentScanBox } from '@/lib/pos/scan-burst';
+import type { PendingAdd } from '@/lib/pos/pos-add';
+
+/**
+ * Start-of-bill mode (setting "เลือกลูกค้าก่อนเริ่มบิลทุกครั้ง"; owner 2026-12-05: the window before a sale is the
+ * same window as Ctrl+M, docs/pos-switch-drawer-member-change.md). The choice ends the start (finishStart): the
+ * waiting items go into the cart.
+ */
+export interface StartOfBillMode {
+  /** items scanned / clicked before the choice, added after it */
+  pending: PendingAdd[];
+  onMember: (customer: Customer) => void;
+  onWalkIn: (level: PriceLevel) => void;
+}
 
 interface CustomerSelectModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** opened by the POS after a sale (setting posPickMemberAfterSale, docs/pos-member-picker.md) */
   autoOpened?: boolean;
+  /** start of a new bill (PosStartDialog): Enter on an empty search / Esc = ลูกค้าทั่วไป ราคาปลีก, Alt+1..5 = walk-in level */
+  start?: StartOfBillMode;
 }
 
 /** search box of the picker (focus rescue, scans) */
 const SEARCH_ID = MEMBER_SEARCH_ID;
 
-export function CustomerSelectModal({ open, onOpenChange, autoOpened = false }: CustomerSelectModalProps) {
+export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, start }: CustomerSelectModalProps) {
   const [search, setSearch] = useState('');
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
@@ -35,12 +51,15 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false }: 
   const [quickType, setQuickType] = useState<'INDIVIDUAL' | 'COMPANY'>('INDIVIDUAL');
   const [quickTaxId, setQuickTaxId] = useState('');
   const [quickPriceLevel, setQuickPriceLevel] = useState<number>(1);
+  /** start of bill: a scanned code that is neither a product nor a member (shown in the search, with a note) */
+  const [scanMiss, setScanMiss] = useState<string | null>(null);
   /** keyboard highlight in the member list */
   const [hi, setHi] = useState(0);
   const [hiMoved, setHiMoved] = useState(false);
 
   const cart = useCartStore();
   const levels = usePosLevels();
+  const startMode = !!start;
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const reloadData = async () => {
@@ -63,6 +82,7 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false }: 
     setQuickType('INDIVIDUAL');
     setQuickTaxId('');
     setQuickPriceLevel(1);
+    setScanMiss(null);
   };
 
   // opening or closing clears the search and the quick-add form
@@ -102,10 +122,12 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false }: 
       if (!input) return;
       const a = document.activeElement as HTMLElement | null;
       const lost = !a || a === document.body || a.tagName === 'IFRAME' || a.hasAttribute('data-barcode-input') || !a.closest('[role="dialog"]');
+      // start of bill: another dialog on top (a price popup) keeps its focus
+      if (lost && startMode && document.querySelector('[role="dialog"]:not([data-testid="pos-start-dialog"]), [role="alertdialog"]')) return;
       if (lost) input.focus({ preventScroll: true });
     };
-    // after a sale also a few timed checks (payment dialog focus return, receipt print frame)
-    const timers = autoOpened ? [0, 60, 150, 400, 1000, 1800, 3000].map((ms) => setTimeout(rescue, ms)) : [];
+    // after a sale / at the start of a bill also a few timed checks (payment dialog focus return, receipt print frame)
+    const timers = autoOpened || startMode ? [0, 60, 150, 400, 1000, 1800, 3000].map((ms) => setTimeout(rescue, ms)) : [];
     // always: a late "back to the scan box" (e.g. right after a scan) must not take the typing away from the search
     const onFocusIn = (e: FocusEvent) => {
       const t = e.target as HTMLElement | null;
@@ -116,9 +138,14 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false }: 
       timers.forEach(clearTimeout);
       document.removeEventListener('focusin', onFocusIn);
     };
-  }, [open, autoOpened]);
+  }, [open, autoOpened, startMode]);
 
   const handleSelect = (customer: Customer | null) => {
+    if (start && customer) {
+      start.onMember(customer);
+      toast.success(`เลือกสมาชิก ${customer.name} (${levels.names[(customer.priceLevel || 1) as PriceLevel]})`);
+      return;
+    }
     if (!customer) {
       cart.setCustomer(null, '');
       toast.info('เปลี่ยนเป็นลูกค้าทั่วไป (Walk-in)');
@@ -132,6 +159,10 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false }: 
   };
 
   const handleWalkIn = (level: number) => {
+    if (start) {
+      start.onWalkIn(level as PriceLevel);
+      return;
+    }
     cart.setWalkInLevel(level);
     toast.info(`ลูกค้าทั่วไป · ${levels.names[level as PriceLevel]}`);
     onOpenChange(false);
@@ -153,12 +184,21 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false }: 
     setHi(0);
     toast.warning(`ไม่พบสมาชิกหรือสินค้ารหัส "${shown}"`, { id: 'member-picker-scan' });
   });
+  // start of bill: the POS already picked a member / added a product for the scan; what reaches here is neither
+  const onStartScanMiss = useEffectEvent((code: string) => {
+    setSearch(code);
+    setHi(0);
+    setScanMiss(code);
+    toast.error(`ไม่พบสินค้าหรือสมาชิกรหัส ${code}`, { id: 'pos-start-scan-miss' });
+    (document.getElementById(SEARCH_ID) as HTMLInputElement | null)?.focus({ preventScroll: true });
+  });
   useEffect(() => {
     if (!open) return;
-    const on = (e: Event) => onScanned(String((e as CustomEvent).detail || ''));
-    window.addEventListener(MEMBER_PICKER_SCAN_EVENT, on);
-    return () => window.removeEventListener(MEMBER_PICKER_SCAN_EVENT, on);
-  }, [open]);
+    const on = (e: Event) => (startMode ? onStartScanMiss : onScanned)(String((e as CustomEvent).detail || ''));
+    const event = startMode ? START_DIALOG_SCAN_EVENT : MEMBER_PICKER_SCAN_EVENT;
+    window.addEventListener(event, on);
+    return () => window.removeEventListener(event, on);
+  }, [open, startMode]);
 
   // keyboard: ↑/↓ in the search box moves the highlight, Enter picks it (docs/pos-keyboard-scan.md)
   const hiIndex = Math.min(hi, Math.max(0, filtered.length - 1));
@@ -176,7 +216,19 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false }: 
       if (e.repeat) return;
       // Enter picks the highlighted member once something was typed or the highlight was moved
       if (filtered.length && (search.trim() || hiMoved)) handleSelect(filtered[hiIndex]);
+      // start of bill: Enter on an empty search = ลูกค้าทั่วไป ราคาปลีก
+      else if (start && !search.trim()) handleWalkIn(1);
+      else if (start) toast.error(`ไม่พบสมาชิก "${search.trim()}"`);
     }
+  };
+
+  // start of bill: Alt+1..5 = ลูกค้าทั่วไป at that price level (anywhere in the window)
+  const onStartKeyDown = (e: React.KeyboardEvent) => {
+    if (!start || !e.altKey || !/^[1-5]$/.test(e.key)) return;
+    const l = Number(e.key) as PriceLevel;
+    if (!levels.used.includes(l)) return;
+    e.preventDefault();
+    handleWalkIn(l);
   };
 
   const handleQuickAdd = async () => {
@@ -212,12 +264,18 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false }: 
 
   // quick add form: Enter = บันทึก (the search box handles its own Enter)
   const onEnter = useEnterSubmit(handleQuickAdd, { disabled: !isQuickAddOpen });
+  const first = start?.pending[0];
 
   return (
     <Dialog open={open} onOpenChange={handleModalClose}>
       <DialogContent
-        onKeyDown={onEnter}
-        data-testid="pos-member-picker"
+        onKeyDown={(e) => {
+          onStartKeyDown(e);
+          if (!e.defaultPrevented) onEnter(e);
+        }}
+        data-testid={startMode ? 'pos-start-dialog' : 'pos-member-picker'}
+        // start of bill: after the choice, standby on the scan box (not back to whatever had the focus before)
+        finalFocus={startMode ? () => (document.querySelector('[role="dialog"]:not([data-testid="pos-start-dialog"])') ? false : currentScanBox() ?? true) : undefined}
         className="flex flex-col gap-0 bg-white text-slate-900 border-slate-200 w-[calc(100vw-2rem)] sm:max-w-[920px] h-[min(820px,calc(100dvh-2rem))] p-0 overflow-hidden rounded-2xl shadow-2xl"
       >
         <DialogHeader className="border-b border-slate-200 pl-6 pr-16 py-4 bg-slate-50 shrink-0">
@@ -226,7 +284,16 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false }: 
             เลือกลูกค้าสมาชิก
           </DialogTitle>
           <DialogDescription className="text-sm text-slate-500 mt-0.5">
-            {autoOpened
+            {startMode ? (
+              first ? (
+                <>
+                  เริ่มบิลใหม่ · รายการแรก <b className="font-medium text-slate-900">{first.product.name}</b>
+                  {start.pending.length > 1 ? ` และอีก ${start.pending.length - 1} รายการ` : ''} จะใส่ตะกร้าหลังเลือก · Enter (ช่องค้นหาว่าง) หรือ Esc = ลูกค้าทั่วไป · {levels.names[1]}
+                </>
+              ) : (
+                `เริ่มบิลใหม่ · เลือกสมาชิก หรือขายลูกค้าทั่วไปตามระดับราคา · สแกนสินค้าได้เลย = ลูกค้าทั่วไป ${levels.names[1]} · Enter (ช่องค้นหาว่าง) หรือ Esc = ลูกค้าทั่วไป · ${levels.names[1]}`
+              )
+            ) : autoOpened
               ? 'รับชำระเงินแล้ว · เลือกสมาชิกสำหรับบิลถัดไป (พิมพ์/สแกนรหัสสมาชิกหรือเบอร์โทร) · สแกนสินค้าได้เลย · Esc = ไม่ระบุสมาชิก'
               : 'เลือกลูกค้าสำหรับบิลนี้ เพื่อสะสมแต้ม ใช้วงเงินเครดิต และดึงระดับราคาขาย'}
           </DialogDescription>
@@ -322,7 +389,8 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false }: 
                 )}
 
                 {!loadError && filtered.length === 0 && (
-                  <div className="p-8 text-center text-slate-500 text-sm">
+                  <div className="p-8 text-center text-slate-500 text-sm" data-testid={startMode ? 'pos-start-no-member' : undefined}>
+                    {scanMiss && scanMiss === search ? <>สแกนรหัส {scanMiss}: ไม่พบสินค้าหรือสมาชิกนี้ · </> : null}
                     ไม่พบข้อมูลลูกค้าที่ค้นหา สามารถกดปุ่ม <b>&quot;เพิ่มด่วน&quot;</b> ด้านบนเพื่อสมัครสมาชิกได้ทันที
                   </div>
                 )}
@@ -335,13 +403,14 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false }: 
                   {levels.used.map((l) => (
                     <Button
                       key={l}
-                      variant={!cart.customerId && cart.priceLevel === l ? 'default' : 'outline'}
-                      data-testid={`pos-walkin-btn-${l}`}
+                      variant={(startMode ? l === 1 : !cart.customerId && cart.priceLevel === l) ? 'default' : 'outline'}
+                      data-testid={startMode ? `pos-start-level-${l}` : `pos-walkin-btn-${l}`}
                       disabled={!canUseWalkInLevel(l)}
-                      title={canUseWalkInLevel(l) ? undefined : 'ต้องมีสิทธิ์ให้ส่วนลด'}
+                      title={canUseWalkInLevel(l) ? (startMode ? `Alt+${l}` : undefined) : 'ต้องมีสิทธิ์ให้ส่วนลด'}
                       onClick={() => handleWalkIn(l)}
                     >
                       ลูกค้าทั่วไป · {levels.names[l]}
+                      {startMode && <span className="text-xs font-normal opacity-75">Alt+{l}</span>}
                     </Button>
                   ))}
                 </div>

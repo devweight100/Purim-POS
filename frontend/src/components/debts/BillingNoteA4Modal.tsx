@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -51,7 +52,7 @@ export function BillingNoteA4Modal({
   billedByName = 'เจ้าหน้าที่ร้าน',
 }: BillingNoteA4ModalProps) {
   const printRef = useRef<HTMLDivElement>(null);
-  const customerSelectRef = useRef<HTMLSelectElement>(null);
+  const customerSelectRef = useRef<HTMLInputElement>(null);
   const [storeSettings] = useState(() => loadStoreSettings());
   const [customers, setCustomers] = useState<OwingCustomerOption[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
@@ -317,30 +318,22 @@ export function BillingNoteA4Modal({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
             <label className="md:col-span-5 block space-y-1">
               <span className="font-bold text-slate-700">เลือกลูกหนี้ที่ต้องการวางบิล</span>
-              <select
-                ref={customerSelectRef}
-                aria-label="เลือกลูกหนี้ที่ต้องการวางบิล"
-                data-testid="billing-note-customer-select"
+              <SearchableSelect
+                inputRef={customerSelectRef}
+                ariaLabel="เลือกลูกหนี้ที่ต้องการวางบิล"
+                testId="billing-note-customer-select"
+                inputClassName="h-9 text-xs font-bold"
                 value={selectedCustomerId}
-                onChange={(e) => {
-                  const val = e.target.value;
+                onChange={(val) => {
                   setSelectedCustomerId(val);
                   if (!val) {
                     setBills([]);
                     setSelectedOrderIds(new Set());
                   }
                 }}
-                className="h-9 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-900 outline-none focus:border-amber-500"
-              >
-                {customers.length === 0 && (
-                  <option value="">{loadingCustomers ? 'กำลังโหลดรายชื่อลูกหนี้...' : 'ไม่มีลูกหนี้ค้างชำระในระบบ'}</option>
-                )}
-                {customers.map((c) => (
-                  <option key={c.customerId} value={c.customerId}>
-                    {c.name} ({c.bills} บิล · ค้าง {formatCurrency(c.owed)})
-                  </option>
-                ))}
-              </select>
+                placeholder={customers.length === 0 ? (loadingCustomers ? 'กำลังโหลดรายชื่อลูกหนี้...' : 'ไม่มีลูกหนี้ค้างชำระในระบบ') : 'พิมพ์ชื่อลูกหนี้เพื่อค้นหา'}
+                options={customers.map((c) => ({ value: c.customerId, label: c.name, hint: `${c.bills} บิล · ค้าง ${formatCurrency(c.owed)}` }))}
+              />
             </label>
 
             <label className="md:col-span-3 block space-y-1">

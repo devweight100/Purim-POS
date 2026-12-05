@@ -70,6 +70,8 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 | `promptpay.ts` | EMVCo PromptPay QR payload + CRC16 generation with locked amount |
 | `receipt-options.ts` | Receipt & slip header/footer/visibility settings normalization |
 | `thai-banks.ts` | Thai bank codes, colours, and bank logo validation |
+| `option-sort.ts` | Picker order for data dropdowns (`compareOptions` / `sortOptions` / `sortByName`: date ↑, document number, then numbers → ก-ฮ → A-Z; docs/searchable-pickers.md) |
+| `pos-change-screen.ts` | POS change / success screen time (`POS_CHANGE_SCREEN_CHOICES`, default 5 s, 0 = until Enter / Esc; docs/pos-switch-drawer-member-change.md) |
 
 ---
 
@@ -216,8 +218,10 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ## 8. Recent Rounds Snapshot (Up to `2026-12-05`)
 
-- **Latest Git tag on `origin`**: `v1.5.20` → **Next release tag**: `v1.5.21` (**`desktop/` change pending: keyboard focus keeper, 2026-12-05 — every POS PC needs the new client**; server update includes additive migration `20261222000000_online_shop_card_layout`).
+- **Latest Git tag on `origin`**: `v1.5.20` → **Next release tag**: `v1.5.21` (**`desktop/` change pending: keyboard focus keeper, 2026-12-05 — every POS PC needs the new client**; server update includes additive migrations `20261222000000_online_shop_card_layout`, `20261223000000_pos_change_screen_seconds`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-05`)**:
+  - `2026-12-05`: POS touch / list **switch** (`PosViewModeSwitch`, list bar one line); drawer opens only for cash (`paymentTakesCash` / `kickDrawerForCashIn` / `debtCashGoesToThisDrawer` in `lib/cash-drawer-service.ts`: QR sales no longer kick, cash debt payments do on this terminal); start-of-bill dialog = the Ctrl+M `CustomerSelectModal` (`start` prop); change screen time setting `posChangeScreenSeconds` (`shared/src/pos-change-screen.ts`, migration `20261223000000_pos_change_screen_seconds`) (`docs/pos-switch-drawer-member-change.md`).
+  - `2026-12-05`: data dropdowns are type-to-pick `SearchableSelect` (portaled list, sorted) with one picker order rule `shared/src/option-sort.ts` (date → doc no. → numbers, ก-ฮ, A-Z); fixed-choice selects unchanged; e2e helpers `pickOption` / `comboOptions` (`docs/searchable-pickers.md`).
   - `2026-12-05`: POS search shows every match (every word, paged list with a count) + ✕ clear; desktop focus keeper gives the keyboard back to the POS page after print / drawer jobs (scans that vanished until a click) — **desktop change** (`docs/pos-scan-window-focus.md`).
   - `2026-12-05`: online shop product card layout set by the owner in the back office (`/online-shop-cards`, migration `20261222000000_online_shop_card_layout`, docs/online-shop-card-layout.md).
   - `2026-12-04`: POS scans never lost silently (bursts across focus changes, scan-box take-over, focus safety net `use-pos-focus-guard.ts`, scan on the success screen = next bill) + start-of-bill member dialog opens by itself on every new bill (`docs/pos-scan-focus-and-start-member.md`).

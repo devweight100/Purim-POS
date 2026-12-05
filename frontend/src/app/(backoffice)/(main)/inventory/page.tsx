@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import { ROW_NAV_CLASS, useRowNav } from "@/lib/use-row-nav";
 import { getLowStockThreshold } from '@/lib/store-settings-storage';
@@ -535,18 +536,15 @@ export default function InventoryPage() {
                   className="pl-10 bg-white border-slate-300"
                 />
               </div>
-              <select
-                value={activeCategory}
-                onChange={(e) => setActiveCategory(e.target.value)}
-                className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 outline-none focus:border-sky-500 shadow-2xs"
-              >
-                <option value="all">หมวดหมู่ทั้งหมด</option>
-                {storeCategories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <SearchableSelect
+                ariaLabel="หมวดหมู่"
+                testId="inventory-category"
+                className="w-52"
+                value={activeCategory === 'all' ? '' : activeCategory}
+                onChange={(v) => setActiveCategory(v || 'all')}
+                emptyLabel="หมวดหมู่ทั้งหมด"
+                options={storeCategories.map((c) => ({ value: c.id, label: c.name }))}
+              />
             </div>
 
             {/* Status Filter buttons */}
@@ -1105,22 +1103,26 @@ export default function InventoryPage() {
           <div className="flex-1 overflow-y-auto px-8 pt-6 pb-10 space-y-5">
             {/* Select Product */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 block">เลือกสินค้าที่ต้องการปรับสต็อก *</label>
-              <select
+              <label htmlFor="adjust-product" className="text-xs font-bold text-slate-700 block">เลือกสินค้าที่ต้องการปรับสต็อก *</label>
+              {/* type a name / SKU; disabled products are left out (one opened from its own row stays selectable) */}
+              <SearchableSelect
+                id="adjust-product"
+                testId="adjust-product"
                 value={targetProduct?.id || ''}
-                onChange={(e) => {
-                  const found = products.find((p: InvProduct) => p.id === e.target.value);
+                onChange={(v) => {
+                  const found = products.find((p: InvProduct) => p.id === v);
                   setTargetProduct(found || null);
                 }}
-                className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-900 outline-none focus:border-indigo-500 shadow-2xs"
-              >
-                {/* disabled products are left out of the list (one opened from its own row stays selectable) */}
-                {products.filter((p: InvProduct) => isSellable(p) || p.id === targetProduct?.id).map((p: InvProduct) => (
-                  <option key={p.id} value={p.id}>
-                    [{p.sku || '-'}] {p.name} (คงเหลือ: {p.stock ?? 0} {p.unit || 'ชิ้น'}){isSellable(p) ? '' : ' · ปิดใช้งาน'}
-                  </option>
-                ))}
-              </select>
+                placeholder="พิมพ์ชื่อสินค้า / SKU เพื่อค้นหา"
+                noMatchText="ไม่พบสินค้านี้"
+                options={products
+                  .filter((p: InvProduct) => isSellable(p) || p.id === targetProduct?.id)
+                  .map((p: InvProduct) => ({
+                    value: p.id,
+                    label: `${p.name}${isSellable(p) ? '' : ' · ปิดใช้งาน'}`,
+                    hint: `${p.sku || '-'} · คงเหลือ ${p.stock ?? 0} ${p.unit || 'ชิ้น'}`,
+                  }))}
+              />
             </div>
 
             {/* Current Stock Banner */}

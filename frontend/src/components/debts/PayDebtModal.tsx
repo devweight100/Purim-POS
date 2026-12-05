@@ -1,11 +1,14 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { useState, useEffect, useRef } from 'react';
 import { DebtRecord, DebtPaymentInstallment, PaymentMethodType } from '@/lib/types';
 import { recordDebtPayment } from '@/lib/debt-service';
 import { fetchBankAccountsFromBackend, loadBankAccounts, type BankAccount } from '@/lib/bank-account-storage';
 import { formatCurrency, formatListDateTime } from '@/lib/utils';
 import { apiFetch } from '@/lib/api';
+import { debtCashGoesToThisDrawer, kickDrawerForCashIn } from '@/lib/cash-drawer-service';
+import { getTerminalId } from '@/lib/terminal-id';
 import { ApiError, errorText } from '@/lib/api-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -200,6 +203,10 @@ export function PayDebtModal({
       );
 
       if (res.success && res.debtRecord && res.installment) {
+        // cash into this machine's drawer: open it (docs/pos-switch-drawer-member-change.md)
+        if (debtCashGoesToThisDrawer({ method: paymentMethod, amount: numAmount, chooseShift: !!chooseShift, shiftChoice, openShifts, terminalId: getTerminalId() })) {
+          kickDrawerForCashIn([{ method: 'CASH', amount: numAmount }], 'รับชำระหนี้เงินสด');
+        }
         toast.success(`✅ รับชำระหนี้ ${formatCurrency(numAmount)} เรียบร้อยแล้ว!`);
         onPaymentSuccess(res.debtRecord, res.installment);
         onOpenChange(false);
@@ -376,18 +383,13 @@ export function PayDebtModal({
           {(paymentMethod === 'TRANSFER' || paymentMethod === 'QR_PROMPTPAY') && bankAccounts.length > 0 && (
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-700">เข้าบัญชีธนาคาร:</label>
-              <select
-                aria-label="เข้าบัญชีธนาคาร"
+              <SearchableSelect
+                ariaLabel="เข้าบัญชีธนาคาร"
+                testId="pay-debt-bank"
                 value={selectedBankAccount ? bankLabel(selectedBankAccount) : ''}
-                onChange={(e) => setSelectedBank(e.target.value)}
-                className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:border-sky-500"
-              >
-                {bankAccounts.map((b) => (
-                  <option key={b.id} value={`${b.bankName} (${b.accountNumber})`}>
-                    {b.bankName} - {b.accountNumber} ({b.accountName})
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedBank}
+                options={bankAccounts.map((b) => ({ value: `${b.bankName} (${b.accountNumber})`, label: `${b.bankName} - ${b.accountNumber}`, hint: b.accountName }))}
+              />
             </div>
           )}
 
@@ -415,21 +417,18 @@ export function PayDebtModal({
                 <Clock className="h-4 w-4 text-amber-600" />
                 รับเงินเข้ากะแคชเชียร์: <span className="text-rose-600">* ต้องเลือก</span>
               </label>
-              <select
+              {/* open shifts by opening time (oldest first), then "ไม่เข้ากะ" (docs/searchable-pickers.md) */}
+              <SearchableSelect
                 id="pay-debt-shift"
-                data-testid="pay-debt-shift"
+                testId="pay-debt-shift"
                 value={shiftChoice}
-                onChange={(e) => setShiftChoice(e.target.value)}
-                className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-200"
-              >
-                <option value="" disabled>
-                  {openShifts === null ? 'กำลังโหลดกะที่เปิดอยู่...' : '— เลือกกะที่รับเงิน —'}
-                </option>
-                {(openShifts || []).map((sh) => (
-                  <option key={sh.id} value={sh.id}>{openShiftLabel(sh)}</option>
-                ))}
-                <option value={NO_SHIFT}>ไม่เข้ากะแคชเชียร์ (บันทึกเข้าบัญชีร้านโดยตรง)</option>
-              </select>
+                onChange={setShiftChoice}
+                placeholder={openShifts === null ? 'กำลังโหลดกะที่เปิดอยู่...' : '— เลือกกะที่รับเงิน —'}
+                options={[
+                  ...(openShifts || []).map((sh) => ({ value: sh.id, label: openShiftLabel(sh), date: sh.openedAt, docNo: sh.shiftNumber })),
+                  { value: NO_SHIFT, label: 'ไม่เข้ากะแคชเชียร์ (บันทึกเข้าบัญชีร้านโดยตรง)' },
+                ]}
+              />
               <p className="text-[11px] font-medium text-slate-600" data-testid="pay-debt-shift-hint">
                 {shiftsError
                   ? shiftsError

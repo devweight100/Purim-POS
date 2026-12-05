@@ -3910,6 +3910,16 @@ d('store flow (e2e)', () => {
       await api('patch', '/settings', A, { posPickMemberAfterSale: false }).expect(200);
       expect((await api('get', '/settings').expect(200)).body).toMatchObject({ posPickMemberAfterSale: false });
     });
+    it('setting "change screen time" (docs/pos-switch-drawer-member-change.md): 5 s by default, 0-120 whole seconds, managers set it', async () => {
+      expect((await api('get', '/settings').expect(200)).body).toMatchObject({ posChangeScreenSeconds: 5 });
+      for (const bad of [-1, 121, 2.5, 'ten']) await api('patch', '/settings', A, { posChangeScreenSeconds: bad }).expect(400);
+      await api('patch', '/settings', lv.S, { posChangeScreenSeconds: 30 }).expect(403);
+      await api('patch', '/settings', A, { posChangeScreenSeconds: 30 }).expect(200);
+      expect((await api('get', '/settings').expect(200)).body).toMatchObject({ posChangeScreenSeconds: 30 });
+      await api('patch', '/settings', A, { posChangeScreenSeconds: 0 }).expect(200);
+      expect((await api('get', '/settings').expect(200)).body).toMatchObject({ posChangeScreenSeconds: 0 });
+      await api('patch', '/settings', A, { posChangeScreenSeconds: 5 }).expect(200);
+    });
     it('a member bill in the sales history list (GET /orders, read by the POS history): the member comes with the bill', async () => {
       const bill = (await sell(lv.S, [base(20)], { customerId: lv.m3.id }).expect(201)).body;
       const list = (await api('get', '/orders?limit=100', lv.S).expect(200)).body.data;

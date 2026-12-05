@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { focusRowNav } from "@/lib/use-row-nav";
@@ -18,7 +19,6 @@ const STATUS_OPTIONS: ReadonlyArray<{ key: StatusFilter; label: string }> = [
   { key: "all", label: "ทั้งหมด" },
 ];
 
-const selectClass = "h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-primary";
 
 /** Filter toolbar + "showing N of M" summary line. */
 export function ProductFilters({ f, categories, suppliers, totalCount, inactiveCount = 0 }: {
@@ -39,14 +39,15 @@ export function ProductFilters({ f, categories, suppliers, totalCount, inactiveC
             onKeyDown={e => { if (e.key === "ArrowDown") { e.preventDefault(); focusRowNav(document.querySelector("[data-row-nav-root]")); } }} />
           {f.search && <button type="button" aria-label="ล้างคำค้นหา" onClick={() => f.setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"><X className="w-4 h-4" /></button>}
         </div>
-        <select aria-label="กรองตามหมวดหมู่" value={f.categoryFilter} onChange={e => f.setCategoryFilter(e.target.value)} className={selectClass}>
-          <option value="all">ทุกหมวดหมู่</option>
-          {categories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
-        </select>
-        <select aria-label="กรองตามผู้จำหน่าย" value={f.supplierFilter} onChange={e => f.setSupplierFilter(e.target.value)} className={selectClass}>
-          <option value="all">ทุกผู้จำหน่าย</option>
-          {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
+        {/* type to find a category / supplier (docs/searchable-pickers.md) */}
+        <SearchableSelect ariaLabel="กรองตามหมวดหมู่" testId="product-filter-category" className="w-52"
+          value={f.categoryFilter === "all" ? "" : f.categoryFilter} onChange={v => f.setCategoryFilter(v || "all")}
+          emptyLabel="ทุกหมวดหมู่" noMatchText="ไม่พบหมวดหมู่นี้"
+          options={categories.map(c => ({ value: c.id, label: c.name, icon: c.icon }))} />
+        <SearchableSelect ariaLabel="กรองตามผู้จำหน่าย" testId="product-filter-supplier" className="w-56"
+          value={f.supplierFilter === "all" ? "" : f.supplierFilter} onChange={v => f.setSupplierFilter(v || "all")}
+          emptyLabel="ทุกผู้จำหน่าย" noMatchText="ไม่พบผู้จำหน่ายนี้"
+          options={suppliers.map(s => ({ value: s.id, label: s.name }))} />
         <div className="flex flex-wrap gap-btn rounded-lg border border-slate-200 bg-white p-1">
           {STOCK_OPTIONS.map(opt => (
             <button type="button" key={opt.key} aria-pressed={f.stockFilter === opt.key} onClick={() => f.setStockFilter(opt.key)} className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${f.stockFilter === opt.key ? "bg-slate-200 text-slate-900" : "text-slate-500 hover:bg-slate-100"}`}>{opt.label}</button>

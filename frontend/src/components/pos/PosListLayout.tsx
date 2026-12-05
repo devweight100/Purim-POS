@@ -26,6 +26,7 @@ import { convertThaiToEnBarcode } from '@/lib/thai-barcode-converter';
 import { reportUnknownBarcodeScan } from '@/lib/store/unknown-scan-store';
 import { toast } from 'sonner';
 import { PosLogoutButton } from '@/components/pos/PosLogoutButton';
+import { PosViewModeSwitch } from '@/components/pos/PosViewModeSwitch';
 import { PosRefreshButton } from '@/components/pos/PosRefreshButton';
 import { PosCountBadge } from '@/components/pos/PosCountBadge';
 import { useDebtorCounts } from '@/lib/pos/debtor-counts';
@@ -937,7 +938,7 @@ export function PosListLayout({
 
       {/* ─── 3. BOTTOM ACTION SHORTCUTS BAR ─── */}
       <div data-testid="pos-list-action-bar" className="bg-white border-t border-slate-200 px-4 py-2 flex flex-wrap items-center gap-2 text-xs sm:text-sm shrink-0 shadow-lg">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <div className="flex flex-1 flex-wrap items-center gap-2 min-w-0">
           <button 
             type="button"
             onClick={onOpenHistory} 
@@ -1074,19 +1075,8 @@ export function PosListLayout({
           <PosLogoutButton compact className="min-h-[44px]" />
         </div>
 
-        {/* Option Selector for Sales Screen View & Exit to Dashboard */}
-        <div className="flex items-center gap-2 ml-auto">
-          <select
-            aria-label="รูปแบบหน้าจอขาย"
-            title="รูปแบบหน้าจอขาย" 
-            value={viewMode}
-            onChange={(e) => onViewModeChange(e.target.value as 'touch_screen' | 'list_view')}
-            className="bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs sm:text-sm font-bold rounded-lg px-3 py-2 outline-none shadow-sm cursor-pointer transition-all"
-          >
-            <option value="touch_screen">📱 หน้าจอแบบ touch screen</option>
-            <option value="list_view">📋 หน้าจอแบบรายการ</option>
-          </select>
-        </div>
+        {/* touch / list switch (was a dropdown that pushed the bar onto two lines) */}
+        <PosViewModeSwitch value={viewMode} onChange={onViewModeChange} className="ml-auto min-h-[44px]" labelClassName="hidden 2xl:inline" />
       </div>
 
       {/* Unit Price Numpad Popup (With Decimals) */}

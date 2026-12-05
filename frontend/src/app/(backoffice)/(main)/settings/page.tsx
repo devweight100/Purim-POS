@@ -1,5 +1,7 @@
 "use client";
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
+import { changeScreenLabel, POS_CHANGE_SCREEN_CHOICES, POS_CHANGE_SCREEN_DEFAULT_SECONDS } from '@shared/pos-change-screen';
 import { DocNameModeToggle } from '@/components/common/DocNameModeToggle';
 import { OnlineShopSettings } from '@/components/settings/OnlineShopSettings';
 import React, { useEffect, useState } from "react";
@@ -808,6 +810,24 @@ export default function SettingsPage() {
                   มีผลกับทุกเครื่องหลังกดบันทึก · ถ้าเปิดตัวเลือกเลือกลูกค้าตอนเริ่มบิลด้วย หลังรับชำระเงินจะแสดงหน้าเลือกลูกค้าตอนเริ่มบิลใหม่หน้าเดียว (ไม่ขึ้นซ้อนสองหน้า)
                 </p>
               </div>
+              {/* How long the success / change screen stays (owner 2026-12-05: "หายไปไวมาก") */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
+                <label htmlFor="pos-change-screen-seconds" className="block text-sm font-semibold text-slate-900">เวลาแสดงหน้าต่างเงินทอน (หลังรับชำระเงิน)</label>
+                <select
+                  id="pos-change-screen-seconds"
+                  data-testid="pos-change-screen-seconds"
+                  value={String(settings.posChangeScreenSeconds ?? POS_CHANGE_SCREEN_DEFAULT_SECONDS)}
+                  onChange={(e) => setSettings({ ...settings, posChangeScreenSeconds: Number(e.target.value) })}
+                  className="h-10 w-full max-w-sm rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                >
+                  {POS_CHANGE_SCREEN_CHOICES.map((sec) => (
+                    <option key={sec} value={sec}>{changeScreenLabel(sec)}</option>
+                  ))}
+                </select>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  หน้าต่าง &quot;ชำระเงินสำเร็จ&quot; ที่แสดงเงินทอนจะปิดเองเมื่อครบเวลานี้ · ปิดก่อนได้ด้วย Enter / Esc หรือสแกนสินค้าบิลถัดไป · มีผลกับทุกเครื่องหลังกดบันทึก
+                </p>
+              </div>
               {/* Who may sell a walk-in bill at ราคา 2-5 */}
               <div className={`rounded-xl border p-3.5 space-y-1.5 ${settings.walkInLevelNeedsDiscount ? 'border-amber-300 bg-amber-50/60' : 'border-slate-200 bg-slate-50'}`}>
                 <label className="flex items-start gap-3 cursor-pointer">
@@ -1066,33 +1086,27 @@ export default function SettingsPage() {
                   </div>
 
                   <div className="flex gap-2">
-                    <select
+                    <SearchableSelect
+                      ariaLabel="เครื่องพิมพ์ใบเสร็จ / ลิ้นชัก"
+                      testId="receipt-printer-select"
+                      className="flex-1"
                       value={drawerConfig.selectedPrinter || ''}
-                      onChange={(e) => handleUpdateDrawerConfig({ selectedPrinter: e.target.value })}
-                      className="flex-1 h-10 px-3 text-sm bg-white border border-sky-300 rounded-lg font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 cursor-pointer"
-                    >
-                      <option value="">-- ตรวจหาอัตโนมัติ (EPSON TM-T82 / Slip / Thermal Receipt) --</option>
-                      {installedPrinters.map((p) => (
-                        <option key={p.name} value={p.name}>
-                          {p.name} {p.isDefault ? '(เครื่องเริ่มต้น Windows)' : ''}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => handleUpdateDrawerConfig({ selectedPrinter: v })}
+                      emptyLabel="-- ตรวจหาอัตโนมัติ (EPSON TM-T82 / Slip / Thermal Receipt) --"
+                      options={installedPrinters.map((p) => ({ value: p.name, label: p.name, hint: p.isDefault ? 'เครื่องเริ่มต้น Windows' : undefined }))}
+                    />
                   </div>
                   <label className="text-xs font-bold text-slate-900 block pt-1">เครื่องพิมพ์เอกสาร A4 (ใบกำกับภาษี / ใบสั่งซื้อ)</label>
                   <div className="flex gap-2">
-                    <select
+                    <SearchableSelect
+                      ariaLabel="เครื่องพิมพ์เอกสาร A4"
+                      testId="a4-printer-select"
+                      className="flex-1"
                       value={drawerConfig.selectedA4Printer || ''}
-                      onChange={(e) => handleUpdateDrawerConfig({ selectedA4Printer: e.target.value })}
-                      className="flex-1 h-10 px-3 text-sm bg-white border border-sky-300 rounded-lg font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 cursor-pointer"
-                    >
-                      <option value="">-- ไม่ระบุ (แสดงหน้าต่างเลือกเครื่องพิมพ์ของ Windows) --</option>
-                      {installedPrinters.map((p) => (
-                        <option key={p.name} value={p.name}>
-                          {p.name} {p.isDefault ? '(เครื่องเริ่มต้น Windows)' : ''}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => handleUpdateDrawerConfig({ selectedA4Printer: v })}
+                      emptyLabel="-- ไม่ระบุ (แสดงหน้าต่างเลือกเครื่องพิมพ์ของ Windows) --"
+                      options={installedPrinters.map((p) => ({ value: p.name, label: p.name, hint: p.isDefault ? 'เครื่องเริ่มต้น Windows' : undefined }))}
+                    />
                   </div>
                   <p className="text-[11px] text-sky-700/80">
                     หากต่อเครื่องพิมพ์ Epson TM-T82 ไว้ สามารถเลือกชื่อเครื่องพิมพ์โดยตรง หรือปล่อยให้ระบบตรวจหาอัตโนมัติได้

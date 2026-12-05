@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { ADMIN, CASHIER } from './env';
-import { api, apiLogin, uiLogin } from './helpers';
+import { api, apiLogin, comboOptions, pickOption, uiLogin } from './helpers';
 import { horizontalOverflow, SIZES } from './layout';
 
 /**
@@ -44,7 +44,7 @@ test('back-office debt payment: no default shift, save disabled until chosen (ke
     await page.getByRole('button', { name: 'รับชำระ' }).first().click();
     const dlg = page.getByRole('dialog').filter({ has: page.getByTestId('pay-debt-shift') });
     await expect(dlg).toBeVisible();
-    await expect(dlg.getByTestId('pay-debt-shift').locator('option', { hasText: s.shift.shiftNumber! })).toHaveCount(1);
+    expect((await comboOptions(dlg.getByTestId('pay-debt-shift'))).filter((t) => t.includes(s.shift.shiftNumber!))).toHaveLength(1);
     return dlg;
   };
   const closeReceipt = async () => {
@@ -55,7 +55,7 @@ test('back-office debt payment: no default shift, save disabled until chosen (ke
   };
 
   let dlg = await openPay();
-  const picker = dlg.getByTestId('pay-debt-shift');
+  const picker = dlg.locator('#pay-debt-shift');
   const save = dlg.getByRole('button', { name: /ยืนยันรับชำระ/ });
   // no default: nothing picked, saving disabled with a hint
   await expect(picker).toHaveValue('');
@@ -71,10 +71,12 @@ test('back-office debt payment: no default shift, save disabled until chosen (ke
   }
   await page.setViewportSize(SIZES[0]);
 
-  // keyboard: the hint label focuses the picker; arrows pick "ไม่เข้ากะแคชเชียร์" (the last option)
+  // keyboard: the hint label focuses the picker; typing picks "ไม่เข้ากะแคชเชียร์"
   await dlg.getByTestId('pay-debt-save-hint').click();
   await expect(picker).toBeFocused();
-  await picker.selectOption('NONE');
+  await page.keyboard.type('ไม่เข้ากะ'); // type-to-pick: the list narrows to that choice
+  await page.keyboard.press('Enter');
+  await expect(picker).toHaveValue(/ไม่เข้ากะแคชเชียร์/);
   await expect(save).toBeEnabled();
   await expect(dlg.getByTestId('pay-debt-save-hint')).toHaveCount(0);
   await dlg.getByRole('button', { name: /แบ่งชำระ/ }).click();
@@ -86,9 +88,9 @@ test('back-office debt payment: no default shift, save disabled until chosen (ke
 
   // reopening starts without a choice again; a picked shift saves into that shift
   dlg = await openPay();
-  await expect(dlg.getByTestId('pay-debt-shift')).toHaveValue('');
+  await expect(dlg.locator('#pay-debt-shift')).toHaveValue('');
   await expect(dlg.getByRole('button', { name: /ยืนยันรับชำระ/ })).toBeDisabled();
-  await dlg.getByTestId('pay-debt-shift').selectOption(s.shift.id);
+  await pickOption(dlg.getByTestId('pay-debt-shift'), s.shift.shiftNumber!);
   await dlg.getByRole('button', { name: /แบ่งชำระ/ }).click();
   await dlg.locator('input[type=number]').fill('50');
   await dlg.getByRole('button', { name: /ยืนยันรับชำระ/ }).click();

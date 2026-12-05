@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import * as XLSX from 'xlsx';
 import { ADMIN } from './env';
-import { api, apiLogin, uiLogin } from './helpers';
+import { api, apiLogin, pickOption, uiLogin } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 
 /**
@@ -103,7 +103,7 @@ test('product form: no separate BarcodesSection; 3 unassigned barcodes show in s
   await expect(dlg.getByLabel('ต้นทุน/ชิ้น ผู้จำหน่าย 1')).toHaveValue('');
 
   // Assign Supplier A to row 1, test scanner Enter jumping to cost without saving the form!
-  await dlg.getByLabel('ผู้จำหน่าย 1', { exact: true }).selectOption(supAId);
+  await pickOption(dlg.getByLabel('ผู้จำหน่าย 1', { exact: true }), SUP_A);
   await dlg.getByLabel('บาร์โค้ด ผู้จำหน่าย 1').focus();
   await page.keyboard.press('Enter');
   await expect(dlg.getByLabel('ต้นทุน/ชิ้น ผู้จำหน่าย 1')).toBeFocused();
@@ -111,7 +111,7 @@ test('product form: no separate BarcodesSection; 3 unassigned barcodes show in s
   await page.keyboard.type('105');
 
   // Assign Supplier B to row 2, leave row 3 unassigned
-  await dlg.getByLabel('ผู้จำหน่าย 2', { exact: true }).selectOption(supBId);
+  await pickOption(dlg.getByLabel('ผู้จำหน่าย 2', { exact: true }), SUP_B);
   await dlg.getByLabel('ต้นทุน/ชิ้น ผู้จำหน่าย 2').fill('100');
 
   for (const size of SIZES) {

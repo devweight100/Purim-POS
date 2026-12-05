@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { fetchSuppliers } from '@/lib/supplier-return-service';
@@ -391,19 +392,16 @@ export default function ClaimInventoryPage() {
           <div className="flex flex-wrap items-center gap-2">
             {/* Supplier Filter (Primary Requirement) */}
             <div className="flex items-center gap-1.5">
-              <label className="text-xs font-bold text-slate-600 shrink-0">ผู้จำหน่าย:</label>
-              <select
-                value={selectedSupplierId}
-                onChange={(e) => setSelectedSupplierId(e.target.value)}
-                className="h-10 px-2.5 text-sm sm:text-sm bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-800 max-w-[220px] truncate outline-none focus:border-indigo-500 shadow-2xs"
-              >
-                <option value="ALL">ทุกผู้จำหน่าย ({suppliersList.length} บริษัท)</option>
-                {suppliersList.map((supp) => (
-                  <option key={supp.id} value={supp.id}>
-                    {supp.name}
-                  </option>
-                ))}
-              </select>
+              <label htmlFor="claim-inv-supplier" className="text-xs font-bold text-slate-600 shrink-0">ผู้จำหน่าย:</label>
+              <SearchableSelect
+                id="claim-inv-supplier"
+                testId="claim-inv-supplier"
+                className="w-56"
+                value={selectedSupplierId === 'ALL' ? '' : selectedSupplierId}
+                onChange={(v) => setSelectedSupplierId(v || 'ALL')}
+                emptyLabel={`ทุกผู้จำหน่าย (${suppliersList.length} บริษัท)`}
+                options={suppliersList.map((supp) => ({ value: supp.id, label: supp.name }))}
+              />
             </div>
 
             {/* Status Filter */}
@@ -423,19 +421,16 @@ export default function ClaimInventoryPage() {
             {/* Category Filter */}
             {categoryOptions.length > 0 && (
               <div className="flex items-center gap-1.5">
-                <label className="text-xs font-bold text-slate-600 shrink-0">หมวดหมู่:</label>
-                <select
-                  value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value)}
-                  className="h-10 px-2.5 text-sm sm:text-sm bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-800 outline-none focus:border-indigo-500 shadow-2xs"
-                >
-                  <option value="ALL">ทุกหมวดหมู่</option>
-                  {categoryOptions.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
+                <label htmlFor="claim-inv-category" className="text-xs font-bold text-slate-600 shrink-0">หมวดหมู่:</label>
+                <SearchableSelect
+                  id="claim-inv-category"
+                  testId="claim-inv-category"
+                  className="w-48"
+                  value={categoryFilter === 'ALL' ? '' : categoryFilter}
+                  onChange={(v) => setCategoryFilter(v || 'ALL')}
+                  emptyLabel="ทุกหมวดหมู่"
+                  options={categoryOptions.map((cat) => ({ value: cat, label: cat }))}
+                />
               </div>
             )}
           </div>

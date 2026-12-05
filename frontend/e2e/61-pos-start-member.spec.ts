@@ -103,7 +103,7 @@ test('opens by itself on a new bill; a product scan = walk-in retail + the produ
   try {
     // POS opened with an empty cart and an open shift: the dialog is there before anything is scanned
     await expect(startDlg(page)).toBeVisible();
-    await expect(page.locator('#pos-start-search')).toBeFocused();
+    await expect(page.locator('#pos-member-search')).toBeFocused();
     for (const s of SIZES) {
       await page.setViewportSize(s);
       expect(await horizontalOverflow(page), `${s.width}x${s.height}`).toEqual([]);
@@ -116,7 +116,7 @@ test('opens by itself on a new bill; a product scan = walk-in retail + the produ
     await expect.poll(async () => (await cart(page)).items.map((i) => i.name)).toEqual([P.cement.name]);
     expect((await cart(page)).customerId).toBeNull();
     expect((await cart(page)).priceLevel).toBe(1);
-    await expect(page.locator('#pos-start-search')).toHaveCount(0);
+    await expect(page.locator('#pos-member-search')).toHaveCount(0);
     await expect(scannerInput(page)).toBeFocused({ timeout: 3000 });
     // the bill has started: next scans go straight in
     await burst(page, P.tape.barcode);
@@ -126,9 +126,9 @@ test('opens by itself on a new bill; a product scan = walk-in retail + the produ
     // after the sale: the dialog for the next bill, focus in its search
     await sellByKeyboard(page, '200');
     await expect(startDlg(page)).toBeVisible();
-    await expect(page.locator('#pos-start-search')).toBeFocused();
+    await expect(page.locator('#pos-member-search')).toBeFocused();
     await page.waitForTimeout(1500); // the payment dialog's focus return / standby timers must not take the focus
-    await expect(page.locator('#pos-start-search')).toBeFocused();
+    await expect(page.locator('#pos-member-search')).toBeFocused();
     await expect(picker(page)).toHaveCount(0);
 
     // a member card scan picks the member (its level applies)
@@ -141,7 +141,7 @@ test('opens by itself on a new bill; a product scan = walk-in retail + the produ
     // clear the cart (Ctrl+E): new bill -> dialog again; Esc = walk-in retail
     await page.keyboard.press('Control+e');
     await expect(startDlg(page)).toBeVisible();
-    await expect(page.locator('#pos-start-search')).toBeFocused();
+    await expect(page.locator('#pos-member-search')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(startDlg(page)).toBeHidden();
     expect((await cart(page)).levelChosen).toBe(true);
@@ -168,10 +168,10 @@ test('opens by itself on a new bill; a product scan = walk-in retail + the produ
     await page.keyboard.press('Control+e');
     await expect(startDlg(page)).toBeVisible();
     await burst(page, `7770${TAG}99`);
-    await expect(page.locator('#pos-start-search')).toHaveValue(`7770${TAG}99`);
+    await expect(page.locator('#pos-member-search')).toHaveValue(`7770${TAG}99`);
     await expect(page.getByTestId('pos-start-no-member')).toContainText('ไม่พบสินค้าหรือสมาชิก');
     await expect(startDlg(page)).toBeVisible();
-    await page.locator('#pos-start-search').fill('');
+    await page.locator('#pos-member-search').fill('');
     await page.keyboard.press('Enter');
     await expect(startDlg(page)).toBeHidden();
   } finally {
@@ -214,7 +214,7 @@ test('both settings on: one picker after a sale (the start dialog), never two; p
     await page.waitForTimeout(1500);
     await expect(picker(page)).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(1);
-    await expect(page.locator('#pos-start-search')).toBeFocused();
+    await expect(page.locator('#pos-member-search')).toBeFocused();
     await burst(page, P.cement.barcode);
     await expect(startDlg(page)).toBeHidden();
     await expect.poll(async () => (await cart(page)).items.map((i) => i.name)).toEqual([P.cement.name]);

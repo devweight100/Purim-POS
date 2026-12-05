@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
@@ -130,15 +131,12 @@ function CreateDialog({ open, accounts, categories, onClose, onDone }: { open: b
         <DialogHeader><DialogTitle>เพิ่มค่าใช้จ่ายประจำ</DialogTitle></DialogHeader>
         <div className="space-y-3 text-sm">
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="ชื่อ เช่น ค่าเช่าร้าน, เงินเดือนพนักงาน" />
-          <select className={fieldCls} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-            <option value="">— เลือกหมวดค่าใช้จ่าย —</option>
-            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          <SearchableSelect ariaLabel="หมวดค่าใช้จ่าย" value={categoryId} onChange={setCategoryId} placeholder="— เลือกหมวดค่าใช้จ่าย —" testId="recurring-category"
+            options={categories.map((c) => ({ value: c.id, label: c.name }))} />
           <div className="grid grid-cols-2 gap-2">
             <Input type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="จำนวนเงินต่องวด" />
-            <select className={fieldCls} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-              {accounts.map((a) => <option key={a.id} value={a.id}>จ่ายจาก: {a.name}</option>)}
-            </select>
+            <SearchableSelect ariaLabel="จ่ายจาก" value={accountId} onChange={setAccountId} testId="recurring-account"
+              options={accounts.map((a) => ({ value: a.id, label: `จ่ายจาก: ${a.name}` }))} />
           </div>
           <div className="grid grid-cols-3 gap-2">
             {(['MONTHLY', 'WEEKLY', 'YEARLY'] as const).map((f) => (
@@ -206,9 +204,8 @@ function PayDialog({ target, accounts, onClose, onDone }: { target: Recurring | 
             <Input type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </label>
           <label className="block space-y-1"><span className="font-semibold">จ่ายจาก</span>
-            <select className={fieldCls} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-              {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} (คงเหลือ {formatCurrency(a.balance)})</option>)}
-            </select>
+            <SearchableSelect value={accountId} onChange={setAccountId} testId="recurring-pay-account"
+              options={accounts.map((a) => ({ value: a.id, label: a.name, hint: `คงเหลือ ${formatCurrency(a.balance)}` }))} />
           </label>
           <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="หมายเหตุ (ไม่บังคับ) เช่น เลขที่ใบแจ้งหนี้" />
         </div>

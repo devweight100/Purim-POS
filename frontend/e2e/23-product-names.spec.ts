@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ADMIN } from './env';
-import { api, apiLogin, uiLogin } from './helpers';
+import { api, apiLogin, pickOption, uiLogin } from './helpers';
 import { horizontalOverflow, SIZES } from './layout';
 
 /**
@@ -60,7 +60,7 @@ test('product form: ชื่อผู้ผลิต in ข้อมูลเ�
   await page.keyboard.type(`  SCG Elbow 90 1in ${TAG}  `);
   await form.getByLabel('ราคา 1', { exact: true }).fill('25');
   await form.getByRole('button', { name: 'เพิ่มแถวผู้จำหน่าย' }).click();
-  await form.getByLabel('ผู้จำหน่าย 1', { exact: true }).selectOption(made.sup!.id);
+  await pickOption(form.getByLabel('ผู้จำหน่าย 1', { exact: true }), made.sup!.name);
   await form.getByLabel('ต้นทุน/ชิ้น ผู้จำหน่าย 1').fill('14');
   await form.getByLabel('ชื่อสินค้าของผู้ขาย 1').fill(`ข้องอ PVC 1นิ้ว ${TAG}`);
   await form.getByLabel('รหัสสินค้าของผู้ขาย 1').fill(`EL-${TAG}`);

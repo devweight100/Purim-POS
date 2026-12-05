@@ -180,8 +180,19 @@ export function usePosController(variant: PosVariant) {
   const afterSale = usePaymentClosedStandby(dialogs.showPayment, dialogs.openCustomerSelectAuto);
 
   /** A scan while the start-of-bill dialog is open; true when used up here (a product goes on to the cart flow). */
-  const startDialogScan = (code: string, tries = 0): boolean => {
-    if (isExactProductCode(products, code)) return false; // addToCart: walk-in retail + the product
+  const startDialogScan = (raw: string, tries = 0): boolean => {
+    // the dialog is the member picker (its search box): a scanner's first key can come a moment before the rest and
+    // stay in that search, as in memberPickerScan; rejoin it when only the whole code is a product / member
+    const search = document.getElementById(MEMBER_SEARCH_ID) as HTMLInputElement | null;
+    const typed = tries === 0 ? search?.value || '' : '';
+    const known = (c: string) => isExactProductCode(products, c) || !!memberForScan(loadCustomers(), c);
+    const joined = typed.length === 1 && !known(raw) && known(typed + raw);
+    const code = joined ? typed + raw : raw;
+    if (joined && search) setFieldValue(search, '');
+    if (isExactProductCode(products, code)) {
+      if (joined) { (currentScanHandler() ?? scanner.processDetectedScan)(code); return true; }
+      return false; // addToCart: walk-in retail + the product
+    }
     const member = memberForScan(loadCustomers(), code);
     // the dialog opens as soon as the shift is known, often before the catalogue: a product scanned then is not in
     // `products` yet. Wait for the load (checked again on the next renders) instead of calling it an unknown code.

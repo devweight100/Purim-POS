@@ -139,8 +139,7 @@ test('debt picker: the customer\'s debt (customer list delta) and the bills it o
   expect(requests.some((r) => r.startsWith('/api/customers/sync'))).toBe(true);
   expect(requests.some((r) => r === '/api/customers' || r.startsWith('/api/customers?search'))).toBe(false);
   // the debt button lives in the list view of the POS
-  const view = page.locator('select').filter({ hasText: 'Touch Screen' });
-  await view.selectOption('list_view');
+  await page.getByTestId('pos-view-list').click();
   await page.getByRole('button', { name: /รับชำระหนี้/ }).first().click();
   const debtDialog = page.getByRole('dialog').filter({ hasText: 'รับชำระหนี้ / บิลเงินเชื่อหน้าร้าน (POS)' });
   await expect(debtDialog).toContainText(must(state.creditOrder).orderNumber);
@@ -149,7 +148,7 @@ test('debt picker: the customer\'s debt (customer list delta) and the bills it o
   page.off('request', onReq);
   await page.keyboard.press('Escape');
   await expect(debtDialog).toBeHidden();
-  await view.selectOption('touch_screen');
+  await page.getByTestId('pos-view-touch').click();
 });
 
 test('partial return by the manager', async ({ browser }) => {

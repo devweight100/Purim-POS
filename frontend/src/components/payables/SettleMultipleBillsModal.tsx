@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { apiFetch } from '@/lib/api';
 import { Building2, CheckCircle2, DollarSign, FileText, Receipt, ShieldAlert, Tag, Wallet, CreditCard, Banknote, Search, X, ChevronDown } from 'lucide-react';
@@ -927,16 +928,14 @@ export function SettleMultipleBillsModal({
                   {accountChoices.length > 0 && (
                     <div className="pt-1">
                       <label className="text-[11px] font-bold text-slate-600 block mb-1">จ่ายเงินออกจากบัญชี (ตัดยอดในระบบการเงิน):</label>
-                      <select
+                      <SearchableSelect
+                        ariaLabel="จ่ายเงินออกจากบัญชี"
+                        testId="settle-money-account"
                         value={moneyAccountId}
-                        onChange={(e) => setMoneyAccountId(e.target.value)}
-                        className="w-full h-8.5 text-sm bg-slate-50 border border-slate-300 rounded-lg px-2"
-                      >
-                        <option value="">อัตโนมัติ ({paymentMethod === 'CASH' ? 'เงินสดในเซฟ' : 'บัญชีธนาคารหลัก'})</option>
-                        {accountChoices.map((a) => (
-                          <option key={a.id} value={a.id}>{a.name} (คงเหลือ ฿{a.balance.toLocaleString()})</option>
-                        ))}
-                      </select>
+                        onChange={setMoneyAccountId}
+                        emptyLabel={`อัตโนมัติ (${paymentMethod === 'CASH' ? 'เงินสดในเซฟ' : 'บัญชีธนาคารหลัก'})`}
+                        options={accountChoices.map((a) => ({ value: a.id, label: a.name, hint: `คงเหลือ ฿${a.balance.toLocaleString()}` }))}
+                      />
                     </div>
                   )}
 

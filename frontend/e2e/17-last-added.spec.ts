@@ -151,7 +151,7 @@ test('touch screen: 25 scans, then item #1 again -> row 1 highlighted, scrolled 
 test('list view: same flow, highlighted table row 1 and the "ล่าสุด:" strip', async ({ browser }) => {
   const { ctx, page } = await cashierPage(browser, { listView: true });
   try {
-    await expect(page.locator('select[aria-label="รูปแบบหน้าจอขาย"]')).toHaveValue('list_view');
+    await expect(page.getByTestId('pos-view-list')).toHaveAttribute('aria-checked', 'true');
     const ms = await scanAll(page);
     console.log(`[perf] list view: ${COUNT} scans registered in ${ms} ms`);
     await expect(lastRow(page)).toHaveAttribute('id', `classic-list-cart-item-${COUNT - 1}`);

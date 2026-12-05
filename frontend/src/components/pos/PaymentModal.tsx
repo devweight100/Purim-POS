@@ -1,4 +1,5 @@
 'use client';
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { newOperationId } from '@/lib/order-sync-service';
 
 import { useState, useEffect, useEffectEvent, useRef } from 'react';
@@ -31,10 +32,11 @@ import { loadBankAccounts, BankAccount } from '@/lib/bank-account-storage';
 import { PromptPayQr } from '@/components/common/PromptPayQr';
 import { promptPayOf } from '@/lib/promptpay-qr';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
+import { POS_CHANGE_SCREEN_DEFAULT_SECONDS } from '@shared/pos-change-screen';
 import { printDocumentIframe } from '@/lib/pdf-print-service';
 
 import { updateClaimStatus, processClaim } from '@/lib/claim-service';
-import { kickCashDrawer, getCashDrawerConfig } from '@/lib/cash-drawer-service';
+import { kickDrawerForCashIn } from '@/lib/cash-drawer-service';
 import { toast } from 'sonner';
 import { ApprovalDialog, ApprovalNeeded } from '@/components/approvals/ApprovalDialog';
 import { markPaymentOpen, registerSaleSuccessFinisher } from '@/lib/pos/scan-burst';
@@ -228,15 +230,17 @@ export function PaymentModal({
   }
 
   // The success screen counts down from 5 each time it is shown
-  const countingDown = open && step === 'SUCCESS' && !showReceiptPdf && !showReceiptA4;
+  // how long the screen stays is the shop's setting (ตั้งค่า > การขายและใบเสร็จ; 0 = until Enter / Esc / next scan)
+  const changeScreenSeconds = loadStoreSettings().posChangeScreenSeconds ?? POS_CHANGE_SCREEN_DEFAULT_SECONDS;
+  const countingDown = open && step === 'SUCCESS' && !showReceiptPdf && !showReceiptA4 && changeScreenSeconds > 0;
   const countingDownChanged = useHasChanged(countingDown);
-  if (countingDownChanged && countingDown) setCountdown(5);
+  if (countingDownChanged && countingDown) setCountdown(changeScreenSeconds);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let interval: ReturnType<typeof setInterval> | null = null;
 
-    if (open && step === 'SUCCESS' && !showReceiptPdf && !showReceiptA4) {
+    if (countingDown) {
       interval = setInterval(() => {
         setCountdown((prev) => Math.max(0, prev - 1));
       }, 1000);
@@ -246,14 +250,14 @@ export function PaymentModal({
         useCartStore.getState().clearCart();
         onSaleClosedRef.current?.();
         onOpenChangeRef.current(false);
-      }, 5000);
+      }, changeScreenSeconds * 1000);
     }
 
     return () => {
       if (timer) clearTimeout(timer);
       if (interval) clearInterval(interval);
     };
-  }, [open, step, showReceiptPdf, showReceiptA4]);
+  }, [countingDown, changeScreenSeconds]);
 
   const handleOpenChange = (isOpen: boolean) => {
     if (submitting.current) return;
@@ -432,11 +436,8 @@ export function PaymentModal({
       setShowReceiptA4(false);
       triggerDirectPrint(completedReceipt);
 
-      // Kick cash drawer ONLY if CASH is involved!
-      const hasCash = method === 'CASH' || (method === 'SPLIT' && recordedCashReceived > 0);
-      if (hasCash) {
-        kickCashDrawer({ reason: 'แก้ไขบิล - ชำระเงินสด' });
-      }
+      // the drawer opens only for a cash part (never for a transfer / QR)
+      kickDrawerForCashIn(payments, 'แก้ไขบิล - ชำระเงินสด');
 
       onPaymentEditSuccess?.();
       toast.success(`✅ อัปเดตวิธีชำระเงินบิล #${orderId} เรียบร้อยแล้ว!`);
@@ -658,11 +659,9 @@ export function PaymentModal({
         newTotalPoints: isSynced ? Number((typeof checkedOut.customer === 'object' ? checkedOut.customer?.points : 0) || 0) : 0,
       };
 
-      // Automatically kick cash drawer open if cash payment was received (and total > 0)!
-      const hasCash = ((method === 'CASH' || (method === 'SPLIT' && cashReceived > 0) || recordedCashReceived > 0)) && total > 0;
-      if (hasCash) {
-        kickCashDrawer({ reason: 'รับชำระเงินสด' }).catch(() => {});
-      }
+      // the drawer opens only when cash was taken (a transfer / QR sale used to open it too: its total was recorded as
+      // "cash received")
+      kickDrawerForCashIn(payments, 'รับชำระเงินสด');
 
       const completedReceipt: ReceiptData = {
         orderNumber: finalOrderNumber,
@@ -1340,24 +1339,19 @@ export function PaymentModal({
                           <label className="text-xs font-bold text-slate-600 block">เลือกบัญชีธนาคารที่รับเงินโอน:</label>
                           <div className="flex items-center gap-2">
                           {selectedBank && <BankLogo account={selectedBank} size={32} />}
-                          <select
-                            aria-label="บัญชีที่รับเงินโอน (แบ่งจ่าย)"
-                            data-testid="split-bank-select"
+                          <SearchableSelect
+                            ariaLabel="บัญชีที่รับเงินโอน (แบ่งจ่าย)"
+                            testId="split-bank-select"
+                            className="w-0 min-w-0 flex-1"
                             value={selectedBank?.id || ''}
-                            onChange={(e) => {
-                              const acc = bankAccounts.find(a => a.id === e.target.value);
+                            onChange={(v) => {
+                              const acc = bankAccounts.find(a => a.id === v);
                               setSelectedBank(acc || null);
                               setPayError(null);
                             }}
-                            className="w-0 min-w-0 flex-1 h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 outline-none focus:border-sky-500 shadow-sm"
-                          >
-                            {bankAccounts.length > 1 && <option value="">— เลือกบัญชีที่รับเงิน —</option>}
-                            {bankAccounts.map(a => (
-                              <option key={a.id} value={a.id}>
-                                {a.bankName} - {a.accountName} ({a.accountNumber})
-                              </option>
-                            ))}
-                          </select>
+                            placeholder="— เลือกบัญชีที่รับเงิน —"
+                            options={bankAccounts.map((a) => ({ value: a.id, label: `${a.bankName} - ${a.accountName}`, hint: a.accountNumber }))}
+                          />
                           </div>
                         </div>
                       )}
@@ -1500,8 +1494,10 @@ export function PaymentModal({
                   <span className="inline-flex items-center gap-1.5 bg-emerald-100 text-emerald-800 border border-emerald-300 font-extrabold text-sm px-4 py-1.5 rounded-full shadow-xs">
                     กรุณาตรวจสอบใบเสร็จจากเครื่องพิมพ์หรือหน้าต่างพิมพ์
                   </span>
-                  <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 border border-amber-300 font-extrabold text-xs px-3 py-1 rounded-full shadow-xs">
-                    ⏳ หน้าต่างจะปิดอัตโนมัติและล้างตะกร้าใน {countdown} วินาที...
+                  <span data-testid="payment-success-countdown" className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 border border-amber-300 font-extrabold text-xs px-3 py-1 rounded-full shadow-xs">
+                    {changeScreenSeconds > 0
+                      ? `⏳ หน้าต่างจะปิดอัตโนมัติและล้างตะกร้าใน ${countdown} วินาที...`
+                      : 'กด Enter / Esc หรือสแกนสินค้าบิลถัดไป เพื่อปิดหน้าต่างและเริ่มบิลใหม่'}
                   </span>
                 </div>
               </div>

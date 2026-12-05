@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { useMemo } from "react";
 import { Building2, Info, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -135,17 +136,15 @@ export function SupplierCostSection({ form, setForm, updateForm, suppliers, onCr
                         <span className="ml-1.5 font-normal text-amber-700">(รอระบุผู้จำหน่าย)</span>
                       )}
                     </label>
-                    <select
-                      aria-label={`ผู้จำหน่าย ${i + 1}`}
+                    <SearchableSelect
+                      ariaLabel={`ผู้จำหน่าย ${i + 1}`}
+                      testId={`supplier-entry-${i + 1}`}
                       value={entry.supplierId}
-                      onChange={(e) => updateSupplierEntry(i, "supplierId", e.target.value)}
-                      className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-primary"
-                    >
-                      <option value="">เลือกผู้จำหน่าย</option>
-                      {suppliers.map((s) => (
-                        <option key={s.id} value={s.id}>{s.name}</option>
-                      ))}
-                    </select>
+                      onChange={(v) => updateSupplierEntry(i, "supplierId", v)}
+                      emptyLabel="เลือกผู้จำหน่าย"
+                      noMatchText="ไม่พบผู้จำหน่ายนี้"
+                      options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
+                    />
                   </div>
                   <div className="space-y-1 min-w-0">
                     <label className="text-xs font-medium text-slate-600">บาร์โค้ด (ผู้จำหน่ายนี้)</label>

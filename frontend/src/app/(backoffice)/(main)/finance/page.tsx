@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { apiFetch } from '@/lib/api';
@@ -82,7 +83,6 @@ function rangeDates(r: Range) {
   return { from: new Date(from).toISOString(), to: now.toISOString() };
 }
 
-const fieldCls = 'w-full h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm';
 
 type FinanceView = 'overview' | 'recurring' | 'forecast' | 'pl' | 'reconcile';
 const FINANCE_VIEWS: FinanceView[] = ['overview', 'recurring', 'forecast', 'pl', 'reconcile'];
@@ -427,10 +427,15 @@ function FinanceContent() {
             <Button key={k} size="sm" variant={tab === k ? 'default' : 'ghost'} onClick={() => setTab(k)}>{l}</Button>
           ))}
           {tab === 'ledger' && (
-            <select className="ml-auto h-10 rounded-lg border border-slate-300 px-2 text-sm" value={accountFilter} onChange={(e) => changeAccountFilter(e.target.value)}>
-              <option value="">ทุกบัญชี</option>
-              {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
+            <SearchableSelect
+              className="ml-auto w-64"
+              ariaLabel="บัญชี"
+              testId="finance-account-filter"
+              value={accountFilter}
+              onChange={changeAccountFilter}
+              emptyLabel="ทุกบัญชี"
+              options={accounts.map((a) => ({ value: a.id, label: a.name }))}
+            />
           )}
         </div>
         {tab === 'ledger' && (
@@ -558,16 +563,12 @@ function TransferDialog({ mode, accounts, onClose, onDone }: { mode: null | 'dep
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
         <div className="space-y-3 text-sm">
           <label className="block space-y-1"><span className="font-semibold">จาก</span>
-            <select className={fieldCls} value={fromId} onChange={(e) => setFromId(e.target.value)}>
-              <option value="">— เลือกบัญชี —</option>
-              {fromList.map((a) => <option key={a.id} value={a.id}>{a.name} (คงเหลือ {formatCurrency(a.balance)})</option>)}
-            </select>
+            <SearchableSelect value={fromId} onChange={setFromId} placeholder="— เลือกบัญชี —" testId="transfer-from"
+              options={fromList.map((a) => ({ value: a.id, label: a.name, hint: `คงเหลือ ${formatCurrency(a.balance)}` }))} />
           </label>
           <label className="block space-y-1"><span className="font-semibold">ไปที่</span>
-            <select className={fieldCls} value={toId} onChange={(e) => setToId(e.target.value)}>
-              <option value="">— เลือกบัญชี —</option>
-              {toList.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
+            <SearchableSelect value={toId} onChange={setToId} placeholder="— เลือกบัญชี —" testId="transfer-to"
+              options={toList.map((a) => ({ value: a.id, label: a.name }))} />
           </label>
           <label className="block space-y-1"><span className="font-semibold">จำนวนเงิน</span>
             <Input type="number" inputMode="decimal" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
@@ -645,14 +646,12 @@ function ExpenseDialog({ open, today, accounts, categories, onClose, onDone }: {
         <DialogHeader><DialogTitle>บันทึกค่าใช้จ่าย</DialogTitle></DialogHeader>
         <div className="space-y-3 text-sm">
           <label className="block space-y-1"><span className="font-semibold">หมวดค่าใช้จ่าย</span>
-            <select className={fieldCls} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            <SearchableSelect value={categoryId} onChange={setCategoryId} testId="expense-category"
+              options={categories.map((c) => ({ value: c.id, label: c.name }))} />
           </label>
           <label className="block space-y-1"><span className="font-semibold">จ่ายจาก</span>
-            <select className={fieldCls} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-              {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} (คงเหลือ {formatCurrency(a.balance)})</option>)}
-            </select>
+            <SearchableSelect value={accountId} onChange={setAccountId} testId="finance-account"
+              options={accounts.map((a) => ({ value: a.id, label: a.name, hint: `คงเหลือ ${formatCurrency(a.balance)}` }))} />
           </label>
           <div className="grid grid-cols-2 gap-2">
             <label className="block space-y-1"><span className="font-semibold">จำนวนเงิน</span>
@@ -717,9 +716,8 @@ function OwnerDialog({ open, accounts, onClose, onDone }: { open: boolean; accou
             <Button variant={kind === 'DRAW' ? 'default' : 'outline'} onClick={() => setKind('DRAW')}>ถอนใช้ส่วนตัว</Button>
           </div>
           <label className="block space-y-1"><span className="font-semibold">บัญชี</span>
-            <select className={fieldCls} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-              {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} (คงเหลือ {formatCurrency(a.balance)})</option>)}
-            </select>
+            <SearchableSelect value={accountId} onChange={setAccountId} testId="finance-account"
+              options={accounts.map((a) => ({ value: a.id, label: a.name, hint: `คงเหลือ ${formatCurrency(a.balance)}` }))} />
           </label>
           <label className="block space-y-1"><span className="font-semibold">จำนวนเงิน</span>
             <Input type="number" inputMode="decimal" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />

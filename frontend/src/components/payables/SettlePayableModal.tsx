@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { useState, useEffect, useRef } from 'react';
 import { CheckCircle2, Receipt, CreditCard, Wallet, Banknote, ShieldAlert, CheckSquare, Square, Tag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -389,17 +390,13 @@ export function SettlePayableModal({
             {paymentMethod === 'TRANSFER' && bankAccounts.length > 0 && (
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700">โอนจากบัญชีร้าน:</label>
-                <select
+                <SearchableSelect
+                  ariaLabel="โอนจากบัญชีร้าน"
+                  testId="settle-bank"
                   value={selectedBankId}
-                  onChange={(e) => setSelectedBankId(e.target.value)}
-                  className="w-full h-10 px-3 text-sm bg-slate-50 border border-slate-200 rounded-lg font-medium text-slate-800"
-                >
-                  {bankAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.bankName} - {acc.accountNumber} ({acc.accountName})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedBankId}
+                  options={bankAccounts.map((acc) => ({ value: acc.id, label: `${acc.bankName} - ${acc.accountNumber}`, hint: acc.accountName }))}
+                />
               </div>
             )}
 

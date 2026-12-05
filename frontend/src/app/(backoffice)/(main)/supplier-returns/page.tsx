@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { ROW_NAV_CLASS, useRowNav } from "@/lib/use-row-nav";
 import { useState, useEffect } from 'react';
 import { Plus, Search, FileText, Trash2, ShieldAlert, CheckCircle2, Receipt, ArrowLeftRight, Eye, RefreshCw, Pencil, RotateCcw } from 'lucide-react';
@@ -334,16 +335,15 @@ export default function SupplierReturnsPage() {
             </div>
 
             <div className="flex items-center gap-2 w-full md:w-auto">
-              <select
-                value={selectedSupplierFilter}
-                onChange={(e) => setSelectedSupplierFilter(e.target.value)}
-                className="h-10 px-3 text-sm sm:text-sm bg-slate-50 border border-slate-200 rounded-lg font-medium text-slate-700 w-full md:w-56"
-              >
-                <option value="ALL">ผู้จำหน่ายทั้งหมด</option>
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
+              <SearchableSelect
+                ariaLabel="ผู้จำหน่าย"
+                testId="supplier-returns-supplier"
+                className="w-full md:w-56"
+                value={selectedSupplierFilter === 'ALL' ? '' : selectedSupplierFilter}
+                onChange={(v) => setSelectedSupplierFilter(v || 'ALL')}
+                emptyLabel="ผู้จำหน่ายทั้งหมด"
+                options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
+              />
 
               <select
                 value={statusFilter}

@@ -21,6 +21,7 @@ import {
 import { PoSupplierStep } from './PoSupplierStep';
 import { PoItemsGrid } from './PoItemsGrid';
 import { PoSupplierCatalogDialog } from './PoSupplierCatalogDialog';
+import { sortByName } from '@shared/option-sort';
 import {
   num, parseBillDiscount, rowError, rowLine, rowsFromPoItems, toApiItems, withTrailingBlank,
   type PoGridProduct, type PoGridRow,
@@ -166,7 +167,7 @@ export function PoCreateView({
     }
   };
 
-  const filteredSuppliers = suppliers.filter(s =>
+  const filteredSuppliers = sortByName(suppliers, (s) => ({ label: s.name })).filter(s =>
     s.name.toLowerCase().includes(searchSupplier.toLowerCase()) ||
     (s.phone && s.phone.includes(searchSupplier))
   );

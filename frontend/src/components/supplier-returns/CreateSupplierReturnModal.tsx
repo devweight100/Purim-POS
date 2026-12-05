@@ -41,6 +41,7 @@ import { SupplierReturnNote } from '@/lib/types';
 import { formatQty, isValidQty, parseQty, qtyInputMode, qtyStep, roundQty, useAllowDecimalQty } from '@/lib/qty';
 import { useProductStore } from '@/lib/store/product-store';
 import { usePosDataDemand } from '@/lib/pos-data-policy';
+import { sortByName } from '@shared/option-sort';
 
 /** Product groups shown per request of the create-return dialog (more on "แสดงเพิ่ม"). */
 const GROUP_PAGE = 50;
@@ -522,7 +523,7 @@ export function CreateSupplierReturnModal({
               <span>1. เลือกบริษัทผู้จำหน่าย (ยึดตามคู่ค้า):</span>
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {suppliers.map((s) => (
+              {sortByName(suppliers, (s) => ({ label: s.name })).map((s) => (
                 <button
                   key={s.id}
                   type="button"

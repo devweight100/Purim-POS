@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { BACKEND_URL } from './env';
 
 export type Account = { username: string; defaultPassword: string; password: string; pin: string };
@@ -127,4 +127,40 @@ export async function approveExportPin(page: import('@playwright/test').Page, pi
   await input.fill(pin);
   await input.press('Enter');
   await dlg.waitFor({ state: 'hidden' });
+}
+
+/** The text box of a type-to-pick dropdown (SearchableSelect, docs/searchable-pickers.md): the box itself or inside it. */
+async function comboOf(loc: Locator): Promise<Locator> {
+  return (await loc.evaluate((el) => el.getAttribute('role') === 'combobox')) ? loc : loc.getByRole('combobox');
+}
+
+/** The open list of a type-to-pick dropdown (it floats in the dialog / page, not inside the box). */
+async function comboList(input: Locator): Promise<Locator> {
+  const id = await input.getAttribute('aria-controls');
+  return input.page().locator(`[id="${id}"]`);
+}
+
+/**
+ * Picks `text` in a type-to-pick dropdown (SearchableSelect): click the box, type the text (a string narrows the
+ * list), click the first choice whose text contains it. `loc` = the box (getByLabel) or its wrapper (getByTestId).
+ */
+export async function pickOption(loc: Locator, text: string | RegExp) {
+  const input = await comboOf(loc);
+  await input.click();
+  if (typeof text === 'string') await input.fill(text);
+  const list = await comboList(input);
+  await list.getByRole('option').filter({ hasText: text }).first().click();
+  await expect(list).toBeHidden();
+}
+
+/** The choices of a type-to-pick dropdown, in the order shown (opens the list, reads it, closes it with Esc). */
+export async function comboOptions(loc: Locator): Promise<string[]> {
+  const input = await comboOf(loc);
+  await input.click();
+  const list = await comboList(input);
+  await expect(list).toBeVisible();
+  const texts = await list.getByRole('option').allInnerTexts();
+  await input.press('Escape');
+  await expect(list).toBeHidden();
+  return texts.map((t) => t.replace(/\s+/g, ' ').trim());
 }

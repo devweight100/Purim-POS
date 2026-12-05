@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { useState, useEffect, useMemo } from 'react';
 import { bangkokDayKey, DAY_MS } from '@shared/bangkok-date';
 import Link from 'next/link';
@@ -418,18 +419,15 @@ export default function ShiftsHistoryPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-btn w-full md:w-auto">
-          <select
-            value={userFilter}
-            onChange={(e) => setUserFilter(e.target.value)}
-            className="h-10 px-3 text-sm bg-slate-50 border border-slate-200 rounded-lg font-medium text-slate-700 outline-none focus:border-indigo-500"
-          >
-            <option value="ALL">แคชเชียร์ทุกคน {uniqueCashiers.length > 0 ? `(${uniqueCashiers.length})` : ''}</option>
-            {uniqueCashiers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+          <SearchableSelect
+            ariaLabel="แคชเชียร์"
+            testId="shifts-cashier"
+            className="w-52"
+            value={userFilter === 'ALL' ? '' : userFilter}
+            onChange={(v) => setUserFilter(v || 'ALL')}
+            emptyLabel={`แคชเชียร์ทุกคน ${uniqueCashiers.length > 0 ? `(${uniqueCashiers.length})` : ''}`}
+            options={uniqueCashiers.map((c) => ({ value: c.id, label: c.name }))}
+          />
 
           <select
             value={dateFilter}

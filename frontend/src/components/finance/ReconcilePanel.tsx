@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { bangkokDayKey, bangkokDayStart, DAY_MS } from '@shared/bangkok-date';
@@ -8,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import { Landmark, Upload } from 'lucide-react';
-import { FinAccount, fieldCls, thaiDate } from './shared';
+import { FinAccount, thaiDate } from './shared';
 
 interface Row { id: string; occurredAt: string; direction: 'IN' | 'OUT'; amount: number; type: string; note?: string }
 interface State {
@@ -105,9 +106,8 @@ export function ReconcilePanel({ accounts, onChanged }: { accounts: FinAccount[]
         <p className="text-sm text-slate-500">ติ๊กรายการที่เห็นใน statement จริง (หรืออัปโหลดไฟล์ CSV ให้ระบบจับคู่ให้) แล้วเทียบยอดคงเหลือ — ส่วนต่างเช่นค่าธรรมเนียม/ดอกเบี้ยบันทึกเป็นรายการปรับยอดได้</p>
       </div>
       <div className="grid sm:grid-cols-4 gap-2 text-sm">
-        <select className={fieldCls} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-          {banks.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
+        <SearchableSelect ariaLabel="บัญชีธนาคาร" value={accountId} onChange={setAccountId} testId="reconcile-account"
+          options={banks.map((a) => ({ value: a.id, label: a.name }))} />
         <Input type="date" value={statementDate} onChange={(e) => setStatementDate(e.target.value)} title="วันที่ของยอดคงเหลือใน statement" />
         <Input type="number" step="0.01" value={statementBalance} onChange={(e) => setStatementBalance(e.target.value)} placeholder="ยอดคงเหลือตาม statement" />
         <label className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 cursor-pointer text-slate-600 hover:bg-slate-50">

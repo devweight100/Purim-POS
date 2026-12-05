@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
@@ -418,17 +419,15 @@ export function SupplierExcelDialog({
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1">
                   <span className="text-xs font-semibold text-slate-700">กรองผู้จำหน่าย</span>
-                  <select
-                    aria-label="กรองผู้จำหน่ายส่งออก"
-                    className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                  <SearchableSelect
+                    ariaLabel="กรองผู้จำหน่ายส่งออก"
+                    testId="supplier-excel-supplier"
+                    inputClassName="h-9"
                     value={exportFilters.supplierId || ""}
-                    onChange={(e) => setExportFilters((f) => ({ ...f, supplierId: e.target.value || undefined }))}
-                  >
-                    <option value="">ทุกผู้จำหน่าย</option>
-                    {suppliers.map((s) => (
-                      <option key={s.id} value={s.id}>{s.name}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => setExportFilters((f) => ({ ...f, supplierId: v || undefined }))}
+                    emptyLabel="ทุกผู้จำหน่าย"
+                    options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
+                  />
                 </label>
 
                 <label className="block space-y-1">

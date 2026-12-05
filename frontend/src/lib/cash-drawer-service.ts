@@ -252,3 +252,44 @@ export async function kickCashDrawer(options?: {
     output: 'ส่งคำสั่งผ่านไดรเวอร์เครื่องพิมพ์' 
   };
 }
+
+/**
+ * Does this payment put cash into the drawer? (owner 2026-12-05, docs/pos-switch-drawer-member-change.md): only a CASH
+ * line with money opens the drawer. A transfer / QR / card / credit sale never does (a QR sale used to record its total
+ * as "cash received" and opened the drawer); a split bill opens it for its cash part.
+ */
+export function paymentTakesCash(payments: readonly { method: string; amount: number }[]): boolean {
+  return payments.some((p) => p.method === 'CASH' && Number(p.amount) > 0);
+}
+
+/**
+ * Open the drawer after money was taken, when it was cash and the "เตะเปิดลิ้นชักอัตโนมัติเมื่อรับเงินสด" setting of
+ * this machine is on. Returns whether the drawer was asked to open.
+ */
+export function kickDrawerForCashIn(payments: readonly { method: string; amount: number }[], reason: string): boolean {
+  if (!paymentTakesCash(payments)) return false;
+  if (!getCashDrawerConfig().openOnCashPayment) return false;
+  kickCashDrawer({ reason }).catch(() => undefined);
+  return true;
+}
+
+/**
+ * A cash debt payment opens THIS machine's drawer when the money goes into this machine's drawer: taken on the POS
+ * (its own shift), or in the back office into an open shift of this same terminal. "ไม่เข้ากะ" (to the safe) or
+ * another machine's shift never opens it (owner 2026-12-05).
+ */
+export function debtCashGoesToThisDrawer(opts: {
+  method: string;
+  amount: number;
+  /** back office: the shift picker is shown */
+  chooseShift: boolean;
+  /** chosen shift id, or 'NONE' */
+  shiftChoice?: string;
+  openShifts?: readonly { id: string; terminalId: string | null }[] | null;
+  terminalId: string;
+}): boolean {
+  if (opts.method !== 'CASH' || !(Number(opts.amount) > 0)) return false;
+  if (!opts.chooseShift) return true;
+  const shift = (opts.openShifts || []).find((s) => s.id === opts.shiftChoice);
+  return !!shift && !!shift.terminalId && shift.terminalId === opts.terminalId;
+}

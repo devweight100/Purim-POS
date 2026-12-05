@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch, api } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
@@ -118,9 +119,8 @@ export function ReturnItemsDialog({ orderId, onClose, onDone }: { orderId: strin
             </div>
             {method === 'CASH' && <p className="text-xs text-slate-500">{currentShift?.id ? 'จ่ายเงินสดจากลิ้นชักของกะที่เปิดอยู่' : 'ยังไม่ได้เปิดกะ — เปิดกะที่หน้าขายก่อนคืนเงินสด'}</p>}
             {method === 'TRANSFER' && (
-              <select className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm" value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)}>
-                {banks.map((b) => <option key={b.id} value={b.id}>โอนจาก {b.bankName} {b.accountNumber}</option>)}
-              </select>
+              <SearchableSelect ariaLabel="โอนคืนจากบัญชี" value={bankAccountId} onChange={setBankAccountId} testId="return-bank"
+                options={banks.map((b) => ({ value: b.id, label: `โอนจาก ${b.bankName}`, hint: b.accountNumber }))} />
             )}
             <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="เหตุผล เช่น ลูกค้าซื้อเกิน, สินค้าไม่ตรงรุ่น" />
             <div className="flex justify-between rounded-xl bg-amber-50 border border-amber-200 p-3 font-semibold">

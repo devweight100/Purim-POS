@@ -15,6 +15,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { receiptOptionsInputError } from '../../../shared/src/receipt-options';
+import { POS_CHANGE_SCREEN_MAX_SECONDS } from '../../../shared/src/pos-change-screen';
 
 /** Decimal columns come back from GET as strings ("0.01"); the settings page sends them back as-is. */
 const toNumber = ({ value }: { value: unknown }) =>
@@ -115,6 +116,13 @@ export class UpdateSettingsDto {
   @IsBoolean({ message: 'การเปิด/ปิดหน้าเลือกสมาชิกหลังรับชำระเงินไม่ถูกต้อง' })
   posPickMemberAfterSale?: boolean;
 
+  /** POS: seconds the success / change screen stays before it closes by itself (0 = never; shared/src/pos-change-screen.ts). */
+  @ValidateIf((o) => o.posChangeScreenSeconds !== undefined)
+  @IsInt({ message: 'เวลาแสดงหน้าต่างเงินทอนต้องเป็นจำนวนวินาที' })
+  @Min(0, { message: 'เวลาแสดงหน้าต่างเงินทอนต้องอยู่ระหว่าง 0-120 วินาที' })
+  @Max(POS_CHANGE_SCREEN_MAX_SECONDS, { message: 'เวลาแสดงหน้าต่างเงินทอนต้องอยู่ระหว่าง 0-120 วินาที' })
+  posChangeScreenSeconds?: number;
+
   /** What slips / A4 documents show ({ slip: { showAddress: false, ... }, a4: {...} }); null = defaults. */
   @ValidateIf((o) => o.receiptOptions !== undefined)
   @ValidateBy({
@@ -136,5 +144,5 @@ export const SETTINGS_FIELDS = [
   'storeName', 'branchName', 'storePhone', 'storeAddress', 'storeEmail', 'logoUrl', 'qrImageUrl', 'qrLabel',
   'taxId', 'receiptHeader', 'receiptFooter', 'vatRate', 'vatEnabled', 'pointsPerBaht', 'pointValue',
   'lowStockThreshold', 'allowDecimalQty', 'cashMovementApprovalLimit', 'loyaltyConfig',
-  'receiptOptions', 'supplierDocNameMode', 'posAskCustomerAtStart', 'walkInLevelNeedsDiscount', 'posPickMemberAfterSale', 'dashboardDueDays',
+  'receiptOptions', 'supplierDocNameMode', 'posAskCustomerAtStart', 'walkInLevelNeedsDiscount', 'posPickMemberAfterSale', 'posChangeScreenSeconds', 'dashboardDueDays',
 ] as const;
