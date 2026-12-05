@@ -18,6 +18,7 @@ Where it is used:
 - **List screen:** the bottom bar (`PosListLayout`).
   - The button group is `flex-1` so the switch stays on the same row.
   - The words "ทัชสกรีน / รายการ" show only from `2xl` (1536 px). Below that only the icons and the tooltip show.
+  - The "ซิงค์ 12:34:56" text of the F5 button also shows only from `2xl`; the time stays in its tooltip. A long "ดูบิลพัก · ออนไลน์ N" label no longer pushes the bar to two lines.
   - The bar is one line at 1093, 1366 and 1920 px. Before, the dropdown took a second line at every size.
 
 ## 2. Cash drawer: only cash opens it
@@ -58,7 +59,11 @@ What is specific to start mode:
 - Enter on an empty search, Esc, or closing the window = ลูกค้าทั่วไป ราคาปลีก. Alt+1..5 = a walk-in level; level 2-5 still needs the right when `walkInLevelNeedsDiscount` is on.
 - A product scan = walk-in retail plus the product. A member card scan = that member.
 - An unknown code is shown in the search, with a notice (`pos-start-no-member`).
-- A scanner's first key can land in the search a moment before the rest. `startDialogScan` (in `use-pos-controller.ts`) joins it back on, as `memberPickerScan` already did.
+- A scanner's first keys (up to `START_SCAN_PREFIX_MAX` = 6) can land in the search a moment before the rest, on a busy page right after the dialog opens or while the catalogue renders. `startDialogScan` (in `use-pos-controller.ts`) joins them back on, also while it waits for the catalogue. It only does this when the whole code is an exact product / member code; `memberPickerScan` does the same for one key.
+- The member list draws at most 60 rows (`MAX_MEMBER_ROWS`), with a note "แสดง X จาก Y · พิมพ์ ... เพื่อค้นหาเพิ่ม" (`pos-member-more`).
+  - Every key typed into the search re-renders the list, and at the start of a bill a scanner types its whole code there.
+  - Drawing every member of a big shop made each key slow enough to cut a scan in two.
+  - The old start dialog drew 6 rows.
 
 ## 4. Change screen time
 
