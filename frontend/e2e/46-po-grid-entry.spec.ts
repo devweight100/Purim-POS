@@ -211,7 +211,7 @@ test('product form: category is a searchable dropdown (type, ↓/Enter, Esc keep
   const box = page.locator('#product-form-category');
   await box.click();
   await page.keyboard.type(`ท่อ`);
-  const opts = page.getByTestId('product-form-category-box').getByRole('option');
+  const opts = page.getByTestId('product-form-category-box-list').getByRole('option'); // the list floats in the dialog (portal)
   await expect(opts.filter({ hasText: TAG })).toHaveCount(2);
   // Esc closes only the list
   await page.keyboard.press('Escape');
