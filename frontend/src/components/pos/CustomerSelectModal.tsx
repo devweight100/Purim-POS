@@ -41,6 +41,12 @@ interface CustomerSelectModalProps {
 
 /** search box of the picker (focus rescue, scans) */
 const SEARCH_ID = MEMBER_SEARCH_ID;
+/**
+ * Rows drawn at most (typing narrows the list). Every key typed into the search re-renders the list, and at the start
+ * of a bill a scanner types its whole code there: drawing every member of a big shop made each key slow enough to cut
+ * a scan in two.
+ */
+const MAX_MEMBER_ROWS = 60;
 
 export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, start }: CustomerSelectModalProps) {
   const [search, setSearch] = useState('');
@@ -201,13 +207,14 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, st
   }, [open, startMode]);
 
   // keyboard: ↑/↓ in the search box moves the highlight, Enter picks it (docs/pos-keyboard-scan.md)
-  const hiIndex = Math.min(hi, Math.max(0, filtered.length - 1));
+  const rows = filtered.length > MAX_MEMBER_ROWS ? filtered.slice(0, MAX_MEMBER_ROWS) : filtered;
+  const hiIndex = Math.min(hi, Math.max(0, rows.length - 1));
   const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      if (!filtered.length) return;
+      if (!rows.length) return;
       e.preventDefault();
-      const next = (hiIndex + (e.key === 'ArrowDown' ? 1 : -1) + filtered.length) % filtered.length;
+      const next = (hiIndex + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
       setHi(next);
       setHiMoved(true);
       document.querySelector(`[data-customer-row="${next}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -215,7 +222,7 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, st
       e.preventDefault();
       if (e.repeat) return;
       // Enter picks the highlighted member once something was typed or the highlight was moved
-      if (filtered.length && (search.trim() || hiMoved)) handleSelect(filtered[hiIndex]);
+      if (rows.length && (search.trim() || hiMoved)) handleSelect(rows[hiIndex]);
       // start of bill: Enter on an empty search = ลูกค้าทั่วไป ราคาปลีก
       else if (start && !search.trim()) handleWalkIn(1);
       else if (start) toast.error(`ไม่พบสมาชิก "${search.trim()}"`);
@@ -336,7 +343,7 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, st
                 className="flex-1 min-h-0 border border-slate-200 rounded-xl overflow-y-auto overflow-x-hidden bg-white divide-y divide-slate-200/80"
                 data-testid="pos-member-list"
               >
-                {filtered.map((c, idx) => {
+                {rows.map((c, idx) => {
                   const isCompany = c.type === 'COMPANY';
                   const isSelected = cart.customerId === c.id;
                   const isHi = idx === hiIndex && (!!search.trim() || hiMoved);
@@ -383,6 +390,12 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, st
                     </div>
                   );
                 })}
+
+                {filtered.length > rows.length && (
+                  <div className="px-4 py-2.5 text-center text-xs text-slate-500" data-testid="pos-member-more">
+                    แสดง {rows.length.toLocaleString()} จาก {filtered.length.toLocaleString()} รายการ · พิมพ์ชื่อ เบอร์โทร หรือรหัสสมาชิกเพื่อค้นหาเพิ่ม
+                  </div>
+                )}
 
                 {loadError && (
                   <LoadErrorState message={loadError} onRetry={() => void reloadData()} className="m-3" />

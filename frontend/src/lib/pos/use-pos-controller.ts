@@ -36,6 +36,8 @@ import { START_DIALOG_SCAN_EVENT } from './member-scan';
 /** a scan in the start dialog while the catalogue is still loading waits up to 40 x 200 ms for it */
 const START_SCAN_WAIT_MS = 200;
 const START_SCAN_WAIT_TRIES = 40;
+/** at most this many first keys of a scan left in the start dialog's search are joined back (startDialogScan) */
+const START_SCAN_PREFIX_MAX = 6;
 
 /**
  * After the payment dialog closed: back to standby (focus on the scan box) once the dialog's own focus return is
@@ -181,12 +183,14 @@ export function usePosController(variant: PosVariant) {
 
   /** A scan while the start-of-bill dialog is open; true when used up here (a product goes on to the cart flow). */
   const startDialogScan = (raw: string, tries = 0): boolean => {
-    // the dialog is the member picker (its search box): a scanner's first key can come a moment before the rest and
-    // stay in that search, as in memberPickerScan; rejoin it when only the whole code is a product / member
+    // the dialog is the member picker (its search box): a scanner's first keys can come a moment before the rest (a
+    // busy page right after the dialog opened, the catalogue still rendering) and stay in that search, as in
+    // memberPickerScan; rejoin them when only the whole code is a product / member (an exact code: never a guess)
     const search = document.getElementById(MEMBER_SEARCH_ID) as HTMLInputElement | null;
-    const typed = tries === 0 ? search?.value || '' : '';
+    // (also on a retry while the catalogue loads: the first keys wait in the search meanwhile)
+    const typed = search?.value || '';
     const known = (c: string) => isExactProductCode(products, c) || !!memberForScan(loadCustomers(), c);
-    const joined = typed.length === 1 && !known(raw) && known(typed + raw);
+    const joined = typed.length >= 1 && typed.length <= START_SCAN_PREFIX_MAX && !/\s/.test(typed) && !known(raw) && known(typed + raw);
     const code = joined ? typed + raw : raw;
     if (joined && search) setFieldValue(search, '');
     if (isExactProductCode(products, code)) {

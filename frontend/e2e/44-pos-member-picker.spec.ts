@@ -231,6 +231,8 @@ test('member picker: address on each row (one line, full text on hover), search 
   const { ctx, page } = await posPage(browser, false);
   await page.keyboard.press('Control+m');
   await expect(picker(page)).toBeVisible();
+  // a big list draws its first rows only (CustomerSelectModal MAX_MEMBER_ROWS): find the member by its code
+  await pickerSearch(page).fill(M1.code);
   const row = picker(page).locator('[data-customer-row]').filter({ hasText: M1.name });
   await row.scrollIntoViewIfNeeded();
   const addr = row.getByTestId('pos-member-address');
@@ -246,6 +248,7 @@ test('member picker: address on each row (one line, full text on hover), search 
   expect(oneLine).toEqual({ ellipsis: true, nowrap: true, cut: true });
 
   // search by address
+  await pickerSearch(page).fill('');
   await pickerSearch(page).pressSequentially(`มิตรภาพ ต.ในเมือง`, { delay: 40 });
   await expect(picker(page).locator('[data-customer-row]')).toHaveCount(1);
   await expect(picker(page).locator('[data-customer-row]')).toContainText(M2.name);
