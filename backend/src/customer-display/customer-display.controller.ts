@@ -30,7 +30,11 @@ export class MediaUploadInterceptor implements NestInterceptor {
         if (code === 'LIMIT_FILE_SIZE') return reject(new PayloadTooLargeException('ไฟล์ต้องไม่เกิน 100MB'));
         // multer errors and a request that ended early (aborted / truncated body: busboy "Unexpected end of form")
         // are the client's problem, not a 500
-        if (err instanceof multer.MulterError || err instanceof Error) return reject(new BadRequestException('อัปโหลดไฟล์ไม่สำเร็จ ลองใหม่อีกครั้ง'));
+        // server-side failures (EACCES / ENOSPC on the media dir) stay 500 so they point at the server
+        const msg = err instanceof Error ? err.message : '';
+        const clientSide = err instanceof multer.MulterError || code === 'ECONNRESET' || code === 'ECONNABORTED'
+          || /unexpected end of form|aborted|malformed part header|multipart: boundary not found/i.test(msg);
+        if (clientSide) return reject(new BadRequestException('อัปโหลดไฟล์ไม่สำเร็จ ลองใหม่อีกครั้ง'));
         reject(err);
       });
     })).pipe(mergeMap(() => next.handle()));
