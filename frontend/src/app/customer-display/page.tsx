@@ -8,7 +8,7 @@ import { CartView } from '@/components/customer-display/CartView';
 import { PaymentView } from '@/components/customer-display/PaymentView';
 import { ThanksView } from '@/components/customer-display/ThanksView';
 
-/** Renders whatever snapshot the cashier page last published (docs/android-dual-screen-pos.md). Before the first one: idle. */
+/** Renders whatever snapshot the cashier page last published (docs/android-pos.md). Before the first one: idle. */
 export default function CustomerDisplayPage() {
   const [snap, setSnap] = useState<DisplaySnapshot | null>(null);
   useEffect(() => subscribeSnapshots(setSnap), []);

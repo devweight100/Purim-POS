@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { deflateSync } from 'node:zlib';
-import { ADMIN, CASHIER } from './env';
+import { ADMIN, CASHIER, FRONTEND_URL } from './env';
 import { api, apiLogin, uiLogin } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 
@@ -151,6 +151,25 @@ test.describe('admin', () => {
     await page.keyboard.press('Enter');
     await expect(rows(page)).toHaveCount(1);
     expect(await names(page)).toEqual([NAME_B]);
+  });
+
+  test('a 15 MB MP4 through the Next proxy arrives whole (proxyClientMaxBodySize)', async () => {
+    const token = await apiLogin(ADMIN);
+    // ISO-BMFF header with an allowed major brand, then padding: enough for the server's sniff, large enough to pass 10 MB
+    const size = 15 * 1024 * 1024;
+    const buf = Buffer.alloc(size, 0x5a);
+    Buffer.from([0, 0, 0, 0x18]).copy(buf, 0);
+    buf.write('ftypmp42', 4, 'latin1');
+    buf.writeUInt32BE(0, 12);
+    buf.write('mp42isom', 16, 'latin1');
+    const body = new FormData();
+    body.append('file', new Blob([new Uint8Array(buf)], { type: 'video/mp4' }), `ใหญ่-${TAG}.mp4`);
+    const res = await fetch(`${FRONTEND_URL}/api/customer-display/media`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const created = (await res.json()) as { id: string; kind: string; sizeBytes: number };
+    expect(created.kind).toBe('VIDEO');
+    expect(created.sizeBytes).toBe(size);
+    await api('DELETE', `/customer-display/media/${created.id}`, token);
   });
 
   test('layout at the owner window sizes', async ({ page }) => {

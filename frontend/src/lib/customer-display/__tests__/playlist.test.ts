@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DisplayAd } from '../protocol';
 import type { DisplayMediaItem } from '../media-service';
-import { buildAds, nextAdIndex } from '../playlist';
+import { buildAds, nextAdIndex, playlistKey, RETRY_FAILED_MS, scheduleFailedRetry } from '../playlist';
 
 const ad = (id: string): DisplayAd => ({ id, kind: 'IMAGE', url: `/${id}`, durationSec: 8 });
 const items = [ad('a'), ad('b'), ad('c')];
@@ -36,5 +36,32 @@ describe('buildAds', () => {
       idleSec: 45,
       duringSale: false,
     });
+  });
+});
+
+describe('failed ad recovery', () => {
+  it('playlistKey changes with ids, urls and order only', () => {
+    expect(playlistKey(items)).toBe(playlistKey([ad('a'), ad('b'), ad('c')]));
+    expect(playlistKey(items)).not.toBe(playlistKey([ad('a'), ad('b')]));
+    expect(playlistKey(items)).not.toBe(playlistKey([ad('b'), ad('a'), ad('c')]));
+    expect(playlistKey([ad('a')])).not.toBe(playlistKey([{ ...ad('a'), url: '/other' }]));
+  });
+  it('retries failed ads after the timeout, and can be cancelled', () => {
+    vi.useFakeTimers();
+    try {
+      const clear = vi.fn();
+      scheduleFailedRetry(true, clear, RETRY_FAILED_MS);
+      vi.advanceTimersByTime(RETRY_FAILED_MS - 1);
+      expect(clear).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(clear).toHaveBeenCalledTimes(1);
+      const cancelled = vi.fn();
+      scheduleFailedRetry(true, cancelled, RETRY_FAILED_MS)();
+      scheduleFailedRetry(false, cancelled, RETRY_FAILED_MS);
+      vi.advanceTimersByTime(RETRY_FAILED_MS * 2);
+      expect(cancelled).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

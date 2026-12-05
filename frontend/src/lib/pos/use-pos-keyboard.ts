@@ -38,13 +38,13 @@ interface PosKeyboardOptions {
   scannerInputRef: RefObject<HTMLInputElement | null>;
 }
 
+/** Marks the POS product search box (both layouts): with it empty, Enter / Esc may go to the member panel. */
+const PRODUCT_SEARCH_ATTR = 'data-pos-product-search';
+
 /**
  * What the page looked like when the last key was pressed, taken in the capture phase before any field / the scan box
  * handled it (the scan box empties itself on Enter, so its value is gone by the time the bubble phase runs).
  */
-/** Marks the POS product search box (both layouts): with it empty, Enter / Esc may go to the member panel. */
-const PRODUCT_SEARCH_ATTR = 'data-pos-product-search';
-
 interface KeyContext {
   key: string;
   /** text of the focused scan box / product search box, else of the scan box; null = another field has the focus */

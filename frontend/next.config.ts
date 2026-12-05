@@ -17,6 +17,10 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_BUILD_INFO: JSON.stringify(buildInfo()),
   },
+  // Ad uploads go /api/customer-display/media -> rewrite -> backend (default cap 100 MB, CUSTOMER_DISPLAY_MAX_UPLOAD_BYTES).
+  // proxy.ts runs for /api/*, and Next buffers proxied request bodies up to this limit (default 10 MB) and silently
+  // truncates the rest, so it must stay above the backend cap. Raise both together.
+  experimental: { proxyClientMaxBodySize: '110mb' },
   distDir: process.env.PURIM_BUILD_DIR || '.next',
   // Business calculations shared with the backend live in ../shared (imported as @shared/*, see
   // tsconfig.json). The repo root is the project root so Turbopack compiles those files too.

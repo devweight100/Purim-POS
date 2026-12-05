@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { DisplayAd } from '@/lib/customer-display/protocol';
-import { nextAdIndex } from '@/lib/customer-display/playlist';
+import { nextAdIndex, playlistKey as keyOf, scheduleFailedRetry, RETRY_FAILED_MS } from '@/lib/customer-display/playlist';
 
 /**
- * Loops the playlist: images for their duration, videos (muted) until they end. An ad that fails to load is skipped
- * (until the page reloads); with nothing playable `fallback` is shown. A playlist change keeps the current ad playing
+ * Loops the playlist: images for their duration, videos (muted) until they end. An ad that fails to load is skipped,
+ * then retried when the playlist changes or after RETRY_FAILED_MS (a server restart must not blank an ad for good); with nothing playable `fallback` is shown. A playlist change keeps the current ad playing
  * while it is still in the list. A single playable ad stays up (image) or loops (video).
  */
 export function AdPlayer({
@@ -23,6 +23,17 @@ export function AdPlayer({
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
   const [tick, setTick] = useState(0);
+
+  // a changed playlist (ids / urls) gives every ad a fresh chance; failures also expire on their own
+  const playlistKey = keyOf(items);
+  const [seenKey, setSeenKey] = useState(playlistKey);
+  if (seenKey !== playlistKey) {
+    setSeenKey(playlistKey);
+    if (failed.size > 0) setFailed(new Set());
+  }
+  useEffect(() => {
+    return scheduleFailedRetry(failed.size > 0, () => setFailed(new Set()), RETRY_FAILED_MS);
+  }, [failed]);
 
   let index = items.findIndex((a) => a.id === currentId && !failed.has(a.id));
   if (index < 0) index = nextAdIndex(items, -1, failed) ?? -1;

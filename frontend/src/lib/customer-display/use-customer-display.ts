@@ -37,11 +37,24 @@ export const useDisplayMemberStore = create<DisplayMemberState>((set) => ({
   setLastEvent: (lastEvent) => set({ lastEvent }),
 }));
 
+type ProductList = ReturnType<typeof useProductStore.getState>['products'];
+let thumbCache: { list: ProductList; map: Map<string, string | null> } | null = null;
+
+/** id / sku -> cover thumbnail, rebuilt only when the product list identity changes (not per cart line). */
 function thumbOf(productId: string): string | null {
-  const p = useProductStore.getState().products.find((x) => x.id === productId || x.sku === productId);
-  const images = p?.images ?? [];
-  const cover = images.find((im) => im.isCover) ?? images[0];
-  return cover?.thumbUrl ?? null;
+  const list = useProductStore.getState().products;
+  if (!thumbCache || thumbCache.list !== list) {
+    const map = new Map<string, string | null>();
+    for (const p of list) {
+      const images = p.images ?? [];
+      const thumb = (images.find((im) => im.isCover) ?? images[0])?.thumbUrl ?? null;
+      map.set(p.id, thumb);
+    }
+    // a SKU only answers when no product has that id (same precedence as the old find)
+    for (const p of list) if (!map.has(p.sku)) map.set(p.sku, map.get(p.id) ?? null);
+    thumbCache = { list, map };
+  }
+  return thumbCache.map.get(productId) ?? null;
 }
 
 /** Member picked by the cashier in the normal picker, when the display flow has not set one. */

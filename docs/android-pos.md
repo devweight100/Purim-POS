@@ -226,6 +226,8 @@ The iMin helper is kept after a 3 s `onConnected` timeout (no rebind until the a
 - `@media print` rules are not applied to the slip bitmap.
 - Removing all ads leaves old cache files until another ad set is published (prune never runs on an empty set).
 - First play of a not-yet-cached video streams from the server (no prefetch).
+- A main-frame load failure (`MainActivity` `onReceivedError`, e.g. the server restarting mid-use) sends the till to
+  `SetupActivity`; there is no automatic retry, the cashier re-enters / confirms the address (device checklist 8.4).
 - The update prompt can only appear in the first 20 s after start; a scan while it is up is consumed by the dialog.
 - Update: "downloading" toast shows before the check; Android status may flash when the server has no APK;
   `startChecked` is process-static.

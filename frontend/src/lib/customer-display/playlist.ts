@@ -23,3 +23,18 @@ export function buildAds(media: DisplayMediaItem[], idleSec: number, duringSale:
     .map((m) => ({ id: m.id, kind: m.kind.toLowerCase() === 'video' ? 'VIDEO' : 'IMAGE', url: m.url, durationSec: m.durationSec }));
   return { items, idleSec, duringSale };
 }
+
+/** How long a failed ad stays skipped before it is tried again. */
+export const RETRY_FAILED_MS = 60_000;
+
+/** Identity of a playlist (ids + urls, in order): a change gives every failed ad a fresh chance. */
+export function playlistKey(items: readonly DisplayAd[]): string {
+  return items.map((a) => `${a.id}|${a.url}`).join('\n');
+}
+
+/** With failed ads present, calls `clear` once after `ms`; returns the cancel function (an effect cleanup). */
+export function scheduleFailedRetry(hasFailed: boolean, clear: () => void, ms: number): () => void {
+  if (!hasFailed) return () => {};
+  const t = setTimeout(clear, ms);
+  return () => clearTimeout(t);
+}
