@@ -423,7 +423,7 @@ test('start-of-bill dialog (setting on): opens by itself on a new bill; Enter / 
     const dlg = page.getByTestId('pos-start-dialog');
     // a new empty bill: the dialog is already open (docs/pos-scan-focus-and-start-member.md)
     await expect(dlg).toBeVisible();
-    await expect(page.locator('#pos-start-search')).toBeFocused();
+    await expect(page.locator('#pos-member-search')).toBeFocused();
     await expect(dlg.getByTestId('pos-start-level-1')).toContainText('ราคาปลีก');
     await expect(dlg.getByTestId('pos-start-level-2')).toContainText('ราคาส่ง');
     await expect(dlg.getByTestId('pos-start-level-3')).toContainText('ราคาส่งพิเศษ');
@@ -453,10 +453,10 @@ test('start-of-bill dialog (setting on): opens by itself on a new bill; Enter / 
     await page.keyboard.press('Control+e');
     await expect.poll(async () => (await lines(page)).length).toBe(0);
     await expect(dlg).toBeVisible();
-    await expect(page.locator('#pos-start-search')).toBeFocused();
+    await expect(page.locator('#pos-member-search')).toBeFocused();
     // typed at a person's speed: 12 keys at 0 ms + Enter is a barcode scanner burst on the POS (docs/pos-keyboard-scan.md)
     await page.keyboard.type(M.l3.name.slice(-12), { delay: 60 });
-    await expect(dlg.getByRole('option').first()).toContainText(M.l3.name);
+    await expect(dlg.getByTestId('pos-member-list')).toContainText(M.l3.name);
     await shot(page, 'start-dialog-member-search');
     await page.keyboard.press('Enter');
     await expect(dlg).toBeHidden();
