@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { DisplaySnapshot } from '../src/lib/customer-display/protocol';
 
 /**
- * /customer-display (Android second screen, docs/android-dual-screen-pos.md): renders only the snapshots the cashier
+ * /customer-display (Android second screen, docs/android-pos.md): renders only the snapshots the cashier
  * page posts through the native bridge, never calls the API, and needs no login. The bridge is faked with
  * addInitScript; snapshots arrive as window `message` events `{ type: 'purim-display', snapshot }`.
  */

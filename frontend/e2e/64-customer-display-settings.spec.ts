@@ -5,7 +5,7 @@ import { api, apiLogin, uiLogin } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 
 /**
- * Back-office "จอลูกค้า" tab (docs/customer-display.md): ADMIN / MANAGER upload, order, switch on/off and delete the
+ * Back-office "จอลูกค้า" tab (docs/android-pos.md): ADMIN / MANAGER upload, order, switch on/off and delete the
  * ads of the customer display; idle delay and "ads during a sale" are store settings. CASHIER never sees the tab.
  * Run with CUSTOMER_DISPLAY_MEDIA_DIR set to a temp folder so uploads stay out of the install dir.
  */

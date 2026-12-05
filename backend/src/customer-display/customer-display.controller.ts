@@ -44,7 +44,7 @@ export class ReorderDto {
   @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) ids!: string[];
 }
 
-/** Back-office management of the customer-display ad playlist (docs/customer-display.md). Never exposed to the tunnel. */
+/** Back-office management of the customer-display ad playlist (docs/android-pos.md). Never exposed to the tunnel. */
 @Controller('customer-display')
 export class CustomerDisplayController {
   constructor(private readonly service: CustomerDisplayService) {}

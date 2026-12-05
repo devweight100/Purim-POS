@@ -22,7 +22,7 @@ export const isVideoKind = (kind: string) => kind.toLowerCase() === 'video';
 /** `accept` of the upload button: the same types the server accepts. */
 export const MEDIA_ACCEPT = 'image/jpeg,image/png,image/webp,video/mp4';
 
-/** Back-office calls for the customer-display ad playlist (docs/customer-display.md). */
+/** Back-office calls for the customer-display ad playlist (docs/android-pos.md). */
 export const displayMediaService = {
   list: () => apiFetch<DisplayMediaList>('/customer-display/media'),
 
