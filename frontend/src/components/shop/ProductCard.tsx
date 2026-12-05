@@ -181,7 +181,8 @@ export function ProductCard({ product, onZoom, layout: given, preview = false }:
         {layout.showPrice && (
           <p className="font-extrabold leading-tight text-emerald-800" style={{ fontSize: CARD_FONT_PX.price[layout.priceSize] }} data-testid="shop-price">
             {baht(unit.price)}
-            {layout.showUnitName && <span className="whitespace-nowrap text-base font-semibold text-slate-700"> / {unit.name}</span>}
+            {/* the space stays outside the no-wrap unit: "/ ชิ้น" moves to the next line as a whole on narrow cards */}
+            {layout.showUnitName && <> <span className="whitespace-nowrap text-base font-semibold text-slate-700">/ {unit.name}</span></>}
           </p>
         )}
         {layout.showPrice && member && member.level > 1 && unit.levelPrice === false && (

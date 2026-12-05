@@ -114,6 +114,16 @@ test('owner page: menu, keyboard, live preview, Ctrl+S saves; the shop follows; 
   await expect(shopCard(shop).getByRole('button', { name: 'ลดจำนวน' })).toHaveCount(0);
   const cols = await shop.getByTestId('shop-grid').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
   expect(cols).toBe(3);
+  // nothing in a narrow card runs past its edge (the price's "/ ใบ" wraps to the next line instead)
+  const clipped = await shop.getByTestId('shop-product').evaluateAll((cards) =>
+    cards.flatMap((c) => {
+      const edge = c.getBoundingClientRect().right;
+      return Array.from(c.querySelectorAll<HTMLElement>('h3, p, span, button'))
+        .filter((el) => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().right > edge + 0.5)
+        .map((el) => `${c.getAttribute('data-name')}: ${(el.textContent || '').trim().slice(0, 20)}`);
+    }),
+  );
+  expect(clipped).toEqual([]);
   expect(await horizontalOverflow(shop)).toEqual([]);
   await shopCard(shop).getByRole('button', { name: '+ ใส่ตะกร้า' }).click();
   await expect(shopCard(shop).getByRole('button', { name: '✓ ใส่แล้ว' })).toBeVisible();
