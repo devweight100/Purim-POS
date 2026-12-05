@@ -1048,7 +1048,7 @@ export function PosListLayout({
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F9)</span>
           </button>
 
-          <PosRefreshButton className="min-h-[44px] rounded-lg" />
+          <PosRefreshButton className="min-h-[44px] rounded-lg" clockClassName="hidden 2xl:inline" />
 
           {shiftOpen === false && onOpenShift && (
             <button

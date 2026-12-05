@@ -9,7 +9,12 @@ import { syncClock, useSyncStatus } from '@/lib/sync-status';
  * Changes made in the back office arrive by themselves within seconds; F5 forces a full reload of the catalogue,
  * customers and settings (cart, held bills and unsent bills are kept).
  */
-export function PosRefreshButton({ className = '', size = 'bar' }: { className?: string; size?: 'bar' | 'inline' }) {
+export function PosRefreshButton({ className = '', size = 'bar', clockClassName = '' }: {
+  className?: string;
+  size?: 'bar' | 'inline';
+  /** classes of the "ซิงค์ 12:34:56" text (a full bar hides it on narrow windows; the time stays in the tooltip) */
+  clockClassName?: string;
+}) {
   const lastSyncAt = useSyncStatus((s) => s.lastSyncAt);
   const refreshing = useSyncStatus((s) => s.refreshing);
   const clock = syncClock(lastSyncAt);
@@ -26,8 +31,8 @@ export function PosRefreshButton({ className = '', size = 'bar' }: { className?:
       <RefreshCw className={`h-3.5 w-3.5 text-slate-500 ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`} />
       <span className="hidden 2xl:inline">รีเฟรชข้อมูล</span>
       <span className="rounded border border-slate-300 bg-slate-50 px-1 py-0.5 font-mono text-[10px] text-slate-700">F5</span>
-      <span className="font-normal text-slate-500">ซิงค์</span>
-      <span data-testid="pos-last-sync" className="font-normal tabular-nums text-slate-500">{clock}</span>
+      <span className={`font-normal text-slate-500 ${clockClassName}`}>ซิงค์</span>
+      <span data-testid="pos-last-sync" className={`font-normal tabular-nums text-slate-500 ${clockClassName}`}>{clock}</span>
     </button>
   );
 }
