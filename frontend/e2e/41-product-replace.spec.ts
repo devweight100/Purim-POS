@@ -77,7 +77,9 @@ test('sold product: stock must be 0 first; pick a replacement by keyboard; histo
   await shots(page, 'replace-stock-not-zero');
   await dlg.getByRole('button', { name: /ไปปรับสต็อกเป็น 0/ }).click();
   await expect(page).toHaveURL(/\/inventory/);
-  await expect(page.getByRole('dialog').filter({ hasText: OLD })).toBeVisible(); // the adjustment of this product
+  // the adjustment of this product (the product picker is a type-to-pick box: the name is its value)
+  await expect(page.getByRole('dialog').filter({ has: page.locator('#adjust-product') })).toBeVisible();
+  await expect.poll(() => page.locator('#adjust-product').inputValue()).toContain(OLD);
   await page.keyboard.press('Escape');
   await api('POST', '/inventory/adjust', token, { productId: ids.old, type: 'SET', amount: 0, reason: 'ปรับก่อนลบ' });
 
