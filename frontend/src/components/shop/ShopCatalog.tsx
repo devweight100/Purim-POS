@@ -7,12 +7,13 @@ import { readShopGridState, shopCatalogRequest, shopGridSearch, toggleShopView, 
 import { shopFetch, type ShopCategory, type ShopProduct, type ShopProductPage } from '@/lib/shop/shop-api';
 import { useShopSession } from '@/lib/shop/shop-store';
 import { useShopFavorites } from '@/lib/shop/shop-favorites';
-import { ProductCard } from './ProductCard';
+import { ProductCard, SHOP_GRID_CLASS, useShopCardLayout } from './ProductCard';
 import { ImageZoom, type ZoomTarget } from './ImageZoom';
 import { btn } from './ShopShell';
 
-/** products per request: 2 / 3 / 4 columns fill whole rows */
+/** products per request: 1 / 2 / 3 / 4 / 6 columns fill whole rows */
 const PAGE_SIZE = 24;
+
 
 /**
  * The shop's main page (docs/online-shop-catalog-redesign.md): every product at once in a photo grid, paged by the
@@ -30,6 +31,7 @@ function Catalog() {
   const level = me?.member?.level ?? 1;
   const isMember = !!me?.member;
   const refreshMe = useShopSession((s) => s.refreshMe);
+  const cardLayout = useShopCardLayout();
   const linkPrompt = useShopFavorites((s) => s.linkPrompt);
   const favError = useShopFavorites((s) => s.error);
   const openLinkPrompt = () => useShopFavorites.setState({ linkPrompt: true });
@@ -237,7 +239,7 @@ function Catalog() {
       )}
 
       {!blockedFav && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5" data-testid="shop-grid">
+        <div className={`grid ${cardLayout.columns === 3 ? 'gap-2' : 'gap-3'} ${SHOP_GRID_CLASS[cardLayout.columns]}`} data-testid="shop-grid">
           {items.map((p) => (
             <ProductCard
               key={`${p.id}-${level}`}

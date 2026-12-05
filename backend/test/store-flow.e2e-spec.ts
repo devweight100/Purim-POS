@@ -2657,6 +2657,68 @@ d('store flow (e2e)', () => {
       });
     });
 
+    describe('product card layout (owner 2026-12-05, docs/online-shop-card-layout.md)', () => {
+      const ip = { 'x-forwarded-for': '203.0.113.78' };
+      let product: any;
+      beforeAll(async () => {
+        const tag = 'การ์ด' + String(Date.now()).slice(-5);
+        product = (await api('post', '/products', A, { name: `ไม้บรรทัด ${tag}`, sku: `CARD-${tag.slice(-5)}`, unit: 'อัน', basePrice: 25, priceLevel1: 25, costPrice: 10 }).expect(201)).body;
+      });
+      afterAll(async () => {
+        await api('put', '/online-shop/card-layout', A, { layout: {} }).expect(200);
+      });
+
+      it('staff only with MANAGE_SETTINGS; nothing saved = the default card', async () => {
+        await api('get', '/online-shop/card-layout').expect(401);
+        await api('get', '/online-shop/card-layout', C).expect(403);
+        await api('put', '/online-shop/card-layout', C, { layout: { showSku: true } }).expect(403);
+        await api('get', '/online-shop/card-layout/sample', C).expect(403);
+        const r = (await api('get', '/online-shop/card-layout', A).expect(200)).body;
+        expect(r.layout).toMatchObject({ columns: 2, imageSize: 'medium', showSku: false, showPrice: true, nameSize: 'lg' });
+        const cfg = (await pub('get', '/config', undefined, undefined, ip).expect(200)).body;
+        expect(cfg.cardLayout).toEqual(r.layout);
+      });
+
+      it('saves a normalized layout (bad values = default, unknown fields dropped), audit-logged, sent to the shop page', async () => {
+        const saved = (await api('put', '/online-shop/card-layout', A, { layout: { columns: 3, showSku: true, skuSize: 'lg', nameSize: 'huge', showFavorite: false, evil: '<x>' } }).expect(200)).body;
+        expect(saved.layout).toMatchObject({ columns: 3, showSku: true, skuSize: 'lg', nameSize: 'lg', showFavorite: false });
+        expect('evil' in saved.layout).toBe(false);
+        expect((await pub('get', '/config', undefined, undefined, ip).expect(200)).body.cardLayout).toEqual(saved.layout);
+        const db = new PrismaClient();
+        try {
+          const log = await db.auditLog.findFirst({ where: { action: 'ONLINE_SHOP_CARD_LAYOUT' }, orderBy: { createdAt: 'desc' } });
+          expect((log?.details as any)?.after).toMatchObject({ columns: 3, showSku: true });
+        } finally {
+          await db.$disconnect();
+        }
+      });
+
+      it('the SKU reaches customers only while the card shows it', async () => {
+        const q = `/products?q=${encodeURIComponent(product.sku)}`;
+        await api('put', '/online-shop/card-layout', A, { layout: { showSku: true } }).expect(200);
+        const on = (await pub('get', q, undefined, undefined, ip).expect(200)).body;
+        expect(on.items.map((i: any) => i.sku)).toEqual([product.sku]);
+        await api('put', '/online-shop/card-layout', A, { layout: { showSku: false } }).expect(200);
+        const off = (await pub('get', q, undefined, undefined, ip).expect(200)).body;
+        expect(off.items).toHaveLength(1);
+        expect('sku' in off.items[0]).toBe(false);
+      });
+
+      it('preview sample: public products with SKU and retail price, never cost; search; works while the shop is closed', async () => {
+        const cfg = (await api('get', '/online-shop/config', A).expect(200)).body;
+        await api('put', '/online-shop/config', A, { enabled: false }).expect(200);
+        try {
+          const r = (await api('get', `/online-shop/card-layout/sample?q=${encodeURIComponent(product.sku)}`, A).expect(200)).body;
+          expect(r.items).toHaveLength(1);
+          expect(r.items[0]).toMatchObject({ id: product.id, sku: product.sku, units: [{ name: 'อัน', price: 25 }] });
+          expect(JSON.stringify(r)).not.toMatch(/cost|"stock"/i);
+          expect((await api('get', '/online-shop/card-layout/sample', A).expect(200)).body.items.length).toBeLessThanOrEqual(8);
+        } finally {
+          await api('put', '/online-shop/config', A, { enabled: cfg.enabled }).expect(200);
+        }
+      });
+    });
+
     describe('claim lock + one POS bill per online order (owner 2026-11-16)', () => {
       const staff: Record<string, { token: string; id: string; name: string }> = {};
       const mkUser = async (key: string, role: 'CASHIER' | 'MANAGER', perms: string[]) => {

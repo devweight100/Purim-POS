@@ -64,6 +64,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 | `member-import.ts` | Customer/member Excel/CSV import normalization & validation |
 | `online-shop.ts` | LINE LIFF online shop cart/order rules and public price visibility |
 | `shop-catalog.ts` | Online shop grid request/address rules (`view` all / favorites / frequent, paging, search words, `?category=&view=&q=`) |
+| `shop-card-layout.ts` | Online shop product card layout chosen by the owner (`DEFAULT_SHOP_CARD_LAYOUT` = old card, `normalizeShopCardLayout`, font px / photo ratio tables, `shopGridColumns`, `cardShowsQtyStepper`; docs/online-shop-card-layout.md) |
 | `public-exposure.ts` | Allowlist of paths permitted through Cloudflare Tunnel (`/shop`, `/api/public/shop/*`, `/api/public/line/webhook`); `classifyRequest` = lan / shop / staff |
 | `cf-access.ts` | Staff remote access: Cloudflare Access JWT rules (RS256 via injected verifier, iss/aud/exp/nbf, allowed e-mails), key cache, Thai 403 page |
 | `promptpay.ts` | EMVCo PromptPay QR payload + CRC16 generation with locked amount |
@@ -118,7 +119,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ## 4. Database Schema Overview (`backend/prisma/schema.prisma`)
 
-- **43 applied migrations** in `backend/prisma/migrations/` (latest: `20261220000000_customer_favorite_products` — online shop ♥ per member; before it `20261217000000_claim_stock_adjustments`, `20261216000000_order_item_line_discount_kind`).
+- **44 applied migrations** in `backend/prisma/migrations/` (latest: `20261222000000_online_shop_card_layout` — `online_shop_config.card_layout` JSONB; before it `20261220000000_customer_favorite_products` — online shop ♥ per member; `20261217000000_claim_stock_adjustments`, `20261216000000_order_item_line_discount_kind`).
 - **Standing DB Rule**: Never edit an existing migration. New migrations must be **additive and safe for live rows** (`NULL` or safe `DEFAULT`). Run `npx prisma generate` and verify `prisma migrate diff` is empty against a freshly migrated DB. `backend/scripts/prepare-database.js` runs `prisma migrate deploy` automatically during server updates.
 - **Core Model Groups (56 models)**:
   1. **Auth & Audit**: `User`, `ApprovalRequest`, `AuditLog`, `DocumentCounter`
@@ -153,6 +154,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
      - `/claim-inventory` — สต๊อกของเสีย: products / suppliers / claim records / ประวัติปรับสต๊อก tabs, `components/claims/ClaimStockAdjustDialog.tsx` (keyboard adjust), `ClaimStockSupplierDialog.tsx` (change a row's supplier), `ClaimStockAdjustHistory.tsx`, `lib/claim-stock-service.ts` (docs/claim-stock-supplier-and-adjust.md)
    - **งานขาย & ลูกค้า**:
      - `/online-orders` — full-screen step workflow for LINE orders (claim, picking slip, handoff to POS)
+     - `/online-shop-cards` — **การ์ดสินค้าร้านออนไลน์**: owner chooses what the LINE shop's product cards show and how big (photo size/fit, name/SKU/price sizes, hide badge/♥/units/stepper, cards per row) with a live phone preview; `MANAGE_SETTINGS`; `GET/PUT /api/online-shop/card-layout` (docs/online-shop-card-layout.md)
      - `/orders` — server-paged sales bill history (**visual priority**: `ลูกค้า` → `ยอดสุทธิ` → `วันที่/เวลา`, with `เลขที่บิล` de-emphasized), A4 Receipt/Tax Invoice & 80mm slip reprint, returns & void
      - `/customers` — members, price levels, loyalty points, member Excel import
      - `/debts` — AR ledger, multi-bill A4 Billing Note (`ใบวางบิล`), itemized A4 Statement, debt payment into shift
@@ -213,7 +215,8 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 ## 8. Recent Rounds Snapshot (Up to `2026-12-03`)
 
 - **Latest Git tag on `origin`**: `v1.5.18` → **Next release tag**: `v1.5.19` (**`desktop/` change pending: barcode sticker `label` route, 2026-12-04 — every client PC that prints stickers needs the new client**; server update includes additive migrations `20261217000000_claim_stock_adjustments` and `20261220000000_customer_favorite_products`).
-- **Completed in recent rounds (`2026-11-28` → `2026-12-04`)**:
+- **Completed in recent rounds (`2026-11-28` → `2026-12-05`)**:
+  - `2026-12-05`: online shop product card layout set by the owner in the back office (`/online-shop-cards`, migration `20261222000000_online_shop_card_layout`, docs/online-shop-card-layout.md).
   - `2026-12-04`: POS scans never lost silently (bursts across focus changes, scan-box take-over, focus safety net `use-pos-focus-guard.ts`, scan on the success screen = next bill) + start-of-bill member dialog opens by itself on every new bill (`docs/pos-scan-focus-and-start-member.md`).
   - `2026-12-04`: barcode stickers printed blank — desktop `label` print route with an exact page size per sticker row (`docs/barcode-label-printing.md`).
   - `2026-12-04`: barcode stickers round 2 — every row rendered like the 1-sticker test print (dot-exact capture at any display scaling, stable frame, exact-size SVG page; desktop change) and `DraftNumberInput` (`components/ui/draft-number-input.tsx`, `lib/draft-number.ts`) for the number fields of `/barcode-labels` (`docs/barcode-label-printing.md` §6–8).

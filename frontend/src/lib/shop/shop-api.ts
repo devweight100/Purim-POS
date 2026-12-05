@@ -3,6 +3,7 @@
  * The shop session token (not a staff login) is kept in memory and localStorage.
  */
 import type { PriceLevel } from '@shared/online-shop';
+import type { ShopCardLayout } from '@shared/shop-card-layout';
 
 export interface ShopConfig {
   open: boolean;
@@ -16,6 +17,8 @@ export interface ShopConfig {
   allowDelivery: boolean;
   notice: string | null;
   levelNames: Record<PriceLevel, string>;
+  /** product card layout chosen in the back office (docs/online-shop-card-layout.md); missing on an old server */
+  cardLayout?: ShopCardLayout;
 }
 
 export interface ShopMe {
@@ -37,6 +40,8 @@ export interface ShopUnit {
 export interface ShopProduct {
   id: string;
   name: string;
+  /** only when the card layout shows the SKU */
+  sku?: string;
   categoryId: string;
   imageUrl: string | null;
   units: ShopUnit[];

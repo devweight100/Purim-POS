@@ -32,6 +32,7 @@ import {
 import { buildPromptPayPayload, isValidPromptPayAmount, maskPromptPayId, normalizePromptPayId, PromptPayIdType } from '../../../shared/src/promptpay';
 import { round2 } from '../../../shared/src/money';
 import { parseShopCatalogQuery, SHOP_CATALOG_LIMITS } from '../../../shared/src/shop-catalog';
+import { normalizeShopCardLayout, ShopCardLayout } from '../../../shared/src/shop-card-layout';
 import { nextDocNumber } from '../common/doc-number';
 
 export const DELIVERY_SKU = 'SYS-DELIVERY-FEE';
@@ -134,6 +135,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       allowDelivery: c.allowDelivery,
       notice: c.notice,
       levelNames: levelNames(c.levelNames),
+      // what the product cards show and how big (docs/online-shop-card-layout.md)
+      cardLayout: normalizeShopCardLayout(c.cardLayout),
     };
   }
 
@@ -237,7 +240,9 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
    */
   async catalogue(ctx: PublicCtx, query: any) {
     this.hit(ctx);
-    await this.requireOpen();
+    const c = await this.requireOpen();
+    // the SKU goes to customers only when the owner chose to show it on the cards
+    const withSku = normalizeShopCardLayout(c.cardLayout).showSku;
     const { page, limit, words, categoryId, view } = parseShopCatalogQuery(query);
     const who = await this.levelOf(ctx.session);
     const conds: Prisma.Sql[] = [Prisma.sql`p.is_active`, Prisma.sql`NOT p.is_service`];
@@ -264,11 +269,11 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     }
     const offset = (page - 1) * limit;
     const rows = await this.prisma.$queryRaw<any[]>`
-      ${withSql}SELECT p.id, p.name, p.unit, p.category_id, p.base_price::text, p.price_level_1::text, p.price_level_2::text, p.price_level_3::text,
+      ${withSql}SELECT p.id, p.name, p.sku, p.unit, p.category_id, p.base_price::text, p.price_level_1::text, p.price_level_2::text, p.price_level_3::text,
              p.price_level_4::text, p.price_level_5::text, p.is_bundle, ${boughtSql}, count(*) OVER ()::int AS total
       FROM products p ${joinSql} WHERE ${Prisma.join(conds, ' AND ')}
       ORDER BY ${orderSql} LIMIT ${limit} OFFSET ${offset}`;
-    const items = await this.decorate(rows, who.level, who.customerId);
+    const items = await this.decorate(rows, who.level, who.customerId, withSku);
     const total = rows.length ? Number(rows[0].total) : 0;
     return { items, page, limit, total, hasMore: offset + rows.length < total, level: who.level, view };
   }
@@ -351,7 +356,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Units + prices, cover photo and stock flags for product rows (raw SQL rows). */
-  private async decorate(rows: any[], level: PriceLevel, customerId: string | null = null) {
+  private async decorate(rows: any[], level: PriceLevel, customerId: string | null = null, withSku = false) {
     const ids = rows.map((r) => r.id as string);
     if (!ids.length) return [];
     const [packs, images, stock, favs] = await Promise.all([
@@ -379,6 +384,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       return {
         id: r.id as string,
         name: r.name as string,
+        ...(withSku && r.sku ? { sku: r.sku as string } : {}),
         categoryId: (r.category_id as string | null) || 'none',
         imageUrl: img ? `/api/public/shop/images/${img}` : null,
         // levelPrice (members only): false = this unit has no price at the member's level, the retail price is shown
@@ -1268,6 +1274,47 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.onlineShopConfig.upsert({ where: { id: 1 }, create: data, update });
     this.categoryCache = null;
     return this.adminConfig();
+  }
+
+  /** การ์ดสินค้าร้านออนไลน์ (back office): the card layout, always complete (defaults filled in). */
+  async cardLayout(): Promise<{ layout: ShopCardLayout; updatedAt: Date | null }> {
+    const row = await this.prisma.onlineShopConfig.findUnique({ where: { id: 1 }, select: { cardLayout: true, updatedAt: true } });
+    return { layout: normalizeShopCardLayout(row?.cardLayout ?? null), updatedAt: row?.cardLayout ? row.updatedAt : null };
+  }
+
+  /**
+   * Real products for the back-office card preview: public products (active, not a service product), those with a
+   * photo first, retail price, SKU included (the preview shows it when the owner turns it on). Works while the shop
+   * is closed too; optional name / SKU search.
+   */
+  async cardLayoutSample(query: any) {
+    const { words } = parseShopCatalogQuery({ q: query?.q });
+    const conds: Prisma.Sql[] = [Prisma.sql`p.is_active`, Prisma.sql`NOT p.is_service`];
+    for (const w of words) {
+      const like = '%' + escLike(w) + '%';
+      conds.push(Prisma.sql`(p.name ILIKE ${like} OR p.sku ILIKE ${like})`);
+    }
+    const rows = await this.prisma.$queryRaw<any[]>`
+      SELECT p.id, p.name, p.sku, p.unit, p.category_id, p.base_price::text, p.price_level_1::text, p.price_level_2::text, p.price_level_3::text,
+             p.price_level_4::text, p.price_level_5::text, p.is_bundle, NULL::int AS bought
+      FROM products p WHERE ${Prisma.join(conds, ' AND ')}
+      ORDER BY EXISTS (SELECT 1 FROM product_images i WHERE i.product_id = p.id) DESC, p.name, p.id LIMIT 8`;
+    return { items: await this.decorate(rows, 1, null, true) };
+  }
+
+  /** Saves the card layout (normalized: unknown fields dropped, bad values = default) and writes the audit log. */
+  async saveCardLayout(body: any, user: any) {
+    const layout = normalizeShopCardLayout(body?.layout ?? body);
+    const before = await this.cardLayout();
+    await this.prisma.onlineShopConfig.upsert({
+      where: { id: 1 },
+      create: { id: 1, cardLayout: layout as unknown as Prisma.InputJsonValue },
+      update: { cardLayout: layout as unknown as Prisma.InputJsonValue },
+    });
+    await this.prisma.auditLog
+      .create({ data: { userId: user?.id ?? null, action: 'ONLINE_SHOP_CARD_LAYOUT', entity: 'OnlineShopConfig', entityId: '1', details: { before: before.layout, after: layout } as any } })
+      .catch((e) => this.log.warn(`audit log failed: ${e?.message || e}`));
+    return this.cardLayout();
   }
 
   async testLine() {

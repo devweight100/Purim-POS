@@ -20,6 +20,8 @@ export interface ShopConfigRow {
   staffGroupId: string | null;
   /** back-office address for links in staff alerts (LAN) */
   backOfficeUrl: string | null;
+  /** product card layout (raw JSON; normalize with shared/src/shop-card-layout.ts) */
+  cardLayout: unknown;
 }
 
 export type LineMessage =
@@ -50,6 +52,7 @@ export class LineService {
       channelSecret: row?.channelSecret || null,
       staffGroupId: row?.staffGroupId || null,
       backOfficeUrl: row?.backOfficeUrl || null,
+      cardLayout: row?.cardLayout ?? null,
     };
   }
 

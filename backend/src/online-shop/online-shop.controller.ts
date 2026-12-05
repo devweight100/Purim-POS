@@ -299,6 +299,26 @@ export class OnlineShopAdminController {
     return this.shop.saveConfig(body);
   }
 
+  /** การ์ดสินค้าร้านออนไลน์: what the shop's product cards show (docs/online-shop-card-layout.md) */
+  @RequirePermissions('MANAGE_SETTINGS')
+  @Get('card-layout')
+  cardLayout() {
+    return this.shop.cardLayout();
+  }
+
+  /** real products for the preview on that page */
+  @RequirePermissions('MANAGE_SETTINGS')
+  @Get('card-layout/sample')
+  cardLayoutSample(@Query() q: any) {
+    return this.shop.cardLayoutSample(q);
+  }
+
+  @RequirePermissions('MANAGE_SETTINGS')
+  @Put('card-layout')
+  saveCardLayout(@Body() body: any, @Request() req: any) {
+    return this.shop.saveCardLayout(body, req.user);
+  }
+
   @Roles('ADMIN')
   @Post('config/test-line')
   testLine() {

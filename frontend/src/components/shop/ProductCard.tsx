@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ONLINE_LIMITS } from '@shared/online-shop';
+import { cardShowsQtyStepper, CARD_FONT_PX, CARD_IMAGE_RATIO, normalizeShopCardLayout, type CardColumns, type ShopCardLayout } from '@shared/shop-card-layout';
 import { baht, type ShopProduct } from '@/lib/shop/shop-api';
 import { useShopCart, useShopSession } from '@/lib/shop/shop-store';
 import { useShopFavorites } from '@/lib/shop/shop-favorites';
@@ -66,11 +67,33 @@ function Heart({ on }: { on: boolean }) {
   );
 }
 
+/** The card layout the shop page uses: the owner's choice from the shop config, else the default card. */
+export function useShopCardLayout(): ShopCardLayout {
+  const raw = useShopSession((s) => s.config?.cardLayout);
+  return useMemo(() => normalizeShopCardLayout(raw), [raw]);
+}
+
 /**
- * Grid card (docs/online-shop-catalog-redesign.md): a big square photo (tap = full-screen zoom), ♥ at the photo's
- * corner, มีของ / หมด on the photo; under it the name, price per unit, unit choice, quantity and "+ ใส่ตะกร้า".
+ * Grid columns per screen width from the owner's "cards per row on a phone" (shared/src/shop-card-layout.ts
+ * shopGridColumns). Written out in full so Tailwind sees every class.
  */
-export function ProductCard({ product, onZoom }: { product: ShopProduct; onZoom?: (p: ShopProduct) => void }) {
+export const SHOP_GRID_CLASS: Record<CardColumns, string> = {
+  1: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4',
+  2: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5',
+  3: 'grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6',
+};
+
+const LINE_CLAMP = { 1: 'line-clamp-1', 2: 'line-clamp-2', 3: 'line-clamp-3' } as const;
+
+/**
+ * Grid card (docs/online-shop-catalog-redesign.md): a big photo (tap = full-screen zoom), ♥ at the photo's corner,
+ * มีของ / หมด on the photo; under it the name, price per unit, unit choice, quantity and "+ ใส่ตะกร้า".
+ * What is shown and how big follows the owner's card layout (docs/online-shop-card-layout.md); "+ ใส่ตะกร้า" always
+ * stays. `preview` = the back-office preview: same card, buttons do nothing.
+ */
+export function ProductCard({ product, onZoom, layout: given, preview = false }: { product: ShopProduct; onZoom?: (p: ShopProduct) => void; layout?: ShopCardLayout; preview?: boolean }) {
+  const fromConfig = useShopCardLayout();
+  const layout = given ?? fromConfig;
   const firstInStock = Math.max(0, product.units.findIndex((u) => u.inStock));
   const [unitIdx, setUnitIdx] = useState(firstInStock);
   const [qty, setQty] = useState(1);
@@ -80,59 +103,93 @@ export function ProductCard({ product, onZoom }: { product: ShopProduct; onZoom?
   const fav = useShopFavorites((s) => s.pressed[product.id] ?? !!product.favorite);
   const favBusy = useShopFavorites((s) => !!s.busy[product.id]);
   const toggleFav = useShopFavorites((s) => s.toggle);
-  const unit = product.units[unitIdx] || product.units[0];
+  // unit buttons hidden: always the first unit in stock
+  const unit = (layout.showUnitChoice ? product.units[unitIdx] : product.units[firstInStock]) || product.units[0];
   if (!unit) return null;
   const inStock = unit.inStock;
+  const stepper = cardShowsQtyStepper(layout);
+  const amount = stepper ? qty : 1;
+
+  const heart = layout.showFavorite && (
+    <button
+      type="button"
+      onClick={() => {
+        if (!preview) void toggleFav(product.id, fav, !!member);
+      }}
+      disabled={favBusy}
+      aria-pressed={fav}
+      aria-label={fav ? `เอา ${product.name} ออกจากสินค้าโปรด` : `เพิ่ม ${product.name} ในสินค้าโปรด`}
+      data-testid="shop-fav"
+      className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/90 shadow-md active:scale-95 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400 ${layout.showImage ? 'absolute right-1.5 top-1.5' : 'border border-slate-200'}`}
+    >
+      <Heart on={fav} />
+    </button>
+  );
+  const badge = layout.showStockBadge && (
+    <span
+      data-testid="shop-stock-badge"
+      className={`pointer-events-none rounded-lg px-2 text-base font-bold shadow-sm ${layout.showImage ? 'absolute bottom-1.5 left-1.5' : ''} ${inStock ? 'bg-emerald-100 text-emerald-900' : 'bg-red-600 text-white'}`}
+    >
+      {inStock ? 'มีของ' : 'หมด'}
+    </span>
+  );
 
   return (
     <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border-2 border-slate-200 bg-white shadow-sm" data-testid="shop-product" data-name={product.name}>
-      <div className="relative aspect-square w-full bg-white">
-        {product.imageUrl ? (
-          <button
-            type="button"
-            onClick={() => onZoom?.(product)}
-            className="block h-full w-full cursor-zoom-in focus-visible:outline focus-visible:outline-4 focus-visible:-outline-offset-4 focus-visible:outline-amber-400"
-            aria-label={`ขยายรูป ${product.name}`}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element -- thumbnails served by our API, no optimizer through the tunnel */}
-            <img src={product.imageUrl} alt={product.name} loading="lazy" decoding="async" className="h-full w-full object-contain" />
-          </button>
-        ) : (
-          <NoPhoto className="h-full w-full" />
-        )}
-        <button
-          type="button"
-          onClick={() => void toggleFav(product.id, fav, !!member)}
-          disabled={favBusy}
-          aria-pressed={fav}
-          aria-label={fav ? `เอา ${product.name} ออกจากสินค้าโปรด` : `เพิ่ม ${product.name} ในสินค้าโปรด`}
-          data-testid="shop-fav"
-          className="absolute right-1.5 top-1.5 flex h-12 w-12 items-center justify-center rounded-full bg-white/90 shadow-md active:scale-95 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400"
-        >
-          <Heart on={fav} />
-        </button>
-        <span className={`pointer-events-none absolute bottom-1.5 left-1.5 rounded-lg px-2 text-base font-bold shadow-sm ${inStock ? 'bg-emerald-100 text-emerald-900' : 'bg-red-600 text-white'}`}>
-          {inStock ? 'มีของ' : 'หมด'}
-        </span>
-      </div>
+      {layout.showImage ? (
+        <div className="relative w-full bg-white" style={{ aspectRatio: CARD_IMAGE_RATIO[layout.imageSize] }} data-testid="shop-photo-frame">
+          {product.imageUrl ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (!preview) onZoom?.(product);
+              }}
+              className="block h-full w-full cursor-zoom-in focus-visible:outline focus-visible:outline-4 focus-visible:-outline-offset-4 focus-visible:outline-amber-400"
+              aria-label={`ขยายรูป ${product.name}`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- thumbnails served by our API, no optimizer through the tunnel */}
+              <img src={product.imageUrl} alt={product.name} loading="lazy" decoding="async" className={`h-full w-full ${layout.imageFit === 'cover' ? 'object-cover' : 'object-contain'}`} />
+            </button>
+          ) : (
+            <NoPhoto className="h-full w-full" />
+          )}
+          {heart}
+          {badge}
+        </div>
+      ) : (
+        (heart || badge) && (
+          <div className="flex items-center justify-between gap-2 px-2.5 pt-2.5">
+            {badge || <span />}
+            {heart}
+          </div>
+        )
+      )}
       <div className="flex flex-1 flex-col gap-2 p-2.5">
-        <h3 className="line-clamp-2 break-words text-lg font-bold leading-snug" title={product.name}>
+        <h3 className={`${LINE_CLAMP[layout.nameLines]} break-words font-bold leading-snug`} style={{ fontSize: CARD_FONT_PX.name[layout.nameSize] }} title={product.name}>
           {product.name}
         </h3>
-        {product.boughtCount ? (
+        {layout.showSku && product.sku && (
+          <p className="break-all font-semibold leading-tight text-slate-600" style={{ fontSize: CARD_FONT_PX.sku[layout.skuSize] }} data-testid="shop-sku">
+            รหัส {product.sku}
+          </p>
+        )}
+        {layout.showBoughtCount && product.boughtCount ? (
           <p className="text-base font-semibold leading-tight text-slate-600" data-testid="shop-bought">
             <span aria-hidden>↻</span> สั่งแล้ว {product.boughtCount} ครั้ง
           </p>
         ) : null}
-        <p className="text-xl font-extrabold leading-tight text-emerald-800">
-          {baht(unit.price)} <span className="whitespace-nowrap text-base font-semibold text-slate-700">/ {unit.name}</span>
-        </p>
-        {member && member.level > 1 && unit.levelPrice === false && (
+        {layout.showPrice && (
+          <p className="font-extrabold leading-tight text-emerald-800" style={{ fontSize: CARD_FONT_PX.price[layout.priceSize] }} data-testid="shop-price">
+            {baht(unit.price)}
+            {layout.showUnitName && <span className="whitespace-nowrap text-base font-semibold text-slate-700"> / {unit.name}</span>}
+          </p>
+        )}
+        {layout.showPrice && member && member.level > 1 && unit.levelPrice === false && (
           <p data-testid="shop-retail-note" className="text-base font-semibold leading-snug text-amber-900">
             ราคาปลีก · สินค้านี้ยังไม่มี{member.levelName}
           </p>
         )}
-        {product.units.length > 1 && (
+        {layout.showUnitChoice && product.units.length > 1 && (
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="เลือกหน่วย">
             {product.units.map((u, i) => (
               <button
@@ -155,12 +212,12 @@ export function ProductCard({ product, onZoom }: { product: ShopProduct; onZoom?
         <div className="mt-auto flex flex-col gap-2 pt-1">
           {inStock ? (
             <>
-              <QtyStepper value={qty} onChange={(n) => { setQty(n); setAdded(false); }} label={product.name} fill />
+              {stepper && <QtyStepper value={qty} onChange={(n) => { setQty(n); setAdded(false); }} label={product.name} fill />}
               <button
                 type="button"
                 className="inline-flex min-h-12 w-full items-center justify-center gap-1 rounded-xl bg-emerald-800 px-2 text-lg font-bold text-white active:bg-emerald-900 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400"
                 onClick={() => {
-                  add(product, unit, qty);
+                  if (!preview) add(product, unit, amount);
                   setAdded(true);
                   setQty(1);
                 }}

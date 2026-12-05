@@ -10,7 +10,7 @@ import { Gamepad2,
   FolderTree, Building2, Receipt, ShieldAlert, ArrowLeftRight, HandCoins,
   ChevronDown, ChevronsDown, History, PackageX, TrendingUp, Sparkles, Coins, Boxes, UserCog,
   ScanLine, ShoppingBag, PanelLeftClose, Barcode,
-  Wallet, ShieldCheck, Smartphone,
+  Wallet, ShieldCheck, Smartphone, LayoutGrid,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -82,6 +82,7 @@ const navGroups: NavGroup[] = [
     icon: ShoppingCart,
     items: [
       { href: '/online-orders', label: 'ออเดอร์ออนไลน์', icon: ShoppingBag },
+      { href: '/online-shop-cards', label: 'การ์ดสินค้าร้านออนไลน์', icon: LayoutGrid },
       { href: '/orders', label: 'ประวัติการขาย (บิล)', icon: ClipboardList },
       { href: '/customers', label: 'ลูกค้าสมาชิก', icon: Users },
       { href: '/debts', label: 'ลูกหนี้ & ค้างชำระ', icon: Receipt },

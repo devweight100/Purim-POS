@@ -21,6 +21,8 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionRequirement> = {
   '/orders': ['POS_SELL', 'VIEW_REPORTS'],
   // GET /online-shop/* needs POS_SELL (approving LINE links additionally POS_DISCOUNT / manager, checked by the API)
   '/online-orders': 'POS_SELL',
+  // การ์ดสินค้าร้านออนไลน์: GET / PUT /online-shop/card-layout need MANAGE_SETTINGS
+  '/online-shop-cards': 'MANAGE_SETTINGS',
   '/shifts': ['POS_SELL', 'VIEW_REPORTS'],
   '/debts': 'MANAGE_DEBTS',
   '/customers': ['POS_SELL', 'MANAGE_DEBTS', 'VIEW_REPORTS'],
