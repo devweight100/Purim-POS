@@ -58,6 +58,8 @@ Installer/Client/Purim-POS-Client-Setup.exe
 Installer/Client/client-version.json
 Installer/Server/control/Purim POS Server.exe
 /downloads/
+# customer-display ad files written by a dev backend without CUSTOMER_DISPLAY_MEDIA_DIR (<repo>/data/customer-display)
+/data/
 frontend/undefined/
 
 # Android app (android/): Gradle/IDE output, local SDK path, APKs and signing keys are never committed

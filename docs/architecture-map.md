@@ -2,7 +2,7 @@
 
 > **สำหรับเจ้าของร้าน:** ไฟล์นี้คือแผนผังโครงสร้างโปรแกรมฉบับสมบูรณ์และกระชับ เพื่อให้ Claude หรือ AI ตัวถัดไปเข้าใจโครงสร้างไฟล์ ฐานข้อมูล หน้าจอ และกติกาทั้งหมดได้ในไม่กี่วินาทีโดยไม่ต้องไล่อ่านโค้ดใหม่ทุกไฟล์
 >
-> **For Claude / AI Agents:** Read [AGENTS.md](../AGENTS.md) first (non-negotiable shop rules), then read this file to orient yourself instantly, and read only the specific `docs/<feature>.md` for the area you touch. You do **not** need to read all 190+ KB of `PROJECT_STATUS.md` — section 8 below summarizes the latest state up to **2026-12-02**.
+> **For Claude / AI Agents:** Read [AGENTS.md](../AGENTS.md) first (non-negotiable shop rules), then read this file to orient yourself instantly, and read only the specific `docs/<feature>.md` for the area you touch. You do **not** need to read all 190+ KB of `PROJECT_STATUS.md` — section 8 below summarizes the latest state up to **2026-12-04**.
 
 ---
 
@@ -21,6 +21,11 @@ Purim POS is a **LIVE production** retail POS, inventory, purchasing, accounting
   │     └── Electron Desktop Shell (desktop/) -> loads http://<server-ip>:3000
   │           (bridges terminalId, silent ESC/POS 80mm raster printing, Windows/ES-9920 driver printing, cash drawer kick)
   │
+  ├── Android dual-screen POS (optional, docs/android-pos.md)
+  │     └── Kotlin WebView shell (android/) -> loads http://<server-ip>:3000/start -> /pos on the cashier screen,
+  │           same window.electronAPI shape (platform 'android'), 80/58mm raster printing (Sunmi / iMin / LAN),
+  │           drawer, in-app update from the server; second screen = Presentation WebView on /customer-display
+  │
   └── Mobile / Tablet (Owner & Staff over Wi-Fi)
         └── Browser PWA (/m mobile summary + responsive back-office)
 
@@ -38,6 +43,7 @@ Purim POS is a **LIVE production** retail POS, inventory, purchasing, accounting
 | Backend API & DB | `backend/` | NestJS + **Prisma `6.19.3` (PINNED — DO NOT UPGRADE)** + PostgreSQL 16 + Jest |
 | Frontend Web App | `frontend/` | **Next.js `16.3.0`** (App Router, Turbopack), React 19, Zustand, Base UI, Tailwind CSS v4, Vitest, Playwright |
 | Desktop Client | `desktop/` | Electron (`main.js`, `preload.js`) — **avoid modifying unless required**, because changes require reinstalling on every client PC |
+| Android Client | `android/` | Kotlin (minSdk 28, target 35, AGP 8.13, Gradle 8.14 wrapper, JDK 21): WebView shell + `Presentation` customer display, printer adapters, ad media cache, updater (`android/README.md`, `docs/android-pos.md`); app changes need an app update on each device |
 | Windows Installers | `Installer/`, `.github/workflows/release.yml` | GitHub Actions builds 5 release assets when tag `vX.Y.Z` (no dot after `v`) is pushed on `main` |
 
 ---
@@ -85,7 +91,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 - **Document Sequences (`src/common/doc-number.ts` + `DocumentCounter` table)**:
   - Atomic `YYMM` server sequences (`IN2612-0001`, `SH2612-0001`, `PO2612-0001`, …). Picking slips / delivery notes NEVER consume a receipt number or deduct stock.
 - **Realtime SSE (`src/events/`)**:
-  - Broadcasts lightweight invalidation events (`products`, `customers`, `settings`, `online_orders`, `shifts`) to connected POS / back-office clients.
+  - Broadcasts lightweight invalidation events (`products`, `customers`, `settings`, `online_orders`, `shifts`, `customerDisplay`) to connected POS / back-office clients.
 
 ### 3.2 Backend Modules (`backend/src/*`)
 
@@ -111,16 +117,17 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 | `exports` | `/api/exports` | Server-gated Excel/CSV data exports requiring a fresh single-use manager PIN token (`x-export-approval`), logged to `AuditLog` |
 | `documents` | `/api/documents` | Global document search (`F3`) across receipts, shifts, POs, claims, returns, debt payments, online orders |
 | `online-shop` | `/api/online-shop`, `/api/public/shop`, `/api/public/line/webhook` | LINE LIFF customer storefront (photo grid: `GET /public/shop/products?view=all\|favorites\|frequent`, `GET /public/shop/favorites`, `POST /public/shop/favorites/:productId[/remove]`, `GET /public/shop/frequent` (SQL over online orders + COMPLETED POS bills), `GET /public/shop/products/:id/images`, `GET /public/shop/images/:id?size=full`; docs/online-shop-catalog-redesign.md), member linking (`LineLinkRequest`), staff claim-lock for picking, 1-to-1 POS checkout handoff, LINE Messaging API push notifications & staff group reminders |
-| `settings` | `/api/settings` | `StoreSettings` (store profile, VAT, price-level names, loyalty rates, `lowStockThreshold`, receipt options, POS flow flags) |
-| `server-control` & `version` | `/api/server-control`, `/api/version` | Terminal heartbeats (`/monitor`), database backup (`pg_dump`), client version check |
+| `settings` | `/api/settings` | `StoreSettings` (store profile, VAT, price-level names, loyalty rates, `lowStockThreshold`, receipt options, POS flow flags, `customerDisplayIdleSec`, `customerDisplayAdsDuringSale`) |
+| `customer-display` | `/api/customer-display` | Ad media for the Android customer screen (`docs/android-pos.md` §5): `GET media` (any staff), `POST media` (multipart, magic-byte sniff: JPG/PNG/WebP ≤ 10 MB, MP4 brand allowlist ≤ 100 MB), `PATCH media/:id`, `PUT order`, `DELETE media/:id` (ADMIN/MANAGER); `GET media/:id/file?h=` public on the LAN (Range 206/416, ETag, immutable). Files on disk `<install>/data/customer-display/<sha256>.<ext>` (`CUSTOMER_DISPLAY_MEDIA_DIR`), so not in `pg_dump`. **Not** in the tunnel allowlist |
+| `server-control` & `version` | `/api/server-control`, `/api/version`, `/api/client-app` | Terminal heartbeats (`/monitor`), database backup (`pg_dump`), client version check; `client-app/latest` + `download` (Windows client), `client-app/android` + `android/file` (Android APK + `android-version.json` from `<install>/downloads/`, 404 when none) |
 
 ---
 
 ## 4. Database Schema Overview (`backend/prisma/schema.prisma`)
 
-- **43 applied migrations** in `backend/prisma/migrations/` (latest: `20261220000000_customer_favorite_products` — online shop ♥ per member; before it `20261217000000_claim_stock_adjustments`, `20261216000000_order_item_line_discount_kind`).
+- **44 applied migrations** in `backend/prisma/migrations/` (latest: `20261222000000_customer_display_media` — customer display ads table + 2 `store_settings` columns; before it `20261220000000_customer_favorite_products`, `20261217000000_claim_stock_adjustments`).
 - **Standing DB Rule**: Never edit an existing migration. New migrations must be **additive and safe for live rows** (`NULL` or safe `DEFAULT`). Run `npx prisma generate` and verify `prisma migrate diff` is empty against a freshly migrated DB. `backend/scripts/prepare-database.js` runs `prisma migrate deploy` automatically during server updates.
-- **Core Model Groups (56 models)**:
+- **Core Model Groups (58 models)**:
   1. **Auth & Audit**: `User`, `ApprovalRequest`, `AuditLog`, `DocumentCounter`
   2. **Shifts & Drawer**: `Shift`, `CashMovement`
   3. **Catalog & FIFO Stock**: `Category`, `Product` (includes `priceLevel1..5`, `costPrice`, `minStockAlert`, `isBundle`, `isService`, `isActive`), `ProductBarcode`, `ProductPackagingUnit`, `ProductWholesalePrice`, `ProductImage`, `ProductBundleItem`, `ProductSupplier` (`barcodes String[]`, `unitCost`), `ProductReplacement`, `StockBatch`, `ProductChange` (trigger-populated for delta sync)
@@ -129,6 +136,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
   6. **Purchasing & AP**: `Supplier`, `PurchaseOrder`, `PurchaseOrderItem`, `PurchaseOrderItemTotal`, `PaymentVoucher`, `PaymentVoucherItem`, `PaymentVoucherDebit`, `SupplierReturnNote`, `SupplierReturnNoteItem`, `SupplierReturnNoteDeduction`
   7. **Finance**: `BankAccount`, `MoneyAccount`, `MoneyTransaction`, `ExpenseCategory`, `Expense`, `RecurringExpense`, `BankReconciliation`
   8. **LINE Online Shop**: `OnlineShopConfig`, `LineGroup`, `ShopVisitor`, `LineLinkRequest`, `OnlineOrder`, `OnlineOrderItem`, `OnlineOrderLineLog`, `CustomerFavoriteProduct` (`customer_favorite_products`: ♥ per member + product, unique pair; moved to the replacement by `product-replace.ts`)
+  9. **Customer Display (Android)**: `CustomerDisplayMedia` (`customer_display_media`: enum `CustomerDisplayMediaKind` `IMAGE` / `VIDEO`, originalName, mimeType, sizeBytes, sha256, fileExt, durationSec (default 8), sortOrder, isActive); `StoreSettings.customerDisplayIdleSec` (default 30), `customerDisplayAdsDuringSale` (default true)
 
 ---
 
@@ -139,7 +147,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 1. **Auth & Launcher (`(backoffice)/`)**:
    - `/login`, `/change-password` — authentication
    - `/start` — role-aware launcher screen (`หน้าขาย POS` vs `ระบบหลังบ้าน`)
-   - `/pos` — main cashier POS screen (`Touch Screen` card grid + `แบบรายการ` list layout)
+   - `/pos` — main cashier POS screen (`Touch Screen` card grid + `แบบรายการ` list layout); on Android also publishes customer-display snapshots and shows `MemberRequestPanel` (customer-requested member, Enter = ยืนยัน / Esc = ไม่ใช้)
    - `/m` — owner/manager mobile summary (`ยอดขาย`, `สต็อก`, `บิล`, `เพิ่มเติม`)
    - `/monitor` — live store terminal monitor
 
@@ -161,9 +169,12 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
    - *Divider*
    - **จัดซื้อ & ผู้จำหน่าย**: `/purchase-orders` (keyboard PO grid + pack units + multi-page A4 PO PDF), `/payables`, `/supplier-returns`, `/suppliers`
    - **การเงิน**: `/finance`, `/accounts`, `/approvals`
-   - **ตั้งค่า & ระบบ**: `/settings`, `/users`, `/monitor`
+   - **ตั้งค่า & ระบบ**: `/settings` (tabs in `lib/settings-tabs.ts`; `devices` is Android-aware via `lib/device-settings.ts`; `customerDisplay` = **จอลูกค้า** ad playlist, ADMIN/MANAGER, `components/settings/CustomerDisplaySettings.tsx`), `/users`, `/monitor`
 
-3. **Public LINE Storefront (`app/shop/`, isolated for Cloudflare Tunnel)**:
+3. **Customer Display (`app/customer-display/`, Android second screen, `docs/android-pos.md`)**:
+   - `/customer-display` — outside `(backoffice)`: no login screen, no staff API calls; renders snapshots posted by the native bridge (`window.postMessage({type:'purim-display', snapshot})`): idle (ads / store name), cart (newest line on top, ad side panel), payment (PromptPay QR / cash / split), thanks (≈ 5 s), member keypad (`components/customer-display/*`). Not in the tunnel allowlist.
+
+4. **Public LINE Storefront (`app/shop/`, isolated for Cloudflare Tunnel)**:
    - `/shop` (= `/shop/products`): every product in a photo grid, category dropdown, ♥ โปรด / ↻ สั่งบ่อย toggles, search, full-screen photo zoom (`components/shop/ShopCatalog.tsx`, `ProductCard.tsx`, `ImageZoom.tsx`, `lib/shop/shop-favorites.ts`); `/shop/cart`, `/shop/checkout`, `/shop/orders`, `/shop/orders/[id]`, `/shop/link`
 
 ### 5.2 Key Frontend Subsystems (`frontend/src/lib/` & `components/`)
@@ -172,6 +183,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
   - `scan-burst.ts` + `use-pos-scan-burst.ts`: global scanner detector (`>= 4` chars `<= 35 ms` apart + `Enter`/`Tab`) routes scans from *anywhere* on `/pos` into add-to-cart without polluting focused inputs or numpads (**Playwright tests typing human input must type slower than 35ms/char or use `.fill()`**).
   - `use-pos-focus-guard.ts`: idle POS + lost focus (body / iframe) -> scan box; `routeScan` in `use-pos-controller.ts` is the one place a scan is routed (payment success screen, start dialog, member picker, cart).
   - `PosUnknownScanAlert.tsx` + `unknown-scan-store.ts`: centered `role="alert"` (`pointer-events-none` backdrop, **never** `role="dialog"`) + Web Audio buzzer so missed scans stay visible on screen while subsequent valid scans keep adding to the cart.
+- **Customer Display (`src/lib/customer-display/`)**: `protocol.ts` (v1 snapshot / events, `parseDisplayEvent`), `build-snapshot.ts` + `snapshot.ts` (lines from the cart store, never recomputed), `use-customer-display.ts` (publisher on `/pos`, 50 ms coalescing, thanks 5 s, idle after `idleSec`; no-op without `electronAPI.customerDisplay`), `payment-display-store.ts` (written by `PaymentModal`), `member-request.ts` (resolve with `memberForCode`, `panelOwnsKeys`), `mask-name.ts`, `playlist.ts`, `media-service.ts`, `display-receiver.ts`. `lib/electron-api.ts` adds `isAndroidApp()` / `getCustomerDisplay()`.
 - **Keyboard-First Helpers (`src/lib/keyboard/`, `src/lib/use-row-nav.ts`)**:
   - `pad-field.ts`, `pad-keys.ts`, `PinPad.tsx`: physical-key digit mapping (works even when Windows is set to Thai Kedmanee layout!).
   - `enter-submit.ts`: safe `Enter` submission in dialogs (ignores IME composition & key repeat).
@@ -194,6 +206,14 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
   - **Barcode Stickers** (`format: 'label'` + `label: { widthMm, heightMm, dpi, render }`, desktop with `printCapabilities.labelPages >= 1`): `label-print.js` / `label-printer.js` print one page per sticker row with an explicit custom `pageSize` in microns (default: each row as a 1-bit picture at 203 dpi). Old desktop apps get the Windows dialog instead (`docs/barcode-label-printing.md`).
 - **Important**: Any edit inside `desktop/` requires the shop owner to reinstall the client setup on every POS PC. Prefer solving features in `frontend/` / `backend/` whenever possible.
 
+### 6.1 `android/` — Android Client (`android/README.md`, `docs/android-pos.md`)
+
+- `MainActivity` (cashier WebView, `<server>/start`, immersive, `SOFT_INPUT_STATE_ALWAYS_HIDDEN`, `ViewportPolicy` → 1366 / 1920 CSS px), `SetupActivity` (server address), `SettingsActivity` (3 s top-left corner hold: printer kind, LAN address, test print, drawer).
+- `bridge/`: `assets/bridge-shim.js` builds `window.electronAPI` (`isDesktop: true`, `platform: 'android'`, `printCapabilities.labelPages: 0`, `customerDisplay`), injected only on the server origin (`OriginRule`, `addDocumentStartJavaScript`); `PosBridge` (sync), `BridgeDispatcher` (async JSON over `addWebMessageListener`).
+- `print/`: `SlipRenderer` (off-screen WebView 576 / 384 dots) → `Raster` (port of `desktop/escpos-raster.js`, golden-tested) → `SunmiPrinter` (Maven `com.sunmi:printerlibrary`), `IMinPrinter` (reflection, SDK not bundled), `EscPosLanPrinter` (TCP 9100); `PrintService` queue + deadlines.
+- `display/`: `CustomerPresentation` (second screen, not focusable), `DisplayRelay`, `MediaCache` (ads by hash, Range answers), `PrunePlanner`, `RestartBackoff`. `update/`: `UpdateChecker`, `AppUpdater`, `VersionCompare`.
+- Build/test: `ANDROID_HOME=… ./gradlew testDebugUnitTest assembleDebug lintDebug` (JVM unit tests only; no emulator). Release: `release.yml` job `android` (only with the 4 signing secrets) → `Purim-POS-Android.apk`, `android-version.json`, `SHA256SUMS-android.txt`.
+
 ---
 
 ## 7. UI, Layout & Testing Invariants (Checked by Automated Suites!)
@@ -210,10 +230,11 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ---
 
-## 8. Recent Rounds Snapshot (Up to `2026-12-03`)
+## 8. Recent Rounds Snapshot (Up to `2026-12-04`)
 
-- **Latest Git tag on `origin`**: `v1.5.18` → **Next release tag**: `v1.5.19` (**`desktop/` change pending: barcode sticker `label` route, 2026-12-04 — every client PC that prints stickers needs the new client**; server update includes additive migrations `20261217000000_claim_stock_adjustments` and `20261220000000_customer_favorite_products`).
+- **Latest Git tag on `origin`**: `v1.5.19` → **Next release tag**: `v1.5.20` (**`desktop/` change pending since v1.5.19: barcode stickers round 2, 2026-12-04 — client PCs that print stickers need the new client**; the Android round adds the additive migration `20261222000000_customer_display_media` and, only when the 4 Android signing secrets exist, the APK assets).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-04`)**:
+  - `2026-12-04`: **Android dual-screen POS** — `android/` Kotlin app (WebView shell, origin-locked `electronAPI` bridge, 80/58 mm raster printing via Sunmi / iMin (SDK not bundled) / LAN, drawer, in-app update from `/api/client-app/android`), `/customer-display` (cart / QR / thanks / idle ads / member keypad), cashier member confirm panel, **ตั้งค่า > จอลูกค้า** ads, `customer-display` Nest module, migration `20261222000000_customer_display_media`, optional signed-APK release job. No `desktop/` change; untested on a real device (`docs/android-pos.md`, `docs/android-pos-device-checklist.md`).
   - `2026-12-04`: POS scans never lost silently (bursts across focus changes, scan-box take-over, focus safety net `use-pos-focus-guard.ts`, scan on the success screen = next bill) + start-of-bill member dialog opens by itself on every new bill (`docs/pos-scan-focus-and-start-member.md`).
   - `2026-12-04`: barcode stickers printed blank — desktop `label` print route with an exact page size per sticker row (`docs/barcode-label-printing.md`).
   - `2026-12-04`: barcode stickers round 2 — every row rendered like the 1-sticker test print (dot-exact capture at any display scaling, stable frame, exact-size SVG page; desktop change) and `DraftNumberInput` (`components/ui/draft-number-input.tsx`, `lib/draft-number.ts`) for the number fields of `/barcode-labels` (`docs/barcode-label-printing.md` §6–8).
@@ -242,7 +263,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 # 1. Backend (from backend/)
 npx tsc --noEmit -p tsconfig.json
 npx jest
-# Verify schema vs migrations on an empty test DB, then run full backend E2E (172 tests):
+# Verify schema vs migrations on an empty test DB, then run full backend E2E (193 tests):
 DATABASE_URL=postgresql://postgres@localhost:5432/pos_e2e_test npm run test:e2e
 
 # 2. Frontend (from frontend/)
@@ -254,4 +275,7 @@ DATABASE_URL=postgresql://postgres@localhost:5432/pos_pw_test npm run test:e2e
 
 # 3. Desktop (from desktop/)
 npm test
+
+# 4. Android (from android/; SDK path in ANDROID_HOME or android/local.properties)
+./gradlew testDebugUnitTest assembleDebug lintDebug
 ```

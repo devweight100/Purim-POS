@@ -19,6 +19,7 @@ It is **LIVE**: real sales, real stock, real money, every day. The owner is not 
 | Web app (POS, back office, mobile, online shop) | `frontend/` | Next.js 16 (App Router), React, Zustand, Tailwind, Base UI, Playwright, Vitest |
 | Shared business rules | `shared/src/` | TypeScript used by BOTH backend and frontend |
 | Desktop client | `desktop/` | Electron; it only loads the web app from the shop's server PC (terminal id bridge, printing, shortcuts) |
+| Android client (dual-screen POS) | `android/` | Kotlin WebView shell: cashier `/pos` + customer screen `/customer-display`, built-in / LAN receipt printer, same `window.electronAPI` shape (`platform: 'android'`); see `docs/android-pos.md` |
 | Installers / release | `Installer/`, `.github/workflows/release.yml` | Windows installers built by GitHub Actions on a version tag |
 | Docs | `docs/`, `PROJECT_STATUS.md` | one doc per feature/round, plus the running status log |
 
@@ -142,5 +143,6 @@ Next.js 16 differs from older versions: read `frontend/AGENTS.md` and `frontend/
 - `docs/online-shop.md`, `docs/online-orders-flow.md` — LINE shop and back-office online orders.
 - `docs/po-grid-entry.md` — purchase order grid and pack units. `docs/pos-member-picker.md` — member picker, delivery note.
 - `docs/round-shift-today-bundle-replace.md` — shifts, today default, bundles, product replacement, points, member import.
+- `docs/android-pos.md`, `docs/android-pos-device-checklist.md`, `android/README.md` — Android dual-screen POS (customer display, ads, printing, release).
 - `docs/document-numbers.md`, `docs/pos-price-level.md`, `docs/promptpay-qr.md`, `docs/perf-notes.md`, `docs/agent-blueprint/` — deeper references.
 - Thai guides for the shop are in `Installer/Server/*.txt` (e.g. LINE online shop + Cloudflare Tunnel setup).

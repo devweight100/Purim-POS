@@ -83,9 +83,9 @@ page JS ──window.electronAPI──▶ bridge-shim.js ──PurimNative (@Jav
   `{t:'publish', data}` / `{t:'send', data}` → `DisplayPort` (no reply); native → page later via `postToPage`
   (e.g. `{t:'displayEvent', event}` for `onEvent`). Call ids are `<per-document random token>-<n>`.
 - Methods are a `Map<String, BridgeHandler>` (`PosBridge.coreHandlers`); adding a native feature = adding or
-  replacing one entry. The customer display is the `DisplayPort` interface (`NoCustomerDisplay` for now).
-- Not implemented yet (resolve `{ success: false, failureReason: 'ยังไม่รองรับ' }`):
-  app update. `customerDisplay.available()` is `false`; publish / send are dropped.
+  replacing one entry. The customer display is the `DisplayPort` interface (`display/DisplayRelay`; `NoCustomerDisplay`
+  remains only as the inert default used in unit tests). Printing, drawer, app update and the customer display are
+  implemented in the sections below; a method with no handler resolves `{ success: false, failureReason: 'ยังไม่รองรับ' }`.
 
 ### Receipt printing (`print/`)
 
@@ -184,5 +184,5 @@ A missing vendor service is never a crash: status -> `PrinterStatus.Error("ไ�
   are unaffected. `.github/workflows/release.yml` job `android` runs only when the four GitHub secrets
   `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` exist
   (created by `Installer/android/new-signing-key.ps1`; guide `Installer/Server/คู่มือ-แอป-Android.txt`). It adds
-  `Purim-POS-Android.apk`, `android-version.json` and their `SHA256SUMS.txt` lines to the release the Windows job
-  published; `Installer/Server/setup/update-from-github.ps1` copies them to `<install dir>\downloads\` when present.
+  `Purim-POS-Android.apk`, `android-version.json` and their own `SHA256SUMS-android.txt` to the release the Windows
+  job published (the Windows assets and `SHA256SUMS.txt` are never touched; `continue-on-error` keeps the run green); `Installer/Server/setup/update-from-github.ps1` copies them to `<install dir>\downloads\` when present.
