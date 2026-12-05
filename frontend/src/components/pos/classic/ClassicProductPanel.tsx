@@ -272,7 +272,7 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
         </Button>
 
         {/* Screen view: touch / list switch */}
-        <PosViewModeSwitch value={pos.viewMode} onChange={pos.changeViewMode} className="h-11" labelClassName="hidden xl:inline" />
+        <PosViewModeSwitch value={pos.viewMode} onChange={pos.changeViewMode} className="h-11" labelClassName="hidden 2xl:inline" />
 
         {/* Order History (Ctrl+H) */}
         <Button
