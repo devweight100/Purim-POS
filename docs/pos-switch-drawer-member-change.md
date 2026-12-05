@@ -61,6 +61,10 @@ What is specific to start mode:
 - A product scan = walk-in retail plus the product. A member card scan = that member.
 - An unknown code is shown in the search, with a notice (`pos-start-no-member`).
 - A scanner's first keys (up to `START_SCAN_PREFIX_MAX` = 6) can land in the search a moment before the rest, on a busy page right after the dialog opens or while the catalogue renders. `startDialogScan` (in `use-pos-controller.ts`) joins them back on, also while it waits for the catalogue. It only does this when the whole code is an exact product / member code; `memberPickerScan` does the same for one key.
+- A whole product code typed into the search + Enter is handled like a scan of it: walk-in retail plus the product. This covers a code typed by hand, and a scan on a page so busy that the scanner detector saw its keys as typing.
+  - An exact member code still picks the member.
+  - `CustomerSelectModal` sends `START_DIALOG_CODE_EVENT`; `use-pos-controller.ts` routes it like a scan.
+  - Spec 61 covers this with keys typed 120 ms apart.
 - The member list draws at most 60 rows (`MAX_MEMBER_ROWS`), with a note "แสดง X จาก Y · พิมพ์ ... เพื่อค้นหาเพิ่ม" (`pos-member-more`).
   - Every key typed into the search re-renders the list, and at the start of a bill a scanner types its whole code there.
   - Drawing every member of a big shop made each key slow enough to cut a scan in two.

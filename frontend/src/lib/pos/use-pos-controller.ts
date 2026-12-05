@@ -31,7 +31,7 @@ import { finishStart, openStartDialog, startChooserEnabled, usePosAskAtStart, us
 import { useDebtorCounts, usePosDebtorCounts } from './debtor-counts';
 import { useDocumentSearchStore } from '@/lib/store/document-search-store';
 import { pendingAsks } from '@/lib/ask-dialog';
-import { START_DIALOG_SCAN_EVENT } from './member-scan';
+import { START_DIALOG_CODE_EVENT, START_DIALOG_SCAN_EVENT } from './member-scan';
 
 /** a scan in the start dialog while the catalogue is still loading waits up to 40 x 200 ms for it */
 const START_SCAN_WAIT_MS = 200;
@@ -298,6 +298,13 @@ export function usePosController(variant: PosVariant) {
 
   // a scanner burst anywhere on the page (another field, a dialog, a numpad) -> routeScan
   usePosScanBurst({ enabled: mounted, onScan: (code) => routeScan(code) });
+
+  // a whole product code typed into the start dialog's search + Enter (CustomerSelectModal): routed like a scan
+  useEffect(() => {
+    const on = (e: Event) => routeRef.current(String((e as CustomEvent).detail || ''));
+    window.addEventListener(START_DIALOG_CODE_EVENT, on);
+    return () => window.removeEventListener(START_DIALOG_CODE_EVENT, on);
+  }, []);
 
   /** the start dialog opens by itself next (the bill is new and empty): nothing may take the focus to the scan box */
   const startOpensNext = () => {

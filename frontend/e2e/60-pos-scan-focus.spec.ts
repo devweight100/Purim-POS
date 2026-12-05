@@ -103,6 +103,9 @@ test('focus lost to the page (body): back on the scan box by itself; window comi
   await expect(scannerInput(page)).toBeFocused({ timeout: 2000 });
   await burst(page, CODES[1]);
   await expectAdded(page, 1);
+  // the scan path puts the focus back on the scan box a moment after the add (a timer): let it land first, or on a
+  // slow runner it lands after the search was focused below (a cashier never clicks a field within those ms)
+  await expect(scannerInput(page)).toBeFocused();
   // a real field keeps its focus
   const search = page.getByLabel(/ค้นหาสินค้า/);
   await search.focus();

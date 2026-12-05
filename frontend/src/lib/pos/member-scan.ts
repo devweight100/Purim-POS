@@ -4,6 +4,11 @@ import { convertThaiToEnBarcode } from '@/lib/thai-barcode-converter';
 export const MEMBER_PICKER_SCAN_EVENT = 'pos-member-picker-scan';
 /** window event: a scanned code that is neither a product nor a member arrived while the start-of-bill dialog is open */
 export const START_DIALOG_SCAN_EVENT = 'pos-start-dialog-scan';
+/**
+ * window event: a whole product code typed into the start-of-bill dialog's search + Enter (detail: code). The POS
+ * routes it like a scan (use-pos-controller.ts): ลูกค้าทั่วไป ราคาปลีก + that product.
+ */
+export const START_DIALOG_CODE_EVENT = 'pos-start-dialog-code';
 /** id of the member picker's search box */
 export const MEMBER_SEARCH_ID = 'pos-member-search';
 

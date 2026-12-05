@@ -242,6 +242,25 @@ test('both settings on: one picker after a sale (the start dialog), never two; p
   }
 });
 
+test('a product code typed by hand into the search + Enter = walk-in retail + the product (as a scan)', async ({ browser }) => {
+  await api('PATCH', '/settings', admin, { posAskCustomerAtStart: true, posPickMemberAfterSale: false });
+  const { ctx, page } = await posPage(browser);
+  try {
+    await expect(startDlg(page)).toBeVisible();
+    const search = page.locator('#pos-member-search');
+    await expect(search).toBeFocused();
+    // far too slow for the scanner detector: a person (or a scanner on a very busy page) typing the code
+    await search.pressSequentially(P.tape.barcode, { delay: 120 });
+    await search.press('Enter');
+    await expect(startDlg(page)).toBeHidden();
+    await expect.poll(async () => (await cart(page)).items.map((i) => i.name)).toEqual([P.tape.name]);
+    expect((await cart(page)).customerId).toBeNull();
+    expect((await cart(page)).priceLevel).toBe(1);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('setting off: no dialog on a new bill (unchanged); settings text says it opens at the start of every bill', async ({ browser }) => {
   await api('PATCH', '/settings', admin, { posAskCustomerAtStart: false });
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, locale: 'th-TH', timezoneId: 'Asia/Bangkok' });

@@ -14,8 +14,10 @@ import { useHasChanged } from '@/lib/pos/use-has-changed';
 import { canUseWalkInLevel, usePosLevels } from '@/lib/pos/pos-add';
 import type { PriceLevel } from '@shared/price-level';
 import { useEnterSubmit } from '@/lib/keyboard/enter-submit';
-import { MEMBER_PICKER_SCAN_EVENT, MEMBER_SEARCH_ID, START_DIALOG_SCAN_EVENT, memberAddress, memberForScan, memberSearchText } from '@/lib/pos/member-scan';
+import { MEMBER_PICKER_SCAN_EVENT, MEMBER_SEARCH_ID, START_DIALOG_CODE_EVENT, START_DIALOG_SCAN_EVENT, memberAddress, memberForScan, memberSearchText } from '@/lib/pos/member-scan';
 import { currentScanBox } from '@/lib/pos/scan-burst';
+import { isExactProductCode } from '@/lib/pos/pos-scan';
+import { sellableProducts, useProductStore } from '@/lib/store/product-store';
 import type { PendingAdd } from '@/lib/pos/pos-add';
 
 /**
@@ -221,6 +223,15 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, st
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (e.repeat) return;
+      // start of bill: a whole product code typed (by hand, or a scan too slow for the scanner detector) + Enter = the
+      // same as scanning it: ลูกค้าทั่วไป ราคาปลีก + that product (an exact member code still picks the member)
+      const code = search.trim();
+      if (start && code && !/\s/.test(code) && !memberForScan(customers, code)
+        && isExactProductCode(sellableProducts(useProductStore.getState().products), code)) {
+        setSearch('');
+        window.dispatchEvent(new CustomEvent(START_DIALOG_CODE_EVENT, { detail: code }));
+        return;
+      }
       // Enter picks the highlighted member once something was typed or the highlight was moved
       if (rows.length && (search.trim() || hiMoved)) handleSelect(rows[hiIndex]);
       // start of bill: Enter on an empty search = ลูกค้าทั่วไป ราคาปลีก
