@@ -134,6 +134,8 @@ test('touch screen: 25 scans, then item #1 again -> row 1 highlighted, scrolled 
     for (const size of SIZES) {
       await page.setViewportSize(size);
       await page.waitForTimeout(300);
+      // measured at rest: the +1 badge / highlight / button transitions may still be running (CI saw a 7 px gap)
+      await page.waitForFunction(() => document.getAnimations().every((an) => an.playState !== 'running' || an.effect?.getComputedTiming().iterations === Infinity), undefined, { timeout: 5000 }).catch(() => undefined);
       for (const o of await horizontalOverflow(page)) problems.push(`${size.width}x${size.height} overflow: ${o}`);
       for (const s of await spacingIssues(page, '#pos-cart')) problems.push(`${size.width}x${size.height} spacing: ${s}`);
     }

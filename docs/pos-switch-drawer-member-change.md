@@ -17,7 +17,8 @@ Where it is used:
 - **Touch screen:** the product panel header (`ClassicProductPanel`). Labels show from `xl` up.
 - **List screen:** the bottom bar (`PosListLayout`).
   - The button group is `flex-1` so the switch stays on the same row.
-  - The words "ทัชสกรีน / รายการ" show only from `2xl` (1536 px). Below that only the icons and the tooltip show.
+  - The bar shows the switch as icons only (tooltip + screen-reader names). Below `xl` the bar's buttons use 10 px side padding instead of 12 px; the gaps stay 8 px.
+  - Spec 64 puts the longest label ("ดูบิลพัก · ออนไลน์ 99") on the bar and logs the room left. CI renders text about 30 px wider than a local run, so keep a margin.
   - The "ซิงค์ 12:34:56" text of the F5 button also shows only from `2xl`; the time stays in its tooltip. A long "ดูบิลพัก · ออนไลน์ N" label no longer pushes the bar to two lines.
   - The bar is one line at 1093, 1366 and 1920 px. Before, the dropdown took a second line at every size.
 

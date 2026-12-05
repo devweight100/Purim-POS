@@ -1075,8 +1075,8 @@ export function PosListLayout({
           <PosLogoutButton compact className="min-h-[44px]" />
         </div>
 
-        {/* touch / list switch (was a dropdown that pushed the bar onto two lines) */}
-        <PosViewModeSwitch value={viewMode} onChange={onViewModeChange} className="ml-auto min-h-[44px]" labelClassName="hidden 2xl:inline" />
+        {/* touch / list switch (was a dropdown that pushed the bar onto two lines); icons only here, the bar is full */}
+        <PosViewModeSwitch value={viewMode} onChange={onViewModeChange} className="ml-auto min-h-[44px]" labelClassName="sr-only" />
       </div>
 
       {/* Unit Price Numpad Popup (With Decimals) */}
