@@ -16,6 +16,8 @@ const WORD = `ค้นทุก${TAG}`;
 const COUNT = 45;
 const NAME = (i: number) => `ปูนทดสอบ ${WORD} ถุง ${i}`;
 const SPECIAL = `ปูนซีเมนต์ ตราช้าง${TAG} 50 กก.`;
+// owner 2026-12-07: a part of a product's SECOND barcode found nothing (the units carry only the first one)
+const MULTI = { name: `สีน้ำทาภายนอก${TAG}`, barcodes: [`88501${TAG}11`, `88672${TAG}93`] };
 
 async function ensureShift(page: Page) {
   const shiftDlg = page.getByRole('dialog').filter({ hasText: 'ระบุเงินในลิ้นชัก' });
@@ -50,6 +52,20 @@ test.beforeAll(async () => {
   for (const name of names) {
     await api('POST', '/products', admin, { name, unit: 'ถุง', basePrice: 145, priceLevel1: 145, costPrice: 120 });
   }
+  await api('POST', '/products', admin, { name: MULTI.name, barcodes: MULTI.barcodes, unit: 'แกลลอน', basePrice: 390, priceLevel1: 390, costPrice: 300 });
+});
+
+test('a part of any barcode of a product finds it (not only its first barcode), on both screens', async ({ browser }) => {
+  const part = MULTI.barcodes[1].slice(2, 10); // the middle of the second barcode
+  const touch = await posPage(browser, 'touch_screen');
+  await touch.page.getByPlaceholder('ค้นหาชื่อสินค้า, หมวดหมู่, SKU (พิมพ์ค้นหา)...').fill(part);
+  await expect(touch.page.getByTestId('pos-product-card')).toHaveCount(1);
+  await expect(touch.page.getByTestId('pos-product-card').first()).toContainText(MULTI.name);
+  await touch.ctx.close();
+  const list = await posPage(browser, 'list_view');
+  await list.page.getByPlaceholder('ชื่อ / ซีเรียล / บาร์โค้ด').fill(part);
+  await expect(list.page.getByRole('option').filter({ hasText: MULTI.name }).or(list.page.getByText(MULTI.name)).first()).toBeVisible();
+  await list.ctx.close();
 });
 
 test('list screen: every match shows (paged, with a count), every word in any order, ✕ clears', async ({ browser }) => {

@@ -361,6 +361,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   - Playwright full suite on a fresh DB: 215 passed, 3 skipped, 0 failed (new `64-round3-switch-drawer-change-pickers` 6/6).
   - Screenshots before / after at 3 sizes, DSF 2, no horizontal scroll (session scratchpad `r3-before/`, `r3-after/`, `r3-compare/`).
 
+## 2026-12-07 Hotfix: POS search finds a part of any barcode (docs/pos-scan-window-focus.md)
+
+- The owner reported that typing part of a barcode in the POS search missed some products, while the whole code + Enter added them.
+- Cause: the POS units carry only the first barcode of a product; the search never read the other `barcodes`.
+- Fix: `use-product-filter.ts` also matches every barcode. Tests: vitest `use-product-filter.test.ts` (red before the fix), e2e 63 (both screens).
+- Frontend only; no migration, no desktop change.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

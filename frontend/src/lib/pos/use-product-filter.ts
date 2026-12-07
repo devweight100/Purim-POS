@@ -4,12 +4,22 @@ import { useMemo, useState } from 'react';
 import type { Product } from '@/lib/types';
 import { matchesOtherNames, searchWords } from '@shared/product-names';
 
-/** One search word (lower case) in the product's name, SKU, a unit barcode / unit name, or another name. */
+/**
+ * Every barcode of the product (`barcodes`: the product_barcodes rows; objects from the server, plain strings in the
+ * offline cache). The units carry only the first one, so a part of a second barcode was never found although the
+ * whole code scanned fine (owner 2026-12-07).
+ */
+function extraBarcodes(p: Product): string[] {
+  return (p.barcodes || []).map((b) => String((typeof b === 'string' ? b : b?.barcode) || '')).filter(Boolean);
+}
+
+/** One search word (lower case) in the product's name, SKU, any barcode, a unit name, or another name. */
 function productHasWord(p: Product, word: string): boolean {
   return (
     p.name.toLowerCase().includes(word) ||
     String(p.sku || '').toLowerCase().includes(word) ||
     (p.units || []).some((u) => (u.barcode && u.barcode.toLowerCase().includes(word)) || (u.unitName && u.unitName.toLowerCase().includes(word))) ||
+    extraBarcodes(p).some((b) => b.toLowerCase().includes(word)) ||
     matchesOtherNames(p, word)
   );
 }
@@ -25,7 +35,7 @@ export function posProductMatches(p: Product, searchQuery: string): boolean {
 }
 
 /**
- * Products matching the search text (posProductMatches: name, SKU, unit barcode or unit name, or another name of
+ * Products matching the search text (posProductMatches: name, SKU, any barcode or unit name, or another name of
  * the product: ชื่อผู้ผลิต / ชื่อ / รหัสสินค้าของผู้ขาย) and the chosen category. Every match, never capped: the screens
  * page what they show.
  */

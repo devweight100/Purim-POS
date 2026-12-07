@@ -18,7 +18,11 @@ Fix:
 
 - One rule for both POS screens: `posProductMatches` / `filterPosProducts` in `frontend/src/lib/pos/use-product-filter.ts`.
   A product matches if the whole text, or **every word** of it (any order, `searchWords` from `@shared/product-names`),
-  is in its name, SKU, a unit barcode / unit name, or another name (`matchesOtherNames`). No cap.
+  is in its name, SKU, **any** barcode (unit barcodes and every `barcodes` row), unit name, or another name
+  (`matchesOtherNames`). No cap.
+  - Fix 2026-12-07: the units carry only a product's first barcode. A part of a second or later barcode found
+    nothing, even though scanning or typing the whole code always worked. The search now also reads `barcodes`
+    (objects from the server, plain strings in the offline cache). Covered by vitest and e2e 63.
 - List screen: every match, drawn 30 rows at a time (`LIST_PAGE`) so a 1-letter search stays fast. Scrolling near the
   bottom of the list, ↓ on the last drawn row (it no longer jumps back to the top), or the **แสดงเพิ่ม** button draws
   30 more. A sticky footer (`pos-search-count`) says **แสดง X จาก Y รายการ** or **พบ Y รายการ**.

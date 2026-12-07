@@ -27,6 +27,20 @@ describe('POS product search', () => {
     expect(filterPosProducts(P, 'ปูน ไม่มีคำนี้', null)).toEqual([]);
   });
 
+  it('a part of ANY barcode of the product finds it, not only the first one (owner 2026-12-07)', () => {
+    // the units carry only the first barcode; the others are in `barcodes` (product_barcodes rows), and the
+    // offline cache keeps them as plain strings. Scanning / typing the whole code always found them.
+    const multi = mk('m', 'สีน้ำ ทาภายนอก', 'PAINT-1', {
+      barcodes: [{ barcode: '8850000000011' }, { barcode: '8851234567890' }, { barcode: 'PK-77421' }],
+    });
+    const cached = mk('c', 'แปรงทาสี 2 นิ้ว', 'BR-2', { barcodes: ['8850000000028', '8859999012345'] as unknown as Product['barcodes'] });
+    const list = [...P, multi, cached];
+    expect(filterPosProducts(list, '1234567', null).map((p) => p.id)).toEqual(['m']);
+    expect(filterPosProducts(list, 'pk-774', null).map((p) => p.id)).toEqual(['m']);
+    expect(filterPosProducts(list, '99901', null).map((p) => p.id)).toEqual(['c']);
+    expect(filterPosProducts(list, 'สี 885123', null).map((p) => p.id)).toEqual(['m']);
+  });
+
   it('returns EVERY match (no cap) and keeps the category filter', () => {
     expect(filterPosProducts(P, 'ปูน', null)).toHaveLength(42);
     expect(filterPosProducts(P, 'ปูน', 'c2').map((p) => p.id)).toEqual(['2']);
