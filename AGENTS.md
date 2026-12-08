@@ -41,6 +41,20 @@ The online shop is exposed to the internet only through a Cloudflare Tunnel limi
 6. **UI text is Thai.** Code, comments, commit messages and docs are English (Thai only where it is UI text or a quote of the owner).
 7. **Report to the owner in Thai**, plainly: what changed, what they will see, anything they must do (e.g. update the desktop client, create a release).
 8. Never put secrets (tokens, passwords, LINE channel secrets, the owner's e-mail) in code, docs, commits or chat.
+9. **Route work by difficulty; Opus always reviews.** — "งานง่ายให้ sonnet ทำ งานยากให้ opus ทำ ทำเสร็จแล้วให้ opus ตรวจเสมอ แก้ด้วยโมเดลเดิมจนกว่าจะถูก ถ้ายากไปให้ขยับเป็นโมเดลที่เก่งขึ้น". See "Model routing" below.
+
+### Model routing (applies to every task, Claude Code)
+
+The main session (Opus) plans, splits the task into pieces, and dispatches each piece with the Agent tool's `model` parameter. This standing rule is the owner's explicit request to use subagents this way.
+
+1. **Rate each piece before dispatching:**
+   - **Easy → `sonnet`:** docs/text/copy edits, renames, small isolated UI tweaks, adding a test that mirrors an existing one, mechanical refactors, running verification commands, screenshots.
+   - **Hard → `opus`:** anything touching section 3 invariants (stock, money/VAT, pricing, Prisma schema/migrations, auth, POS keyboard/scanner flow, print bridge, online shop / LINE), cross-module changes, root-cause debugging, design decisions, security.
+   - Unsure → treat as hard.
+2. **Opus always reviews.** Every finished piece — whichever model did it — is reviewed by Opus (the main session or an `opus` subagent) against the requirement, section 3, and the section 5 verification results. Never report work to the owner that Opus has not reviewed.
+3. **Fix loop with the same model.** Review findings go back to the model that did the work, which fixes them; Opus reviews again. Repeat until the review passes.
+4. **Escalate when it is too hard.** If the same model fails the review twice on the same issue (or clearly cannot handle it), hand the piece to the next stronger model: `sonnet` → `opus` → the strongest model available (e.g. `fable`). From then on that stronger model owns the fixes. If the strongest model still cannot get it right, stop and ask the owner.
+5. Mention in the Thai report which model did each piece and whether anything was escalated.
 
 ---
 
