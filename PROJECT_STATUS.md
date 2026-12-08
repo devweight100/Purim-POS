@@ -368,6 +368,19 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Fix: `use-product-filter.ts` also matches every barcode. Tests: vitest `use-product-filter.test.ts` (red before the fix), e2e 63 (both screens).
 - Frontend only; no migration, no desktop change.
 
+## 2026-12-08 POS search order: closest name first (docs/pos-scan-window-focus.md)
+
+- The owner's request: show the closest name first; typed spaces count (" 35 " puts "ว่าวนก 35 ซม." before "ท่อ 350 มม."); the name first, read left to right.
+- `use-product-filter.ts` `nameRank`, in this order:
+  1. The text exactly as typed in the name.
+  2. The text without its outer spaces in the name.
+  3. Every word in the name.
+  4. Other fields only.
+  - Then the earliest position, then the shorter name.
+- Both POS screens use it, and so does Enter's first result.
+- Tests: vitest, e2e 63 "order"; spec 37 names adjusted.
+- Frontend only.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

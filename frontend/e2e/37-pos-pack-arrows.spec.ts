@@ -13,9 +13,10 @@ import { api, apiLogin, cartItems, uiLogin } from './helpers';
 test.describe.configure({ mode: 'serial' });
 
 const TAG = String(Date.now()).slice(-5);
-const A = `ถังทราย ดับเพลิง ${TAG}`; // single unit, first result
+// the search lists the closest name first, then the shorter name (use-product-filter.ts): A, B, C by name length
+const A = `ถังทราย ${TAG}`; // single unit, first result
 const B = `ถังทราย สีแดง 9211${TAG}`; // + ลัง (6), in the middle
-const C = `ถังทราย ฝาปิด ${TAG}`; // + แพ็ค (2), last
+const C = `ถังทราย ฝาปิดสนิทแน่นหนา ${TAG}`; // + แพ็ค (2), last
 const A_CODE = `9211${TAG}`; // A's barcode is also part of B's name
 
 const lines = async (page: Page) => (await cartItems(page) as unknown as Array<{ name: string; unitName: string; quantity: number }>).map((i) => `${i.name} | ${i.unitName} | ${i.quantity}`);
@@ -102,7 +103,9 @@ test('list layout: arrows to the ลัง of the 2nd result + Enter adds exactl
   await search.click();
   await page.keyboard.type(A_CODE, { delay: HUMAN_KEY_MS });
   await expect(rows).toHaveCount(2);
-  await keys(page, 'ArrowDown', 'ArrowRight', 'Enter');
+  // B (the code is in its name) is listed before A (the code is only A's barcode): names first
+  await expect(rows.first()).toContainText(B);
+  await keys(page, 'ArrowDown', 'ArrowUp', 'ArrowRight', 'Enter');
   await expect.poll(() => lines(page)).toEqual([`${B} | ลัง | 3`]);
   // ... and without arrows Enter is the scan of that code, as before
   await search.click();

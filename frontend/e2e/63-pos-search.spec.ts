@@ -17,6 +17,10 @@ const COUNT = 45;
 const NAME = (i: number) => `ปูนทดสอบ ${WORD} ถุง ${i}`;
 const SPECIAL = `ปูนซีเมนต์ ตราช้าง${TAG} 50 กก.`;
 // owner 2026-12-07: a part of a product's SECOND barcode found nothing (the units carry only the first one)
+// owner 2026-12-08: the closest NAME first, read left to right; spaces typed around a number count
+// (" 35 " -> "ว่าวนก 35 ซม." before "ท่อ 350 มม."). N is unique to this run so other products stay out.
+const N = `7${TAG}`;
+const ORDER = { kite: `ว่าวนก ${N} ซม.`, pipe: `ท่อ ${N}0 มม.`, hose: `สายยาง 1${N} เมตร` };
 const MULTI = { name: `สีน้ำทาภายนอก${TAG}`, barcodes: [`88501${TAG}11`, `88672${TAG}93`] };
 
 async function ensureShift(page: Page) {
@@ -52,6 +56,9 @@ test.beforeAll(async () => {
   for (const name of names) {
     await api('POST', '/products', admin, { name, unit: 'ถุง', basePrice: 145, priceLevel1: 145, costPrice: 120 });
   }
+  for (const name of [ORDER.hose, ORDER.pipe, ORDER.kite]) {
+    await api('POST', '/products', admin, { name, unit: 'ชิ้น', basePrice: 50, priceLevel1: 50, costPrice: 30 });
+  }
   await api('POST', '/products', admin, { name: MULTI.name, barcodes: MULTI.barcodes, unit: 'แกลลอน', basePrice: 390, priceLevel1: 390, costPrice: 300 });
 });
 
@@ -65,6 +72,42 @@ test('a part of any barcode of a product finds it (not only its first barcode), 
   const list = await posPage(browser, 'list_view');
   await list.page.getByPlaceholder('ชื่อ / ซีเรียล / บาร์โค้ด').fill(part);
   await expect(list.page.getByRole('option').filter({ hasText: MULTI.name }).or(list.page.getByText(MULTI.name)).first()).toBeVisible();
+  await list.ctx.close();
+});
+
+test('order: the closest name first, left to right; spaces typed around the number count (both screens)', async ({ browser }) => {
+  const touch = await posPage(browser, 'touch_screen');
+  const tBox = touch.page.getByPlaceholder('ค้นหาชื่อสินค้า, หมวดหมู่, SKU (พิมพ์ค้นหา)...');
+  const cards = touch.page.getByTestId('pos-product-card');
+  await tBox.fill(` ${N} `);
+  await expect(cards).toHaveCount(3);
+  await expect(cards.nth(0)).toContainText(ORDER.kite);
+  await expect(cards.nth(1)).toContainText(ORDER.pipe);
+  await expect(cards.nth(2)).toContainText(ORDER.hose);
+  // without the spaces: where the number starts in the name, left first
+  await tBox.fill(N);
+  await expect(cards.nth(0)).toContainText(ORDER.pipe);
+  await expect(cards.nth(1)).toContainText(ORDER.kite);
+  await expect(cards.nth(2)).toContainText(ORDER.hose);
+  // Enter adds the first one shown
+  await tBox.fill(` ${N} `);
+  await expect(cards.nth(0)).toContainText(ORDER.kite);
+  await tBox.press('Enter');
+  await expect
+    .poll(() => touch.page.evaluate(() => (JSON.parse(localStorage.getItem('purim-pos-cart') || '{}').state?.items || []).map((i: { name: string }) => i.name)))
+    .toEqual([ORDER.kite]);
+  await touch.page.evaluate(() => localStorage.removeItem('purim-pos-cart'));
+  await touch.ctx.close();
+
+  const list = await posPage(browser, 'list_view');
+  const lBox = list.page.getByPlaceholder('ชื่อ / ซีเรียล / บาร์โค้ด');
+  const rows = list.page.getByTestId('pos-search-row');
+  await lBox.click();
+  await lBox.fill(` ${N} `);
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText(ORDER.kite);
+  await expect(rows.nth(1)).toContainText(ORDER.pipe);
+  await expect(rows.nth(2)).toContainText(ORDER.hose);
   await list.ctx.close();
 });
 

@@ -23,6 +23,17 @@ Fix:
   - Fix 2026-12-07: the units carry only a product's first barcode. A part of a second or later barcode found
     nothing, even though scanning or typing the whole code always worked. The search now also reads `barcodes`
     (objects from the server, plain strings in the offline cache). Covered by vitest and e2e 63.
+- **Order (owner 2026-12-08):** "ให้แสดงจากชื่อที่ใกล้เคียงที่สุดก่อน ... ให้เน้นชื่อเป็นหลักก่อนโดยที่ให้ดูตัวอักษรจากซ้ายไปขวา".
+  The matches are sorted by `nameRank` in `use-product-filter.ts`. Both screens show this order, and Enter adds the
+  first result (unless the text is an exact code: that is a scan).
+  1. The name holds the text exactly as typed, spaces included. The name is read with a space before and after it.
+     " 35 " therefore finds "ว่าวนก 35 ซม." and "35 ซม. …" here, but not "ท่อ 350 มม.".
+  2. The name holds the text without its outer spaces ("35" inside "350").
+  3. Every word is somewhere in the name.
+  4. The match is only in the SKU, a barcode, a unit name or another name.
+  - Within a group: where the match starts in the name (left first), then the shorter name, then the catalogue order.
+  - Empty text keeps the catalogue order.
+  - Tests: vitest `use-product-filter.test.ts`, e2e 63 "order" (both screens, Enter). Spec 37's names were set so its intended order matches this rule.
 - List screen: every match, drawn 30 rows at a time (`LIST_PAGE`) so a 1-letter search stays fast. Scrolling near the
   bottom of the list, ↓ on the last drawn row (it no longer jumps back to the top), or the **แสดงเพิ่ม** button draws
   30 more. A sticky footer (`pos-search-count`) says **แสดง X จาก Y รายการ** or **พบ Y รายการ**.
