@@ -5,7 +5,9 @@ import { api, apiLogin, scannerInput, uiLogin } from './helpers';
 /**
  * Owner bug 2026-12-04 (docs/pos-scan-focus-and-start-member.md): "สแกนบาร์โค้ดแล้วหน้าขายไม่มีสินค้าขึ้นมา ไม่มี
  * แจ้งเตือนอะไร ... พอคลิกหน้าจอไปทีนึงก็สแกนขึ้นได้ปกติ". Every state found where a scan was lost or cut, each with a
- * realistic scanner (keys 8 ms apart + Enter): the product must go in (or the unknown-code alert must show).
+ * realistic scanner (keys sent back to back + Enter): the product must go in (or the unknown-code alert must show).
+ * Each key already costs Playwright ~10-14 ms to deliver; an extra `delay` left too little room under the scanner's
+ * 35 ms key gap on a busy runner (a 38 ms gap split one code in two, local log 2026-12-09).
  */
 test.describe.configure({ mode: 'serial' });
 
@@ -20,16 +22,26 @@ const has = async (page: Page, i: number) => (await lines(page)).some((l) => l.n
 const expectAdded = (page: Page, i: number) => expect.poll(() => has(page, i), { timeout: 5000 }).toBe(true);
 const alertBox = (page: Page) => page.getByTestId('pos-unknown-scan-alert');
 
+/**
+ * The page has finished the previous step's work (cart flash, toast, re-render): a busy main thread can hold a key
+ * past the scanner's 35 ms gap and split one scan into two codes (seen locally: the first keys of a code lost).
+ */
+async function settled(page: Page) {
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))));
+}
+
 async function burst(page: Page, code: string) {
-  await page.keyboard.type(code, { delay: 8 });
+  await settled(page);
+  await page.keyboard.type(code, { delay: 0 });
   await page.keyboard.press('Enter');
 }
 
 /** half a scan, then `mid` (the focus moves), then the rest of the same scan */
 async function splitBurst(page: Page, code: string, mid: () => Promise<unknown>, at = 4) {
-  await page.keyboard.type(code.slice(0, at), { delay: 8 });
+  await settled(page);
+  await page.keyboard.type(code.slice(0, at), { delay: 0 });
   await mid();
-  await page.keyboard.type(code.slice(at), { delay: 8 });
+  await page.keyboard.type(code.slice(at), { delay: 0 });
   await page.keyboard.press('Enter');
 }
 

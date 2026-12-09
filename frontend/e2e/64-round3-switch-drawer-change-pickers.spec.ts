@@ -51,7 +51,7 @@ const settingsCache = (page: Page, key: string) => page.evaluate((k) => JSON.par
 
 async function addProduct(page: Page) {
   await scannerInput(page).focus();
-  await page.keyboard.type(PRODUCT.barcode, { delay: 8 });
+  await page.keyboard.type(PRODUCT.barcode, { delay: 0 });
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => (JSON.parse(localStorage.getItem('purim-pos-cart') || '{}').state?.items || []).length)).toBeGreaterThan(0);
 }

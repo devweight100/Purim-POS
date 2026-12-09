@@ -120,7 +120,7 @@ test('1. POS unknown barcode pops centered sticky alert while subsequent valid s
   // Scan an unknown barcode -> centered sticky alert appears
   const scanBox = page.locator('input[data-barcode-input]').first();
   await scanBox.focus();
-  await page.keyboard.type(UNKNOWN_BARCODE, { delay: 8 });
+  await page.keyboard.type(UNKNOWN_BARCODE, { delay: 0 });
   await page.keyboard.press('Enter');
 
   const alertBox = page.getByTestId('pos-unknown-scan-alert');
@@ -128,7 +128,7 @@ test('1. POS unknown barcode pops centered sticky alert while subsequent valid s
   await expect(page.getByTestId('pos-unknown-scan-code')).toHaveText(UNKNOWN_BARCODE);
 
   // Immediately scan a valid barcode WITHOUT dismissing or clicking anything -> item added, alert stays open!
-  await page.keyboard.type(VALID_BARCODE, { delay: 8 });
+  await page.keyboard.type(VALID_BARCODE, { delay: 0 });
   await page.keyboard.press('Enter');
 
   await expect(page.locator('#pos-cart')).toContainText(`ของเล่นรถตักทราย ${TAG}`);

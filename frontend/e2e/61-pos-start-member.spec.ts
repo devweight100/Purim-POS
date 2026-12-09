@@ -30,7 +30,7 @@ const startDlg = (page: Page) => page.getByTestId('pos-start-dialog');
 const picker = (page: Page) => page.getByTestId('pos-member-picker');
 
 async function burst(page: Page, code: string) {
-  await page.keyboard.type(code, { delay: 8 });
+  await page.keyboard.type(code, { delay: 0 });
   await page.keyboard.press('Enter');
 }
 
