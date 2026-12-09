@@ -14,6 +14,7 @@ import { usePosStart } from './pos-add';
 import { pendingAsks } from '@/lib/ask-dialog';
 import { addToCart } from '@/lib/pos/pos-add';
 import { reportUnknownBarcodeScan } from '@/lib/store/unknown-scan-store';
+import { refocusAfterScan } from './scan-burst';
 
 interface PosScannerOptions {
   variant: PosVariant;
@@ -88,7 +89,7 @@ export function usePosScanner({ variant, products, blocked, onProductAdded, onBl
 
     // Always reset scanner input and refocus (not while the start-of-bill dialog or a popup asks something)
     setScannerInputValue('');
-    if (refocus && !usePosStart.getState().open && pendingAsks().length === 0) focusScanner(10);
+    if (refocus && !usePosStart.getState().open && pendingAsks().length === 0) refocusAfterScan(() => scannerInputRef.current, 10);
   };
 
   /** the scan box (hidden scanner input) and the search box: ignored while a blocking dialog is open */

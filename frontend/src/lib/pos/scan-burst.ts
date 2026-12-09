@@ -191,6 +191,20 @@ export function focusScanBox(): boolean {
   return document.activeElement === el;
 }
 
+/**
+ * After a scan: back on `box` in `delayMs`, unless the user moved to another field or button in the meantime (a
+ * late timer never takes the focus from a field the cashier picked; it still rescues a lost focus).
+ */
+export function refocusAfterScan(box: () => HTMLElement | null, delayMs: number) {
+  const before = typeof document === 'undefined' ? null : document.activeElement;
+  setTimeout(() => {
+    const now = document.activeElement;
+    const lost = !now || now === document.body || now === document.documentElement || now.tagName === 'IFRAME';
+    if (now !== before && now !== box() && !lost) return;
+    box()?.focus();
+  }, delayMs);
+}
+
 // ── the payment dialog (scans are not added while it is open) ──
 
 let paymentOpenCount = 0;

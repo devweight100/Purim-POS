@@ -39,7 +39,7 @@ import { LastAddedLine } from '@/components/pos/LastAddedLine';
 import { addToCart } from '@/lib/pos/pos-add';
 import { LineLevelNote, PosLevelControl } from '@/components/pos/PosLevelControl';
 import { shownUnitPrice } from '@/lib/pos/price-level';
-import { registerScanBox, registerScanHandler } from '@/lib/pos/scan-burst';
+import { refocusAfterScan, registerScanBox, registerScanHandler } from '@/lib/pos/scan-burst';
 
 interface PosListLayoutProps {
   viewMode: 'touch_screen' | 'list_view';
@@ -182,7 +182,7 @@ export function PosListLayout({
     }
 
     setScannerInputValue('');
-    if (opts.refocus !== false) setTimeout(() => scannerInputRef.current?.focus(), 10);
+    if (opts.refocus !== false) refocusAfterScan(() => scannerInputRef.current, 10);
   };
 
   // Scroll to (and flash) the line touched last; other cart changes show the end of the list as before
