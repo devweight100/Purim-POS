@@ -1040,7 +1040,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                     <TableHead className="text-left min-w-44 xl:min-w-56">ชื่อสินค้า</TableHead>
                     <TableHead className="text-left">ผู้จำหน่าย</TableHead>
                     <TableHead className="text-right">คงคลัง</TableHead>
-                    <TableHead data-narrow="hide" className="text-right">ราคาทุน</TableHead>
+                    <TableHead data-mid="hide" className="text-right">ราคาทุน</TableHead>
                     <TableHead className="text-right">มูลค่าทุนรวม</TableHead>
                     <TableHead data-narrow="hide" className="text-right">มูลค่าขายรวม</TableHead>
                     <TableHead className="text-center">สถานะสต็อก</TableHead>
@@ -1074,7 +1074,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                           <td className="text-right tabular-nums whitespace-nowrap font-medium text-fg">
                             {item.stock} <span className="text-sub font-normal text-muted-foreground">{item.unitName}</span>
                           </td>
-                          <td data-narrow="hide" className="text-right tabular-nums whitespace-nowrap text-fg">
+                          <td data-mid="hide" className="text-right tabular-nums whitespace-nowrap text-fg">
                             {formatCurrency(item.costPrice)}
                           </td>
                           <td className="text-right tabular-nums whitespace-nowrap font-medium text-fg">

@@ -4,15 +4,11 @@ import Link from 'next/link';
 import { VersionBadge } from '@/components/common/VersionInfo';
 import { usePathname, useRouter } from 'next/navigation';
 import React, { useState, useEffect, useRef } from 'react';
-import { Gamepad2, 
-  ShoppingCart, ClipboardList, Users, LayoutDashboard, Package, 
-  Warehouse, Settings, LogOut, Menu, X, Truck, FileText, BarChart3, 
-  FolderTree, Building2, Receipt, ShieldAlert, ArrowLeftRight, HandCoins,
-  ChevronDown, ChevronsDown, History, PackageX, TrendingUp, Sparkles, Coins, Boxes, UserCog,
-  ScanLine, ShoppingBag, PanelLeftClose, Barcode,
-  Wallet, ShieldCheck, Smartphone, LayoutGrid,
-  type LucideIcon,
+import {
+  LogOut, Menu, X, ChevronDown, ChevronsDown, ScanLine, PanelLeftClose, UserCog, Smartphone,
 } from 'lucide-react';
+import { GROUP_STYLE, NAV_GROUPS, ROUTE_ICON, type NavGroupId, type PhosphorIcon } from './nav-icons';
+import { BrandLogo, GroupTile, NavIcon } from './NavIcon';
 import { cn } from '@/lib/utils';
 import { performLogout } from '@/lib/logout';
 import { useAuthStore } from '@/lib/store/auth-store';
@@ -25,104 +21,27 @@ import { SidebarRail } from './SidebarRail';
 interface SubMenuItem {
   href: string;
   label: string;
-  icon: LucideIcon;
+  icon: PhosphorIcon;
   children?: SubMenuItem[];
 }
 
 interface NavGroup {
-  id: string;
+  id: NavGroupId;
   title: string;
-  icon: LucideIcon;
+  icon: PhosphorIcon;
   items: SubMenuItem[];
   /** Draw a divider (extra space) above this group when a group is shown before it. */
   separatorBefore?: boolean;
 }
 
-// Owner's order: overview / reports first, then the daily shop work (stock, selling, purchasing); a divider,
-// then money and system pages. Items inside each group keep their order. The POS button stays above all groups.
-// Keep BACK_OFFICE_HOMES (lib/permissions.ts, POS "เมนูหลัก") in the same order.
-const navGroups: NavGroup[] = [
-  {
-    id: 'overview',
-    title: 'ภาพรวม & รายงาน',
-    icon: BarChart3,
-    items: [
-      { href: '/dashboard', label: 'แดชบอร์ดสรุปภาพรวม', icon: LayoutDashboard },
-      {
-        href: '/reports',
-        label: 'รายงาน & สถิติธุรกิจ',
-        icon: BarChart3,
-        children: [
-          { href: '/reports/sales', label: 'ยอดขาย & กำไรขั้นต้น', icon: TrendingUp },
-          { href: '/reports/bestsellers', label: 'สินค้าขายดี & ทำกำไร', icon: Sparkles },
-          { href: '/reports/inventory', label: 'มูลค่าคลัง & สต็อกช้า', icon: Boxes },
-          { href: '/reports/payments', label: 'ช่องทางชำระ & ปิดกะ', icon: Coins },
-          { href: '/reports/customers', label: 'วิเคราะห์ลูกค้า & อายุหนี้', icon: Users },
-          { href: '/reports/purchases', label: 'ยอดจัดซื้อ & สถิติของเคลม', icon: Truck },
-        ],
-      },
-      { href: '/m', label: 'มุมมองมือถือ', icon: Smartphone },
-    ],
-  },
-  {
-    id: 'inventory',
-    title: 'สินค้า & คลังสินค้า',
-    icon: Package,
-    items: [
-      { href: '/products', label: 'รายการสินค้า & ราคา', icon: Package },
-      { href: '/barcode-labels', label: 'พิมพ์บาร์โค้ดสินค้า', icon: Barcode },
-      { href: '/inventory', label: 'คลังสินค้า & สต็อก', icon: Warehouse },
-      { href: '/categories', label: 'หมวดหมู่สินค้า', icon: FolderTree },
-      { href: '/claim-inventory', label: 'สต๊อกของเคลม', icon: PackageX },
-    ],
-  },
-  {
-    id: 'sales',
-    title: 'งานขาย & ลูกค้า',
-    icon: ShoppingCart,
-    items: [
-      { href: '/online-orders', label: 'ออเดอร์ออนไลน์', icon: ShoppingBag },
-      { href: '/online-shop-cards', label: 'การ์ดสินค้าร้านออนไลน์', icon: LayoutGrid },
-      { href: '/orders', label: 'ประวัติการขาย (บิล)', icon: ClipboardList },
-      { href: '/customers', label: 'ลูกค้าสมาชิก', icon: Users },
-      { href: '/debts', label: 'ลูกหนี้ & ค้างชำระ', icon: Receipt },
-      { href: '/claims', label: 'เคลมสินค้า (ลูกค้า)', icon: ShieldAlert },
-      { href: '/shifts', label: 'กะการขาย', icon: History },
-    ],
-  },
-  {
-    id: 'purchasing',
-    title: 'จัดซื้อ & ผู้จำหน่าย',
-    icon: Truck,
-    items: [
-      { href: '/purchase-orders', label: 'ใบสั่งซื้อสินค้า (PO)', icon: FileText },
-      { href: '/payables', label: 'เจ้าหนี้การค้า & จ่ายเงิน', icon: HandCoins },
-      { href: '/supplier-returns', label: 'ส่งเคลม & ใบลดหนี้บริษัท', icon: ArrowLeftRight },
-      { href: '/suppliers', label: 'บริษัทผู้จำหน่าย', icon: Truck },
-    ],
-  },
-  {
-    id: 'finance',
-    title: 'การเงิน',
-    icon: Wallet,
-    separatorBefore: true,
-    items: [
-      { href: '/finance', label: 'เงินสด / บัญชี / ค่าใช้จ่าย', icon: Wallet },
-      { href: '/accounts', label: 'บัญชีธนาคาร & QR Code', icon: Building2 },
-      { href: '/approvals', label: 'การอนุมัติ (ส่วนลด / ต่ำกว่าทุน)', icon: ShieldCheck },
-    ],
-  },
-  {
-    id: 'system',
-    title: 'ตั้งค่า & ระบบ',
-    icon: Settings,
-    items: [
-      { href: '/settings', label: 'ตั้งค่าร้าน', icon: Settings },
-      { href: '/users', label: 'พนักงาน & สิทธิ์', icon: UserCog },
-      { href: '/monitor', label: 'มอนิเตอร์ร้าน (Pixel View)', icon: Gamepad2 },
-    ],
-  },
-];
+// Menu structure, order and icons live in nav-icons.ts (one place for sidebar, rail and page titles).
+const withIcon = (i: { href: string; label: string; children?: { href: string; label: string }[] }): SubMenuItem => ({
+  href: i.href,
+  label: i.label,
+  icon: ROUTE_ICON[i.href] ?? GROUP_STYLE.system.icon,
+  ...(i.children ? { children: i.children.map(withIcon) } : {}),
+});
+const navGroups: NavGroup[] = NAV_GROUPS.map((g) => ({ ...g, icon: GROUP_STYLE[g.id].icon, items: g.items.map(withIcon) }));
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -253,13 +172,11 @@ export function Sidebar() {
   const renderNavContent = (scrollRef: React.RefObject<HTMLDivElement | null>, isMobile = false) => (
     <>
       {/* Brand Header */}
-      <div className="px-3 flex items-center h-14 shrink-0 border-b border-sidebar-border bg-sidebar">
-        <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center shrink-0 shadow-sm">
-          <span className="font-semibold text-white text-base leading-none">P</span>
-        </div>
-        <div className="ml-3 min-w-0 flex-1 overflow-hidden">
-          <span className={cn('font-bold text-slate-900 block leading-tight', isMobile ? 'text-base' : 'text-sm')}>ร้านปุริม POS</span>
-          <span className={cn('text-slate-400 font-medium', isMobile ? 'text-xs' : 'text-[10px]')}>ระบบบริหารการขาย & สต็อก</span>
+      <div className="px-3 flex items-center h-16 shrink-0 border-b border-sidebar-border bg-sidebar">
+        <BrandLogo size={40} />
+        <div className="ml-2.5 min-w-0 flex-1 overflow-hidden">
+          <span className="font-bold text-slate-900 block leading-tight text-[17px]">ร้านปุริม POS</span>
+          <span className="block truncate text-slate-500 font-medium text-[12.5px] leading-tight">ระบบบริหารการขาย & สต็อก</span>
         </div>
         {isMobile ? (
           <button
@@ -279,9 +196,9 @@ export function Sidebar() {
             aria-expanded={true}
             aria-controls="backoffice-sidebar"
             data-testid="sidebar-toggle"
-            className="ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 outline-none hover:bg-slate-100 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-indigo-400"
+            className="ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 outline-none hover:bg-slate-100 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-indigo-400"
           >
-            <PanelLeftClose className="h-4.5 w-4.5" />
+            <PanelLeftClose className="h-5 w-5" />
           </button>
         )}
       </div>
@@ -298,7 +215,7 @@ export function Sidebar() {
             onClick={saveCurrentScroll}
             className={cn(
               'flex items-center justify-between gap-2 px-2.5 rounded-xl font-bold transition-all shadow-xs group',
-              isMobile ? 'py-2.5' : 'py-1.5',
+              'py-2',
               pathname === '/pos'
                 ? 'bg-sky-500 text-white shadow-sky-200 ring-2 ring-sky-300'
                 : 'bg-sky-50 text-sky-950 border border-sky-200/90 hover:bg-sky-100/90'
@@ -306,14 +223,14 @@ export function Sidebar() {
           >
             <div className="flex items-center gap-2 min-w-0">
               <div className={cn(
-                'w-7 h-7 rounded-lg flex items-center justify-center transition-colors shrink-0',
+                'w-8 h-8 rounded-lg flex items-center justify-center transition-colors shrink-0',
                 pathname === '/pos' ? 'bg-white/20 text-white' : 'bg-sky-500 text-white shadow-2xs'
               )}>
-                <ShoppingCart className="w-4 h-4" />
+                <NavIcon href="/pos" size={20} active />
               </div>
               <div className="min-w-0">
-                <span className={cn('font-semibold block whitespace-nowrap leading-tight', isMobile ? 'text-[15px]' : 'text-[13px]')}>หน้าขายหน้าร้าน (POS)</span>
-                <span className={cn('block font-normal leading-tight', isMobile ? 'text-xs' : 'text-[10px]', pathname === '/pos' ? 'text-white/90' : 'text-sky-700')}>สลับไปหน้าจอแคชเชียร์</span>
+                <span className="font-semibold block whitespace-nowrap leading-tight text-[15px]">หน้าขายหน้าร้าน (POS)</span>
+                <span className={cn('block font-normal leading-tight text-[12.5px]', pathname === '/pos' ? 'text-white/90' : 'text-sky-700')}>สลับไปหน้าจอแคชเชียร์</span>
               </div>
             </div>
           </Link>
@@ -329,16 +246,16 @@ export function Sidebar() {
             }}
             className={cn(
               'w-full flex items-center justify-between px-2.5 rounded-xl font-bold bg-indigo-50/80 hover:bg-indigo-100 text-indigo-950 border border-indigo-200/80 transition-all shadow-xs cursor-pointer group',
-              isMobile ? 'py-2.5 text-sm' : 'py-1.5 text-xs',
+              'py-2 text-[14px]',
             )}
           >
             <div className="flex items-center gap-2">
-              <div className="w-6 h-6 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
-                <ScanLine className="w-3.5 h-3.5 animate-pulse" />
+              <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                <ScanLine className="w-4 h-4 animate-pulse" />
               </div>
               <span className="font-bold">ค้นหาเอกสารทั้งหมด</span>
             </div>
-            <span className="text-[10px] tabular-nums px-1.5 py-0.5 rounded-md bg-white text-indigo-700 border border-indigo-200 font-semibold">
+            <span className="text-[12px] tabular-nums px-1.5 py-0.5 rounded-md bg-white text-indigo-700 border border-indigo-200 font-semibold">
               F3
             </span>
           </button>
@@ -348,7 +265,6 @@ export function Sidebar() {
         {visibleNavGroups.map((group, index) => {
           const isOpen = isGroupOpen(group.id);
           const isGroupActive = group.id === activeGroupId;
-          const GroupIcon = group.icon;
 
           return (
             <React.Fragment key={group.id}>
@@ -364,15 +280,15 @@ export function Sidebar() {
                   aria-controls={`nav-group-${group.id}${isMobile ? '-m' : ''}`}
                   className={cn(
                     'w-full flex items-center justify-between px-2.5 rounded-xl font-bold transition-colors group outline-none focus-visible:ring-2 focus-visible:ring-indigo-400',
-                    isMobile ? 'py-2.5 text-[15px]' : 'py-1.5 text-sm',
+                    'py-1.5 text-[15.5px]',
                     isGroupActive
                       ? 'text-indigo-950 bg-indigo-50/70'
                       : 'text-slate-800 hover:text-slate-950 hover:bg-slate-100/70'
                   )}
                 >
                   <div className="flex items-center gap-2.5">
-                    <GroupIcon className={cn('w-4.5 h-4.5 shrink-0', isGroupActive ? 'text-indigo-600' : 'text-slate-500')} />
-                    <span className={cn('tracking-tight font-bold', isMobile ? 'text-[15px]' : 'text-sm')}>{group.title}</span>
+                    <GroupTile id={group.id} size={30} />
+                    <span className="tracking-tight font-bold text-[15.5px]">{group.title}</span>
                   </div>
                   <ChevronDown
                     className={cn(
@@ -384,13 +300,12 @@ export function Sidebar() {
 
                 {/* Submenu Items (หัวข้อย่อย) */}
                 {isOpen && (
-                  <div id={`nav-group-${group.id}${isMobile ? '-m' : ''}`} className="ml-3 pl-2.5 border-l-2 border-slate-200/80 space-y-px pb-1">
+                  <div id={`nav-group-${group.id}${isMobile ? '-m' : ''}`} className="ml-4 pl-1.5 border-l-2 border-slate-200/80 space-y-px pb-1">
                     {group.items.map((item) => {
                       const hasChildren = Boolean(item.children && item.children.length > 0);
                       const isChildActive = hasChildren && Boolean(item.children?.some((c) => pathname === c.href));
                       const isSelfActive = pathname === item.href;
                       const isSubOpen = isSubMenuOpen(item.href, isChildActive || isSelfActive);
-                      const ItemIcon = item.icon;
 
                       if (hasChildren) {
                         return (
@@ -399,7 +314,7 @@ export function Sidebar() {
                               onClick={() => toggleSubMenu(item.href, isSubOpen)}
                               className={cn(
                                 'flex items-center justify-between px-2.5 rounded-lg transition-all duration-150 group cursor-pointer',
-                                isMobile ? 'py-2 text-[15px]' : 'py-1 text-[13px]',
+                                isMobile ? 'py-2 text-[15px]' : 'py-1.5 text-[15px]',
                                 isSelfActive || isChildActive
                                   ? 'bg-indigo-50/80 text-indigo-950 font-bold'
                                   : 'text-slate-700 hover:text-slate-950 hover:bg-slate-100 font-bold'
@@ -415,7 +330,7 @@ export function Sidebar() {
                                 }}
                                 className="flex items-center flex-1 min-w-0"
                               >
-                                <ItemIcon className={cn('w-4 h-4 shrink-0 mr-2.5', (isSelfActive || isChildActive) ? 'text-indigo-600' : 'text-slate-500')} />
+                                <NavIcon href={item.href} group={group.id} size={21} className="mr-2.5" />
                                 <span className="truncate">{item.label}</span>
                               </Link>
                               <button
@@ -432,7 +347,7 @@ export function Sidebar() {
                               >
                                 <ChevronDown
                                   className={cn(
-                                     'w-3.5 h-3.5 transition-transform duration-200',
+                                     'w-4 h-4 transition-transform duration-200',
                                     isSubOpen ? 'rotate-0' : '-rotate-90'
                                   )}
                                 />
@@ -444,7 +359,6 @@ export function Sidebar() {
                               <div className="ml-3 pl-2 border-l-2 border-indigo-200/90 space-y-px py-px">
                                 {item.children?.map((sub) => {
                                   const isSubActive = pathname === sub.href;
-                                  const SubIcon = sub.icon;
                                   return (
                                     <Link
                                       key={sub.href}
@@ -454,13 +368,13 @@ export function Sidebar() {
                                       onClick={saveCurrentScroll}
                                       className={cn(
                                         'flex items-center px-2 rounded-lg transition-all duration-150 whitespace-nowrap',
-                                        isMobile ? 'py-2 text-sm' : 'py-1 text-xs',
+                                        isMobile ? 'py-2 text-[14px]' : 'py-1 text-[14px]',
                                         isSubActive
                                           ? 'bg-indigo-600 text-white font-bold shadow-2xs'
                                           : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100 font-medium'
                                       )}
                                     >
-                                      <SubIcon className={cn('w-3.5 h-3.5 shrink-0 mr-2', isSubActive ? 'text-white' : 'text-slate-400')} />
+                                      <NavIcon href={sub.href} group={group.id} size={18} active={isSubActive} className="mr-2" />
                                       <span className="truncate">{sub.label}</span>
                                     </Link>
                                   );
@@ -479,18 +393,19 @@ export function Sidebar() {
                           aria-current={isSelfActive ? 'page' : undefined}
                           onClick={saveCurrentScroll}
                           className={cn(
-                            'flex items-center px-2.5 rounded-lg transition-all duration-150 whitespace-nowrap',
-                            isMobile ? 'py-2 text-[15px]' : 'py-1 text-[13px]',
+                            'flex items-center px-2.5 rounded-lg transition-all duration-150 leading-snug',
+                            isMobile ? 'py-2 text-[15px]' : 'py-1.5 text-[15px]',
                             isSelfActive
-                              ? 'bg-indigo-600 text-white font-bold shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 font-medium'
+                              ? 'bg-indigo-600 text-white font-semibold shadow-xs'
+                              : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 font-medium'
                           )}
                         >
-                          <ItemIcon className={cn('w-4 h-4 shrink-0 mr-2.5', isSelfActive ? 'text-white' : 'text-slate-400')} />
-                          <span className="truncate">{item.label}</span>
+                          <NavIcon href={item.href} group={group.id} size={21} active={isSelfActive} className="mr-2.5" />
+                          {/* a long label wraps to a second line instead of being cut off (owner 2026-12-09) */}
+                          <span data-nav-label className="min-w-0">{item.label}</span>
                           {item.href === '/online-orders' && onlineBadge > 0 && (
                             <span data-testid="online-orders-badge" aria-label={`${onlineBadge} รายการใหม่`} className="ml-auto pl-2 shrink-0">
-                              <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-semibold text-white">{onlineBadge}</span>
+                              <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[12px] font-semibold text-white">{onlineBadge}</span>
                             </span>
                           )}
                         </Link>
@@ -508,11 +423,11 @@ export function Sidebar() {
       <div data-testid="sidebar-footer" className="px-3 py-2 border-t border-sidebar-border shrink-0 bg-sidebar">
         <div className="flex items-center gap-2 px-1">
           <div className="w-8 h-8 rounded-full bg-indigo-50 border border-indigo-200 flex items-center justify-center shrink-0">
-            <span className="text-indigo-700 text-xs font-bold">{user?.name?.charAt(0)?.toUpperCase() || 'P'}</span>
+            <span className="text-indigo-700 text-[14px] font-bold">{user?.name?.charAt(0)?.toUpperCase() || 'P'}</span>
           </div>
           <div className="min-w-0 flex-1 overflow-hidden">
-            <p className={cn('font-bold text-slate-900 truncate', isMobile ? 'text-sm' : 'text-xs')}>{user?.name || 'Admin'}</p>
-            <p className={cn('text-slate-400 truncate', isMobile ? 'text-xs' : 'text-[10px]')}>{user?.role || 'เจ้าของร้าน'}</p>
+            <p className="font-bold text-slate-900 truncate text-[15px]">{user?.name || 'Admin'}</p>
+            <p className="text-slate-500 truncate text-[12.5px]">{user?.role || 'เจ้าของร้าน'}</p>
           </div>
         </div>
         <VersionBadge className="px-1 mt-1" />
@@ -522,18 +437,18 @@ export function Sidebar() {
             onClick={handleLogout}
             className={cn(
               'mt-1 w-full flex items-center px-2 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition-colors font-medium cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-rose-300',
-              isMobile ? 'py-2 text-sm' : 'py-1 text-xs',
+              'py-1.5 text-[14px]',
             )}
           >
-            <LogOut className="w-3.5 h-3.5 shrink-0 mr-2" />
+            <LogOut className="w-4 h-4 shrink-0 mr-2" />
             <span>ออกจากระบบ</span>
           </button>
         ) : (
           <Link
             href="/login"
-            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors text-xs font-bold"
+            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors text-[14px] font-bold"
           >
-            <UserCog className="w-3.5 h-3.5" />
+            <UserCog className="w-4 h-4" />
             <span>เข้าสู่ระบบ (Login)</span>
           </Link>
         )}
@@ -560,7 +475,8 @@ export function Sidebar() {
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
-          <span className="truncate text-[16px] font-extrabold text-slate-900">ร้านปุริม POS</span>
+          <BrandLogo size={34} />
+          <span className="truncate text-[17px] font-extrabold text-slate-900">ร้านปุริม POS</span>
         </div>
         {showMobileSummaryLink && (
           <Link
@@ -585,7 +501,7 @@ export function Sidebar() {
       {/* Mobile drawer */}
       {/* closed drawer is inert: its links must not take the keyboard focus while off screen */}
       <div data-slot="sidebar" inert={!mobileOpen} className={cn(
-        'lg:hidden fixed top-0 left-0 h-full w-72 max-w-[85vw] bg-sidebar z-50 flex flex-col transition-transform duration-300 shadow-2xl border-r border-sidebar-border',
+        'lg:hidden fixed top-0 left-0 h-full w-[300px] max-w-[85vw] bg-sidebar z-50 flex flex-col transition-transform duration-300 shadow-2xl border-r border-sidebar-border',
         mobileOpen ? 'translate-x-0' : '-translate-x-full'
       )}>
         {renderNavContent(mobileScrollRef, true)}
@@ -600,7 +516,7 @@ export function Sidebar() {
         data-collapsed={collapsed ? 'true' : 'false'}
         className={cn(
           'hidden lg:block relative z-40 shrink-0 self-stretch bg-sidebar border-r border-sidebar-border',
-          collapsed ? 'w-16' : 'w-[240px]',
+          collapsed ? 'w-[72px]' : 'w-[256px]',
         )}
       >
         <div data-testid="sidebar-panel" className="sticky top-0 flex h-dvh flex-col">
@@ -697,7 +613,7 @@ function ScrollHintArea({
           data-testid="sidebar-scroll-hint"
           className="pointer-events-none absolute inset-x-0 bottom-0 flex h-9 items-end justify-center bg-gradient-to-t from-white via-white/90 to-transparent pb-1"
         >
-          <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600 shadow-2xs">
+          <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[12px] font-bold text-slate-600 shadow-2xs">
             <ChevronsDown className="h-3 w-3" />
             เลื่อนดูเมนูเพิ่ม
           </span>

@@ -134,8 +134,8 @@ test('sidebar: collapse / expand by button and Ctrl+B, remembered after reload, 
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await toggle.click();
   await expect(side).toHaveAttribute('data-collapsed', 'true');
-  expect((await side.boundingBox())!.width).toBeLessThanOrEqual(64);
-  await expect.poll(async () => (await main.boundingBox())!.x).toBeLessThanOrEqual(64);
+  expect((await side.boundingBox())!.width).toBeLessThanOrEqual(72);
+  await expect.poll(async () => (await main.boundingBox())!.x).toBeLessThanOrEqual(72);
   expect(await page.evaluate((k) => localStorage.getItem(k), COLLAPSED_KEY)).toBe('1');
 
   // remembered after a reload

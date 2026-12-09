@@ -29,7 +29,7 @@ function ForbiddenNotifier() {
 }
 
 export default function MainLayout({ children }: { children: React.ReactNode }) {
-  // The sidebar is a column of this row (240 px, or the 64 px rail): as tall as the page, with its panel sticky to
+  // The sidebar is a column of this row (256 px, or the 72 px rail): as tall as the page, with its panel sticky to
   // the window; the content takes the rest. overflow-x-clip (not hidden) so the row is no scroll container and
   // the sticky panel follows the window scroll.
   const collapsed = useSidebarStore((s) => s.collapsed);

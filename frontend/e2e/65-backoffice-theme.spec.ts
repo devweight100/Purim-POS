@@ -70,3 +70,27 @@ test('POS keeps indigo and its type scale', async ({ page }) => {
   expect(tokens).toEqual({ primary: '#4f46e5', indigo: tokens.indigo, body: '14px' });
   expect(tokens.indigo).not.toBe('rgb(37, 99, 235)');
 });
+
+test('sidebar: logo, 256 px wide, blue selected item, no cut-off labels; rail 72 px with the logo', async ({ page }) => {
+  await login(page);
+  await page.goto('/products');
+  const side = page.locator('aside#backoffice-sidebar');
+  await expect(side.locator('img[alt="ร้านปุริม"]').first()).toBeVisible();
+  expect(Math.round((await side.boundingBox())!.width)).toBe(256);
+  const current = side.locator('a[aria-current="page"]').first();
+  await expect(current).toHaveCSS('background-color', 'rgb(37, 99, 235)');
+  await expect(current).toHaveCSS('font-size', '15px');
+  // open every group, then no label may be cut off ("…")
+  const closed = side.locator('[data-testid^="sidebar-group-"] > button[aria-expanded="false"]');
+  while (await closed.count()) await closed.first().click();
+  const cut = await side.evaluate((el) => Array.from(el.querySelectorAll<HTMLElement>('a span.truncate, a [data-nav-label]'))
+    .filter((s) => s.offsetParent !== null && s.scrollWidth > s.clientWidth + 1).map((s) => s.textContent));
+  expect(cut).toEqual([]);
+  // duotone group tiles in the group colour
+  await expect(side.locator('[data-group-tile="inventory"]').first()).toHaveCSS('color', 'rgb(217, 119, 6)');
+  await side.locator('[data-testid="sidebar-toggle"]:visible').click();
+  await expect(side).toHaveAttribute('data-collapsed', 'true');
+  expect(Math.round((await side.boundingBox())!.width)).toBe(72);
+  await expect(side.locator('img[alt="ร้านปุริม"]').first()).toBeVisible();
+  await side.locator('[data-testid="sidebar-toggle"]:visible').click();
+});
