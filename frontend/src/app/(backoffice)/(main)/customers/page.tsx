@@ -29,6 +29,7 @@ import { toast } from 'sonner';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { LoadErrorState, errorMessage } from '@/components/common/LoadErrorState';
 import { askConfirm } from '@/lib/ask-dialog';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 /** The member has at least one rate of their own (else every rate is the shop's). */
 function hasOwnRate(c: MemberPointFields | null | undefined): boolean {
@@ -314,7 +315,7 @@ export default function CustomersPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="page-title">
-            <UserPlus /> ลูกค้าสมาชิกและ CRM (Customers & Membership)
+            <PageTitleIcon href="/customers" /> ลูกค้าสมาชิกและ CRM (Customers & Membership)
           </h1>
           <p className="page-subtitle">
             จัดการข้อมูลสมาชิก วงเงินเครดิต ระดับราคาขาย อัตราสะสมแต้ม และข้อมูลนิติบุคคลออกใบกำกับภาษี

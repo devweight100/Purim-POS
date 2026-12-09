@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Sarabun } from "next/font/google";
 import "./globals.css";
+import { uiAreaBootScript } from "@/lib/ui-area";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -36,7 +37,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="th">
+    // suppressHydrationWarning: the boot script sets data-area on <html> before React hydrates
+    <html lang="th" suppressHydrationWarning>
+      <head>
+        {/* back-office area marker for the first paint (lib/ui-area.ts; blue + larger type, POS / shop untouched) */}
+        <script dangerouslySetInnerHTML={{ __html: uiAreaBootScript() }} />
+      </head>
       <body
         className={`${inter.variable} ${sarabun.variable} font-sans antialiased min-h-dvh bg-background text-foreground flex flex-col`}
       >

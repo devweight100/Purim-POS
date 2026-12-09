@@ -3,13 +3,14 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
-import { Building2, Download, FileSpreadsheet, Package, Plus, Upload } from "lucide-react";
+import { Building2, Download, FileSpreadsheet, Plus, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { buildExportWorkbook, buildTemplateWorkbook } from "@/lib/product-import";
 import { pickProductCost } from "./product-helpers";
 import { ProductExportDialog } from "./ProductExportDialog";
 import { SupplierExcelDialog } from "./SupplierExcelDialog";
 import type { CategoryOption, ProductRecord, SupplierOption } from "./types";
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 // Export products (rows from POST /exports/products, after the manager PIN) to .xlsx
 export function exportProductsExcel(products: ProductRecord[]) {
@@ -48,7 +49,7 @@ export function ProductsHeader({ categories, suppliers, onImportFile, onSupplier
     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
       <div>
         <h1 className="page-title">
-          <Package /> จัดการสินค้า (Products)
+          <PageTitleIcon href="/products" /> จัดการสินค้า (Products)
         </h1>
         <p className="page-subtitle">จัดการรายการสินค้า ราคาขาย ขนาดบรรจุ ผู้จำหน่าย บาร์โค้ด และนำเข้าข้อมูล</p>
       </div>

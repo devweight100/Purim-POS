@@ -34,10 +34,11 @@ import {
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts';
 import { BarChart3, TrendingUp, Sparkles, Boxes, Coins, Users, Truck, Calendar, Printer, Download, Search, AlertTriangle, PackageX, RefreshCw, Layers, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Receipt, Building2, Tag } from 'lucide-react';
 import { toast } from 'sonner';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 export type ReportTabKey = 'sales' | 'bestsellers' | 'inventory' | 'payments' | 'customers' | 'purchases';
 
-const CHART_COLORS = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#64748b'];
+const CHART_COLORS = ['#2563eb', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#64748b'];
 
 function formatCategory(cat: unknown): string {
   if (!cat) return 'ทั่วไป';
@@ -447,7 +448,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <h1 className="page-title">
-            <BarChart3 />
+            <PageTitleIcon href="/reports" />
             <span>รายงาน & วิเคราะห์ธุรกิจ (Business Analytics & Reports)</span>
           </h1>
           <p className="page-subtitle">
@@ -705,8 +706,8 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={[...salesProfitReport.dailyBreakdown].reverse()}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                    <XAxis dataKey="date" tick={{ fontSize: 11 }} tickLine={false} />
-                    <YAxis tick={{ fontSize: 11 }} tickLine={false} tickFormatter={(v) => `฿${v >= 1000 ? (v/1000).toFixed(0) + 'k' : v}`} />
+                    <XAxis dataKey="date" tick={{ fontSize: 13 }} tickLine={false} />
+                    <YAxis tick={{ fontSize: 13 }} tickLine={false} tickFormatter={(v) => `฿${v >= 1000 ? (v/1000).toFixed(0) + 'k' : v}`} />
                     <Tooltip formatter={(value) => formatCurrency(Number(value))} />
                     <Legend wrapperStyle={{ fontSize: 12, paddingTop: 6 }} />
                     <Bar dataKey="netSales" name="ยอดขายสุทธิ" fill="#0ea5e9" radius={[4, 4, 0, 0]} isAnimationActive={false} />

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LayoutGrid, RotateCcw, Save, Search, Smartphone } from 'lucide-react';
+import { RotateCcw, Save, Search, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   CARD_COLUMNS,
@@ -24,6 +24,7 @@ import { ProductCard, SHOP_GRID_CLASS } from '@/components/shop/ProductCard';
 import { apiFetch } from '@/lib/api';
 import { askConfirm } from '@/lib/ask-dialog';
 import type { ShopProduct } from '@/lib/shop/shop-api';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 type Layout = ShopCardLayout;
 type BoolKey = { [K in keyof Layout]: Layout[K] extends boolean ? K : never }[keyof Layout];
@@ -192,7 +193,7 @@ export default function OnlineShopCardsPage() {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
           <h1 className="page-title">
-            <LayoutGrid /> การ์ดสินค้าร้านออนไลน์
+            <PageTitleIcon href="/online-shop-cards" /> การ์ดสินค้าร้านออนไลน์
           </h1>
           <p className="page-subtitle">เลือกว่าการ์ดสินค้าในร้าน LINE จะแสดงอะไรบ้าง และขนาดเท่าไร ดูตัวอย่างได้ทันทีทางขวา</p>
         </div>

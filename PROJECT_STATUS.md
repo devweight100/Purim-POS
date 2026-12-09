@@ -392,9 +392,27 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - `favicon.ico` moved to `public/`, so it is no longer linked on every page.
 - Tests:
   - vitest `app-icon.test.ts`;
-  - e2e 65 (default, uploaded logo, head links, manifest, shop);
+  - e2e 66 (default, uploaded logo, head links, manifest, shop);
   - e2e 57 (staff gateway: the icon with Access, 403 without).
 - Frontend only; no migration, no desktop change.
+
+## 2026-12-09 Back-office readability: larger text, duotone icons, blue brand, logo (docs/ui-style.md)
+
+- Owner (translated): the back office text is too small everywhere (menu and pages) and the icons look like plain
+  Windows icons; POS is fine. Chose (from mockups) Phosphor duotone icons, blue instead of purple for the whole back
+  office, the shop's rainbow "P" logo, and a smaller table step on the 1093x614 PCs.
+- Design: `docs/superpowers/specs/2026-12-09-backoffice-readability-design.md`; plan:
+  `docs/superpowers/plans/2026-12-09-backoffice-readability.md`.
+- How: `<html data-area="backoffice">` on every back-office route (not `/pos`, `/shop`, `/login`, `/start`,
+  `/change-password`); all colour / size changes are CSS overrides under it, so POS (which shares components) is
+  unchanged. Type tokens moved from `@theme inline` to `@theme` so the override reaches the utilities.
+- Sidebar 256 px (272 px planned: at 272 the products table lost ราคา 5 at 1366x768), long labels wrap.
+  Back-office table cell padding 8 px (was 10 px) so wide tables such as `/reports/inventory` still fit at 1366x768.
+- Purple that means something is unchanged (bundle, card payment, shift doc, delivering, role, category colour).
+- New dependency `@phosphor-icons/react`. Frontend only: **server update only**, no migration, no desktop change.
+- Tests: vitest `ui-area.test.ts`, `nav-icons.test.ts`; e2e `65-backoffice-theme` (marker before first paint and
+  removed on POS, blue + sizes, POS keeps indigo / 14 px, sidebar, title icons, 12 px floor + no sideways scroll at
+  1093 / 1366); spec 28 sizes and spec 21 rail width updated.
 
 ## Production Readiness Work In Progress
 

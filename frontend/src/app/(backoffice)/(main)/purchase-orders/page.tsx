@@ -7,7 +7,7 @@ import { apiFetch } from '@/lib/api';
 import { CreateSupplierReturnModal } from '@/components/supplier-returns/CreateSupplierReturnModal';
 import { submitPurchaseReceipt } from '@/lib/purchase-receipt-sync';
 import { Button } from '@/components/ui/button';
-import { Plus, PackageOpen } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { sellableProducts, useProductStore } from '@/lib/store/product-store';
@@ -25,6 +25,7 @@ import { PoListTable } from './_components/PoListTable';
 import { PoReceiveDialog, PoUnderReceiveDialog } from './_components/PoReceiveDialogs';
 import { PoDetailDialog } from './_components/PoDetailDialog';
 import { PoIssueDialog, PoStatusChangeDialog, PoCancelDialog } from './_components/PoActionDialogs';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 /** The server's product list (loaded once into the product store) for the item picker: disabled products left out. */
 async function loadAllProducts(): Promise<PoProductLike[]> {
@@ -560,7 +561,7 @@ export default function PurchaseOrdersPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="page-title">
-            <PackageOpen /> เอกสารใบสั่งซื้อสินค้า (Purchase Orders)
+            <PageTitleIcon href="/purchase-orders" /> เอกสารใบสั่งซื้อสินค้า (Purchase Orders)
           </h1>
           <p className="page-subtitle">จัดการเอกสารใบสั่งซื้อสินค้า ตรวจรับของเข้าคลัง และเปิดใบ PO ถึงผู้จำหน่าย</p>
         </div>

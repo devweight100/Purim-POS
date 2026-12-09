@@ -29,6 +29,7 @@ import { useAuthStore } from '@/lib/store/auth-store';
 import { toast } from 'sonner';
 import { LoadErrorState, errorMessage } from '@/components/common/LoadErrorState';
 import { askReason } from '@/lib/ask-dialog';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 function DebtsContent() {
   const router = useRouter();
@@ -230,7 +231,7 @@ function DebtsContent() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
         <div>
           <h1 className="page-title">
-            <Receipt />
+            <PageTitleIcon href="/debts" />
             <span>ลูกหนี้และบิลค้างชำระ (Accounts Receivable)</span>
           </h1>
           <p className="page-subtitle">

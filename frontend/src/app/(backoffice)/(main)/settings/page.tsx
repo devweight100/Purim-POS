@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { 
-  Save, Store, Building2, ArrowRight, Settings, Coins, 
+  Save, Store, Building2, ArrowRight, Coins, 
   FileText, MessageSquare, Sparkles, CheckCircle2, Eye, Printer, Phone, MapPin, Hash, Mail,
   Trash2, AlertTriangle, RefreshCcw, ShieldAlert, Package, Wallet, Users, Server, PackageX
 } from "lucide-react";
@@ -60,6 +60,7 @@ import { clearLocalShopData } from '@/lib/local-data-reset';
 import { clearCachedProducts } from '@/lib/offline-db';
 import { canAccessRoute } from '@/lib/permissions';
 import { settingsTabsFor, parseSettingsTab, type SettingsTab } from '@/lib/settings-tabs';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 /** Printer reported by the desktop (Electron) app. */
 type InstalledPrinter = { name: string; isDefault?: boolean };
@@ -577,7 +578,7 @@ export default function SettingsPage() {
     <div className="page-shell">
       <div>
         <h1 className="page-title">
-          <Settings /> ตั้งค่าร้าน
+          <PageTitleIcon href="/settings" /> ตั้งค่าร้าน
         </h1>
         <p className="page-subtitle">
           แยกเป็นหมวด เลือกหมวดด้านล่าง — ค่าแต่ละอย่างอยู่ที่เดียว

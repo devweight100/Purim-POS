@@ -3,6 +3,7 @@ import Providers from "@/components/providers";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { ClientDbSync } from "@/components/common/ClientDbSync";
 import { GlobalDocumentSearch } from "@/components/common/GlobalDocumentSearch";
+import { UiAreaMarker } from "@/components/layout/UiAreaMarker";
 
 export const metadata: Metadata = {
   title: "ระบบขายหน้าร้าน ร้านปุริม (Purim POS)",
@@ -13,6 +14,7 @@ export const metadata: Metadata = {
 export default function BackOfficeLayout({ children }: { children: React.ReactNode }) {
   return (
     <Providers>
+      <UiAreaMarker />
       <ClientDbSync />
       <GlobalDocumentSearch />
       <AuthGuard>{children}</AuthGuard>

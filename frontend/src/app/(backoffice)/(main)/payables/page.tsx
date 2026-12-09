@@ -50,6 +50,7 @@ import { SettleMultipleBillsModal } from '@/components/payables/SettleMultipleBi
 import { PaymentVoucherModal } from '@/components/payables/PaymentVoucherModal';
 import { PayableBillDetailsModal } from '@/components/payables/PayableBillDetailsModal';
 import { askConfirm, askReason } from '@/lib/ask-dialog';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 const BILL_PAGE_SIZE = 50;
 const VOUCHER_PAGE_SIZE = 50;
@@ -354,7 +355,7 @@ function PayablesContent() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="page-title">
-            <Receipt />
+            <PageTitleIcon href="/payables" />
             <span>เจ้าหนี้การค้า & บิลค้างจ่ายบริษัท (Accounts Payable)</span>
           </h1>
           <p className="page-subtitle">

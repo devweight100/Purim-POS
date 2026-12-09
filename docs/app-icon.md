@@ -44,7 +44,7 @@ the phone's home screen. The icon of that shortcut, the browser tab and the inst
   - the logo whole on white with the margin;
   - an unreadable image throws;
   - the built-in icon at every size.
-- e2e `65-app-icon`:
+- e2e `66-app-icon`:
   - With no logo: the built-in PNG at every size; 404 for other sizes.
   - After uploading a logo through `POST /settings/upload-logo`: every size comes from the logo (the middle pixel is the logo's colour).
   - The login page links `/app-icon/32` and `/app-icon/180`, and the manifest lists the four icons.

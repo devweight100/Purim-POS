@@ -21,18 +21,42 @@ The `.tbl` rules are **outside any CSS layer** on purpose: unlayered CSS wins ov
 `e2e/28-style-pass.spec.ts` samples the computed styles of header and body cells on several pages and fails when
 they drift.
 
+## Back office vs POS (readability round, owner 2026-12-09)
+
+The owner found the back office hard to read and its thin grey icons plain. Since 2026-12-09:
+
+- `lib/ui-area.ts` decides which routes are **back office** (all but `/pos*`, `/shop*`, `/login`, `/start`,
+  `/change-password`). The root layout's boot script (first paint) and `components/layout/UiAreaMarker`
+  (client navigation) set `<html data-area="backoffice">`. Everything below is scoped to that selector in
+  `globals.css`, so POS keeps its look even though it shares components and tokens. e2e 65 guards both sides.
+- **Brand blue `#2563eb`** instead of purple. In the back office every `indigo-*` utility renders the blue scale
+  (the `--color-indigo-*` variables are remapped), `--primary` / `--ring` / `--sidebar-*` are blue. Code still says
+  `indigo-*`; on POS it is still indigo. Purple that carries a meaning (bundle products, card payment, shift
+  documents, "delivering" status, role chip, a user-chosen category colour) stays purple.
+- **Larger type** (table below). `text-xs` renders 13 px and `text-sm` 15 px in the back office; fixed tiny sizes
+  (`text-[9px]` ... `text-[12px]`) render 12.5 px. Nothing on a back-office screen is below 12 px.
+- **Icons:** navigation and page titles use Phosphor (SVG, `@phosphor-icons/react`) with `weight="duotone"`,
+  coloured by menu group. One module: `components/layout/nav-icons.ts` (`NAV_GROUPS`, `ROUTE_ICON`, `GROUP_STYLE`,
+  `routeGroup`) and `NavIcon.tsx` (`NavIcon`, `GroupTile`, `PageTitleIcon`, `BrandLogo`). In-page controls keep lucide.
+  Group colours: overview blue `#2563eb`, inventory amber `#d97706`, sales emerald `#059669`, purchasing cyan
+  `#0891b2`, finance rose `#e11d48`, system slate `#475569` (tile = the matching 50 tint).
+- **Sidebar** 256 px (rail 72 px), menu items 15 px, group titles 15.5 px with a 30 px tinted tile, selected item a
+  solid blue bar; long labels wrap to a second line instead of "…". Logo: `public/brand/purim-logo.png` (owner's
+  rainbow "P", background removed) in the sidebar header, rail and phone top bar. Favicon / PWA icons unchanged.
+- `StatusChip` tone `primary` is teal (blue would read like `info`).
+
 ## Type
 
 One family: **Sarabun** (the existing Thai UI font, `--font-sans`). No monospace in the back office.
 
 | Use | Size / weight | Token |
 |-----|---------------|-------|
-| Page title (h1) | 22 px semibold, primary colour, icon 22 px in the brand colour | `.page-title` (`text-title`) |
-| Page subtitle | 12.5 px regular, muted | `.page-subtitle` (`text-sub`) |
-| Section / card title | 16 px semibold | `.section-title` (`text-section`) |
-| Table header | 13 px medium, muted, no capitals, no letter-spacing, slate-50 background | `.tbl th` (`text-th`) |
-| Table body | 14 px regular, primary colour; names medium | `.tbl td` (`text-body`) |
-| Secondary line (under a name, SKU, "โดย ...") | 12.5 px regular, muted | `text-sub text-muted-foreground` |
+| Page title (h1) | 25 px semibold (22 px on POS-area screens), icon = the page's duotone menu icon in a 42 px group-tint tile | `.page-title` (`text-title`), `PageTitleIcon` |
+| Page subtitle | 13.5 px regular, muted (13 px below 1280 px) | `.page-subtitle` (`text-sub`) |
+| Section / card title | 18 px semibold | `.section-title` (`text-section`) |
+| Table header | 14.5 px medium (14 px below 1280 px), muted, no capitals, no letter-spacing, slate-50 background | `.tbl th` (`text-th`) |
+| Table body | 16 px regular (15 px below 1280 px), primary colour; names medium | `.tbl td` (`text-body`) |
+| Secondary line (under a name, SKU, "โดย ...") | 13.5 px regular, muted (13 px below 1280 px) | `text-sub text-muted-foreground` |
 | Numbers / money | tabular digits, right aligned | `tc.num` |
 | Document numbers, codes | tabular digits in the UI font, medium in tables (no `font-mono`) | `tc.doc` / `.doc-no` |
 
@@ -40,6 +64,7 @@ One family: **Sarabun** (the existing Thai UI font, `--font-sans`). No monospace
 
 | Token | Value | Use |
 |-------|-------|-----|
+| `--primary` | back office blue `#2563eb`; POS indigo `#4f46e5` | buttons, focus ring, selected menu item |
 | `text-fg` | slate-900 `#0f172a` | primary text |
 | `text-muted-foreground` | slate-500 `#64748b` | secondary text, headers, units |
 | `text-subtle` | slate-400 `#94a3b8` | "-" in empty cells, placeholders |
