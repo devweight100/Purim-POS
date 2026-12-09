@@ -11,7 +11,23 @@ export const SIZES = [
  * Horizontal scroll on the page or inside it: the document wider than the window, or a visible element that
  * scrolls sideways (overflow-x auto/scroll with content wider than the box). Returns readable descriptions.
  */
-export function horizontalOverflow(page: Page): Promise<string[]> {
+export async function horizontalOverflow(page: Page): Promise<string[]> {
+  // measured at rest: right after a window resize the layout and any running transition / animation (a dialog
+  // opening, a panel sliding) can still be wider for a moment (CI 2026-12-09: "document 1252 > 1093" once, in spec 18)
+  await page
+    .waitForFunction(
+      () =>
+        new Promise<boolean>((done) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() =>
+              done(document.getAnimations().every((an) => an.playState !== 'running' || an.effect?.getComputedTiming().iterations === Infinity)),
+            ),
+          ),
+        ),
+      undefined,
+      { timeout: 5000 },
+    )
+    .catch(() => undefined);
   return page.evaluate(() => {
     const out: string[] = [];
     const se = document.scrollingElement as HTMLElement;
