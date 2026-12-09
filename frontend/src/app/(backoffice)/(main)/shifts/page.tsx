@@ -587,7 +587,7 @@ export default function ShiftsHistoryPage() {
                           </td>
 
                           <td>
-                            <div className="text-fg tabular-nums whitespace-nowrap">
+                            <div data-narrow="wrap" className="text-fg tabular-nums whitespace-nowrap">
                               {openNow ? `${openTime} น. - เปิดอยู่` : `${openTime} - ${closeTime} น.`}
                             </div>
                             <span className="text-sub text-muted-foreground block mt-0.5">
