@@ -1,6 +1,6 @@
 # Back-office readability: larger text, duotone icons, blue brand colour
 
-Date: 2026-12-09 · Status: draft for owner approval
+Date: 2026-12-09 · Status: draft for owner approval (small-screen choice ก + logo added)
 
 ## Intent
 
@@ -96,6 +96,9 @@ Owner handed the "how" to Claude; A was chosen for least risk to POS and smalles
 
 - The type tokens are declared in `@theme inline`, so `text-title` / `text-body` utilities bake fixed values;
   move them to non-inline `@theme` (or `var()`-based utilities) so the area override reaches them.
+- **Small screens (owner's choice ก):** at viewport widths below 1280 px (the 1093×614 shop PCs) the table body
+  token is 15 px instead of 16 px (th 14 px, sub 13 px); the sidebar stays open as usual. If a wide table still
+  scrolls sideways at 1093 px after that, report it rather than shrinking further.
 - Hard-coded tiny sizes in back-office chrome (`text-[10px]`, `text-[11px]`, `text-xs` = 12 px) are raised so
   nothing on a back-office screen is below **12.5 px** (badges/counters may stay 12 px). Inside pages, `text-xs` /
   `text-sm` used for content (not chips) move up one step. Builder decides per spot; rule is "min 12.5 px, body 16".
@@ -124,6 +127,14 @@ Owner handed the "how" to Claude; A was chosen for least risk to POS and smalles
   Coins, Users, Truck).
 - The map lives in one module (e.g. `components/layout/nav-icons.ts`) so the sidebar, rail, page titles and the POS
   "เมนูหลัก" list (`BACK_OFFICE_HOMES`) can share it. *(POS "เมนูหลัก" icons are left as they are — POS unchanged.)*
+
+### 4b. Shop logo (owner, 2026-12-09)
+- The owner supplied a logo: a glossy rainbow "P" (yellow / blue / red / green) with sparkles. Claude removed its
+  grey background and saved a transparent 256×256 PNG at `frontend/public/brand/purim-logo.png` (original 2000×2000
+  is in the owner's hands; re-export from it if a sharper size is needed).
+- It replaces the purple "P" tile in the sidebar brand header (expanded sidebar, collapsed rail, mobile top bar),
+  shown at about 40 px (rail 36 px), no tile or background behind it. *(Claude's call: favicon / PWA icons /
+  login / POS are not changed in this round unless the owner asks.)*
 
 ### 5. Page titles
 - The 24 `h1.page-title` icons switch to the same duotone icon as their menu item, in the group colour, inside the
