@@ -47,6 +47,24 @@ async function ensureShift(page: Page) {
 async function posPage(browser: Browser) {
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
   const page = await ctx.newPage();
+  // diagnostics only (CI-only failure of the "a real field keeps its focus" step): who moved the focus, and when
+  await ctx.addInitScript(() => {
+    const w = window as unknown as { __focusLog: string[] };
+    w.__focusLog = [];
+    const name = (el: EventTarget | null) => {
+      if (!(el instanceof Element)) return String(el);
+      return `${el.tagName.toLowerCase()}${el.getAttribute('aria-label') ? `[${el.getAttribute('aria-label')!.slice(0, 20)}]` : ''}${el.hasAttribute('data-barcode-input') ? '[scan]' : ''}`;
+    };
+    const log = (m: string) => { w.__focusLog.push(`${Math.round(performance.now())} ${m}`); if (w.__focusLog.length > 60) w.__focusLog.shift(); };
+    const focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (this: HTMLElement, ...args: [FocusOptions?]) {
+      log(`focus() ${name(this)} ${(new Error().stack || '').split('\n').slice(2, 5).map((l) => l.trim().slice(-60)).join(' < ')}`);
+      return focus.apply(this, args);
+    };
+    document.addEventListener('focusout', (e) => log(`focusout ${name(e.target)} -> ${name((e as FocusEvent).relatedTarget)}`), true);
+    window.addEventListener('blur', () => log('window blur'));
+    window.addEventListener('focus', () => log('window focus'));
+  });
   await uiLogin(page, CASHIER.username, CASHIER.password);
   await expect(page).toHaveURL(/\/pos/);
   await ensureShift(page);
@@ -110,7 +128,12 @@ test('focus lost to the page (body): back on the scan box by itself; window comi
   const search = page.getByLabel(/ค้นหาสินค้า/);
   await search.focus();
   await page.waitForTimeout(1300);
-  await expect(search).toBeFocused();
+  try {
+    await expect(search).toBeFocused();
+  } catch (e) {
+    console.log(await page.evaluate(() => `active=${document.activeElement?.tagName} hasFocus=${document.hasFocus()} visibility=${document.visibilityState}\n` + (window as unknown as { __focusLog: string[] }).__focusLog.join('\n')));
+    throw e;
+  }
   await scannerInput(page).focus();
 });
 
