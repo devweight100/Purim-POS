@@ -126,7 +126,7 @@ export function OrdersTable({
 
                     {/* 2. Customer Name (Primary leading column) */}
                     <TableCell data-testid="orders-col-customer">
-                      <div className="flex items-center gap-1.5 min-w-32 xl:min-w-44">
+                      <div className="flex items-center gap-1.5 min-w-32 xl:min-w-40">
                         <User className={`w-3.5 h-3.5 shrink-0 ${resolvedCustomer ? "text-indigo-500" : "text-subtle"}`} />
                         <span className={`line-clamp-2 break-words ${resolvedCustomer ? "font-semibold text-slate-900" : "text-slate-600"}`}>
                           {resolvedCustomer || "ลูกค้าทั่วไป"}
