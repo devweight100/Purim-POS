@@ -130,3 +130,68 @@ test('back office: no text below 12 px, and wide tables still fit at 1093 and 13
     }
   }
 });
+
+// Final review fixes (2026-12-09)
+test('A4 documents keep the print sizes and colours inside the back office (preview = paper = PDF)', async ({ page }) => {
+  await login(page);
+  await page.goto('/products');
+  await page.locator('main h1').first().waitFor();
+  const got = await page.evaluate(() => {
+    const host = document.createElement('div');
+    host.innerHTML = '<div class="a4-page"><span class="text-xs">a</span><span class="text-[10px]">b</span><span class="text-body">c</span><span class="bg-indigo-600">d</span></div>';
+    document.body.appendChild(host);
+    const [a, b, c, d] = Array.from(host.querySelectorAll('span')).map((e) => getComputedStyle(e));
+    const out = { xs: a.fontSize, px10: b.fontSize, body: c.fontSize, indigo: d.backgroundColor };
+    host.remove();
+    return out;
+  });
+  expect(got).toEqual({ xs: '12px', px10: '10px', body: '14px', indigo: got.indigo });
+  expect(got.indigo).not.toBe('rgb(37, 99, 235)');
+});
+
+test('no lavender / indigo left in the back office: accent, selected row, dashboard chart', async ({ page }) => {
+  await login(page);
+  await page.goto('/dashboard');
+  await page.locator('main h1').first().waitFor();
+  await page.waitForTimeout(800);
+  const got = await page.evaluate(() => {
+    const cs = getComputedStyle(document.documentElement);
+    const probe = document.createElement('div');
+    probe.className = 'bg-accent';
+    document.body.appendChild(probe);
+    const accent = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return {
+      accent,
+      rowSelected: cs.getPropertyValue('--tbl-row-selected').trim(),
+      indigoInCharts: document.querySelectorAll('main [fill="#4f46e5"], main [stroke="#4f46e5"], main [fill="#6366f1"], main [stroke="#6366f1"]').length,
+    };
+  });
+  expect(got).toEqual({ accent: 'rgb(239, 246, 255)', rowSelected: '#eff6ff', indigoInCharts: 0 });
+});
+
+test('/reports/inventory keeps the unit-cost column at 1366x768 without sideways scroll', async ({ page }) => {
+  await login(page);
+  await page.goto('/reports/inventory');
+  await expect(page.locator('main th', { hasText: /^ราคาทุน$/ }).first()).toBeVisible();
+  expect(await horizontalOverflow(page)).toEqual([]);
+});
+
+test('client navigation to POS: no frame painted with the back-office look', async ({ page }) => {
+  await login(page);
+  await page.goto('/products');
+  await page.locator('main h1').first().waitFor();
+  await page.evaluate(() => {
+    const w = window as unknown as { __bad?: string[] };
+    w.__bad = [];
+    const tick = () => {
+      if (location.pathname.startsWith('/pos') && document.documentElement.dataset.area) w.__bad!.push(location.pathname);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.getByRole('link', { name: /หน้าขายหน้าร้าน \(POS\)/ }).first().click();
+  await expect(page).toHaveURL(/\/pos/);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window as unknown as { __bad?: string[] }).__bad)).toEqual([]);
+});
