@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { ShieldCheck } from 'lucide-react';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 interface Approval {
   id: string; type: string; status: string; channel: string; amount: number; createdAt: string; decidedAt?: string | null; usedAt?: string | null;
@@ -48,7 +48,7 @@ export default function ApprovalsPage() {
   return (
     <div className="page-shell">
       <div>
-        <h1 className="page-title"><ShieldCheck /> การอนุมัติโดยผู้จัดการ</h1>
+        <h1 className="page-title"><PageTitleIcon href="/approvals" /> การอนุมัติโดยผู้จัดการ</h1>
         <p className="page-subtitle">ส่วนลดเกินกำหนด / ขายต่ำกว่าราคาในระบบ / ขายต่ำกว่าทุน — แคชเชียร์ต้องให้ผู้จัดการหรือเจ้าของกด PIN อนุมัติที่เครื่องขาย (ADMIN และผู้จัดการไม่ต้องขออนุมัติ)</p>
       </div>
 

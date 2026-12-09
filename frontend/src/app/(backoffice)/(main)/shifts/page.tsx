@@ -17,6 +17,7 @@ import { mapServerShiftToSummary } from '@/lib/shift-service';
 import { LoadErrorState, errorMessage } from '@/components/common/LoadErrorState';
 import { apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/lib/store/auth-store';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 function isShiftCurrentlyOpen(s: ShiftSummaryData): boolean {
   return !!s.isOpen || String(s.status || '').toUpperCase() === 'OPEN';
@@ -248,7 +249,7 @@ export default function ShiftsHistoryPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="page-title">
-            <History />
+            <PageTitleIcon href="/shifts" />
             กะการขาย (Sales Shifts)
           </h1>
           <p className="page-subtitle">

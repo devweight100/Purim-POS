@@ -3,7 +3,7 @@
 import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { ROW_NAV_CLASS, useRowNav } from "@/lib/use-row-nav";
 import { useState, useEffect } from 'react';
-import { Plus, Search, FileText, Trash2, ShieldAlert, CheckCircle2, Receipt, ArrowLeftRight, Eye, RefreshCw, Pencil, RotateCcw } from 'lucide-react';
+import { Plus, Search, FileText, Trash2, ShieldAlert, CheckCircle2, Receipt, Eye, RefreshCw, Pencil, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -18,6 +18,7 @@ import { CreateSupplierReturnModal } from '@/components/supplier-returns/CreateS
 import { SupplierReturnPdfModal } from '@/components/supplier-returns/SupplierReturnPdfModal';
 import { ChangeReturnStatusModal } from '@/components/supplier-returns/ChangeReturnStatusModal';
 import { askConfirm } from '@/lib/ask-dialog';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 export default function SupplierReturnsPage() {
   const [returnNotes, setReturnNotes] = useState<SupplierReturnNote[]>([]);
@@ -195,7 +196,7 @@ export default function SupplierReturnsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="page-title">
-            <ArrowLeftRight />
+            <PageTitleIcon href="/supplier-returns" />
             <span>ส่งเคลม & คืนสินค้าบริษัท (Supplier Returns)</span>
           </h1>
           <p className="page-subtitle">

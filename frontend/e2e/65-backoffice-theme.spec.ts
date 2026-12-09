@@ -94,3 +94,13 @@ test('sidebar: logo, 256 px wide, blue selected item, no cut-off labels; rail 72
   await expect(side.locator('img[alt="ร้านปุริม"]').first()).toBeVisible();
   await side.locator('[data-testid="sidebar-toggle"]:visible').click();
 });
+
+test('page titles: duotone icon in the menu group colour inside a tinted tile', async ({ page }) => {
+  await login(page);
+  for (const [path, color] of [['/products', 'rgb(217, 119, 6)'], ['/orders', 'rgb(5, 150, 105)'], ['/payables', 'rgb(8, 145, 178)'], ['/settings', 'rgb(71, 85, 105)']] as const) {
+    await page.goto(path);
+    const svg = page.locator('main h1.page-title .title-tile svg').first();
+    await expect(svg, path).toBeVisible();
+    await expect(svg, path).toHaveCSS('color', color);
+  }
+});

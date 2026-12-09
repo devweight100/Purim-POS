@@ -34,6 +34,7 @@ import {
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts';
 import { BarChart3, TrendingUp, Sparkles, Boxes, Coins, Users, Truck, Calendar, Printer, Download, Search, AlertTriangle, PackageX, RefreshCw, Layers, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Receipt, Building2, Tag } from 'lucide-react';
 import { toast } from 'sonner';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 export type ReportTabKey = 'sales' | 'bestsellers' | 'inventory' | 'payments' | 'customers' | 'purchases';
 
@@ -447,7 +448,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <h1 className="page-title">
-            <BarChart3 />
+            <PageTitleIcon href="/reports" />
             <span>รายงาน & วิเคราะห์ธุรกิจ (Business Analytics & Reports)</span>
           </h1>
           <p className="page-subtitle">

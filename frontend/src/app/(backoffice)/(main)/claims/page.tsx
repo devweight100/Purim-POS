@@ -20,6 +20,7 @@ import { ShieldAlert, Search, RefreshCw, Printer, RotateCcw, Banknote, ChevronLe
 import { ProductClaimModal } from '@/components/pos/ProductClaimModal';
 import { ClaimReceiptPdfModal } from '@/components/claims/ClaimReceiptPdfModal';
 import { LoadErrorState, errorMessage } from '@/components/common/LoadErrorState';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 const EMPTY_SUMMARY: ClaimSummary = {
   totalClaims: 0, totalClaimValue: 0, pendingSupplierCount: 0, completedCount: 0, scrappedCount: 0,
@@ -128,7 +129,7 @@ export default function ClaimsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="page-title">
-            <ShieldAlert />
+            <PageTitleIcon href="/claims" />
             <span>ประวัติการเคลมสินค้า (ลูกค้า)</span>
           </h1>
           <p className="page-subtitle">

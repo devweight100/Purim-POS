@@ -16,7 +16,8 @@ export function NavIcon({ href, group, size = 20, active = false, className }: {
   if (!Icon) return null;
   const g = group ?? routeGroup(href);
   const color = active ? '#ffffff' : g ? GROUP_STYLE[g].color : 'currentColor';
-  return <Icon weight="duotone" size={size} color={color} aria-hidden="true" className={cn('shrink-0', className)} />;
+  // colour through CSS (fill = currentColor), so a parent's hover / active styles and tests can read it
+  return <Icon weight="duotone" size={size} style={{ color }} aria-hidden="true" className={cn('shrink-0', className)} />;
 }
 
 /** The group's icon in a tile of the group's tint (group headings in the sidebar). */
@@ -40,5 +41,16 @@ export function BrandLogo({ size = 40, className }: { size?: number; className?:
   return (
     // eslint-disable-next-line @next/next/no-img-element -- small static logo, no optimisation needed
     <img src="/brand/purim-logo.png" alt="ร้านปุริม" width={size} height={size} className={cn('shrink-0 select-none', className)} draggable={false} />
+  );
+}
+
+/** Page-title icon: the page's menu icon (duotone, group colour) in a 42 px tile of the group's tint. */
+export function PageTitleIcon({ href }: { href: string }) {
+  const g = routeGroup(href);
+  const s = g ? GROUP_STYLE[g] : null;
+  return (
+    <span aria-hidden="true" className="title-tile" style={{ background: s?.tint ?? '#eff6ff' }}>
+      <NavIcon href={href} group={g} size={24} />
+    </span>
   );
 }

@@ -22,6 +22,7 @@ import { ForecastPanel } from '@/components/finance/ForecastPanel';
 import { ProfitLossPanel } from '@/components/finance/ProfitLossPanel';
 import { ReconcilePanel } from '@/components/finance/ReconcilePanel';
 import { askReason } from '@/lib/ask-dialog';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 type AccountType = 'CASH_DRAWER' | 'CASH_SAFE' | 'BANK' | 'CARD_CLEARING';
 interface MoneyAccount {
@@ -191,7 +192,7 @@ function FinanceContent() {
     <div className="page-shell">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="page-title"><Wallet /> การเงินของร้าน</h1>
+          <h1 className="page-title"><PageTitleIcon href="/finance" /> การเงินของร้าน</h1>
           <p className="page-subtitle">เงินสด / เงินในบัญชีธนาคาร / เงินเข้า-ออก / ค่าใช้จ่าย — ทุกการขาย รับชำระหนี้ และจ่ายเจ้าหนี้ ลงบัญชีให้อัตโนมัติ</p>
         </div>
         <div className="flex flex-wrap gap-2">

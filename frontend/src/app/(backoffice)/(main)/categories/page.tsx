@@ -10,8 +10,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { FolderTree, Plus, Pencil, Search, AlertTriangle, X } from "lucide-react";
+import { Plus, Pencil, Search, AlertTriangle, X } from "lucide-react";
 import { toast } from "sonner";
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 const emojiPresets = ["🥤", "🥬", "🍿", "🏠", "✏️", "📦", "👕", "💊", "⚡", "📱", "🚗", "🍔", "🍺", "🎨", "🐾", "🛍️"];
 
@@ -143,7 +144,7 @@ export default function CategoriesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="page-title">
-            <FolderTree /> จัดการหมวดหมู่สินค้า (Categories)
+            <PageTitleIcon href="/categories" /> จัดการหมวดหมู่สินค้า (Categories)
           </h1>
           <p className="page-subtitle">เพิ่ม แก้ไข หรือลบหมวดหมู่สำหรับจัดกลุ่มสินค้าในร้าน</p>
         </div>

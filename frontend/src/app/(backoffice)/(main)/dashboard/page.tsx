@@ -8,12 +8,13 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AreaChart, Area, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import { DollarSign, ShoppingCart, Users, Package, LayoutDashboard, TrendingUp, CreditCard, AlertTriangle, ChevronRight, Clock, Sparkles, RefreshCw, Info, Smartphone } from "lucide-react";
+import { DollarSign, ShoppingCart, Users, Package, TrendingUp, CreditCard, AlertTriangle, ChevronRight, Clock, Sparkles, RefreshCw, Info, Smartphone } from "lucide-react";
 import { fetchClaimRefundSummary } from "@/lib/claim-service";
 import { CreditCustomersDialog, type CreditSummary } from "@/components/dashboard/CreditCustomersDialog";
 import { ObligationPanels, type Obligations, type OverdueDebtor } from "@/components/dashboard/ObligationPanels";
 import { bangkokDate, bangkokParts, bangkokStartOfDay, DAY_MS } from "@shared/bangkok-date";
 import { orderCustomerName } from "@/lib/order-customer";
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 // Palette colors for charts
 const COLORS = ["#4f46e5", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#64748b"];
@@ -221,7 +222,7 @@ export default function DashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="page-title">
-            <LayoutDashboard />
+            <PageTitleIcon href="/dashboard" />
             <span>แดชบอร์ด & ภาพรวมรายได้ (Dashboard & Revenue Overview)</span>
           </h1>
           <p className="page-subtitle">

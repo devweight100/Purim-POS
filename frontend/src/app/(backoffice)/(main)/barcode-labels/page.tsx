@@ -6,7 +6,6 @@ import { useSearchParams } from 'next/navigation';
 import {
   ArrowDown,
   ArrowUp,
-  Barcode,
   Download,
   Minus,
   Plus,
@@ -60,6 +59,7 @@ import {
   StickerCard,
   buildThermalStickerPrintHtml,
 } from '@/components/barcode-labels/StickerCard';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 const BLOCK_TITLES: Record<LabelBlockId, string> = {
   header: 'หัวป้าย / ชื่อร้าน',
@@ -490,7 +490,7 @@ function BarcodeLabelsStudio() {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="page-title">
-            <Barcode />
+            <PageTitleIcon href="/barcode-labels" />
             พิมพ์สติ๊กเกอร์บาร์โค้ด (Thermal Label Studio)
           </h1>
           <p className="page-subtitle">

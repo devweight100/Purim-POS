@@ -10,6 +10,7 @@ import {
 import { api, apiFetch } from '@/lib/api';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 interface UserItem {
   id: string;
@@ -206,7 +207,7 @@ export default function UsersManagementPage() {
         <div>
           <div className="flex items-center gap-3">
             <div>
-              <h1 className="page-title"><Users />จัดการพนักงาน & กำหนดสิทธิ์ (Admin Panel)</h1>
+              <h1 className="page-title"><PageTitleIcon href="/users" />จัดการพนักงาน & กำหนดสิทธิ์ (Admin Panel)</h1>
               <p className="page-subtitle">จัดการรายชื่อผู้ใช้งาน สิทธิ์การเข้าถึงเมนู และรหัส PIN แคชเชียร์</p>
             </div>
           </div>

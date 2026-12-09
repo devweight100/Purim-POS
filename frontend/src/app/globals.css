@@ -488,3 +488,14 @@ html[data-area='backoffice'] .tbl > thead > tr > th [class*='text-[1'] { font-si
   font-weight: 400;
   color: var(--muted-foreground);
 }
+/* page-title icon tile (readability round 2026-12-09): the page's duotone menu icon in its group tint */
+.page-title > .title-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  margin-right: 0.25rem;
+}
