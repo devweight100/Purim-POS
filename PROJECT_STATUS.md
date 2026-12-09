@@ -381,6 +381,15 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Tests: vitest, e2e 63 "order"; spec 37 names adjusted.
 - Frontend only.
 
+## 2026-12-09 CI: /orders fits 1366, after-scan refocus, scanner test timing (docs/pos-scan-window-focus.md)
+
+- `/orders` at 1366x768 had 4.5 px left after the back-office type round; CI fonts overflowed by 2 px (spec 21).
+  Customer column min 160 px at xl (was 176): about 20 px left.
+- The 10 ms "back to the scan box" timer after a scan took the focus from a field focused within those ms (CI focus
+  log, spec 60). `refocusAfterScan` leaves a field picked in the meantime alone. Frontend only.
+- Spec 60 / 61 flakes: Playwright's key cost + an 8 ms delay put scan keys 18-22 ms apart, near the 35 ms gap; the
+  bursts now send keys back to back (specs 52, 60, 61, 64). Locally spec 60 passed 12/12 after the change (was 5/10 failing).
+
 ## 2026-12-09 Web app icon = the shop logo (docs/app-icon.md)
 
 - Owner: the home-screen shortcut (from `pos.<domain>`) should show the shop logo.

@@ -83,7 +83,19 @@ tested in `desktop/focus-keeper.test.js`).
 
 **Desktop change: every POS PC needs the new client installed.** The search and ✕ parts are server-only.
 
+## After a scan: back to the scan box, never over a field the cashier picked (2026-12-09)
+
+- The scan path focuses the scan box 10 ms after a scan (`refocusAfterScan` in `frontend/src/lib/pos/scan-burst.ts`,
+  used by `use-pos-scanner.ts` and `PosListLayout.tsx`).
+- It does so only when the focus is still where it was at the scan, or is lost (page / frame). A field focused inside
+  those 10 ms keeps the focus (found by a CI focus log of e2e 60; it used to be taken back).
+- e2e scanner bursts send keys back to back: Playwright's own ~10-14 ms per key plus an 8 ms delay left too little
+  room under the 35 ms key gap on a busy runner and split one code in two (specs 52, 60, 61, 64).
+
 ## Tests
+
+- `frontend/src/lib/pos/scan-burst-refocus.test.ts`: a field picked after the scan keeps the focus; an unchanged or
+  lost focus goes back to the scan box.
 
 - `frontend/src/lib/pos/use-product-filter.test.ts`: every word / any order / every field, no cap, category.
 - `frontend/src/lib/pos/use-pos-focus-guard.test.ts`: asks the desktop only when the visible page lacks the keyboard;
