@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { AlertTriangle, RefreshCw, FileText } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import { useShiftStore } from "@/lib/store/shift-store";
 import { ReturnItemsDialog } from "@/components/orders/ReturnItemsDialog";
 import { storedLineDiscount, useCartStore } from "@/lib/store/cart-store";
@@ -35,6 +35,7 @@ import { OrdersTable } from "./_components/OrdersTable";
 import { OrdersToolbar } from "./_components/OrdersToolbar";
 import { OrderDetailDialog } from "./_components/OrderDetailDialog";
 import { OrderActionDialogs } from "./_components/OrderActionDialogs";
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 export default function OrdersPage() {
   const router = useRouter();
@@ -498,7 +499,7 @@ export default function OrdersPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="page-title">
-            <FileText />
+            <PageTitleIcon href="/orders" />
             <span>รายการออเดอร์และใบเสร็จ (Orders & Tax Invoices)</span>
           </h1>
           <p className="page-subtitle">

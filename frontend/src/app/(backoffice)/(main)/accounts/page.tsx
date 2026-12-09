@@ -20,6 +20,7 @@ import { maskPromptPayId, normalizePromptPayId, PROMPTPAY_TYPE_LABELS, type Prom
 import { askConfirm } from '@/lib/ask-dialog';
 import { BankLogo } from '@/components/common/BankLogo';
 import { accountBankCode, bankByCode, bankLogoError, BANK_LOGO_MAX_BYTES, THAI_BANKS, type ThaiBankCode } from '@shared/thai-banks';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 const PROMPTPAY_PLACEHOLDER: Record<PromptPayIdType, string> = {
   MOBILE: 'เช่น 081-234-5678',
@@ -271,7 +272,7 @@ export default function AccountsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="page-title">
-            <Building2 /> จัดการบัญชีการเงิน & QR Code (Accounts)
+            <PageTitleIcon href="/accounts" /> จัดการบัญชีการเงิน & QR Code (Accounts)
           </h1>
           <p className="page-subtitle">ตั้งค่าและจัดการบัญชีธนาคารสำหรับรับโอนเงินและ QR PromptPay หน้าร้าน</p>
         </div>

@@ -8,10 +8,11 @@ import { Table, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Search, Plus, Edit, Building2 } from "lucide-react";
+import { Search, Plus, Edit } from "lucide-react";
 import { toast } from "sonner";
 import { LoadErrorState, errorMessage } from "@/components/common/LoadErrorState";
 import { askConfirm } from '@/lib/ask-dialog';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 /** Supplier as listed / edited here (creditTerms is "" while its input is empty). */
 interface SupplierForm {
@@ -180,7 +181,7 @@ export default function SuppliersPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="page-title">
-            <Building2 /> ข้อมูลบริษัทผู้จำหน่าย (Suppliers)
+            <PageTitleIcon href="/suppliers" /> ข้อมูลบริษัทผู้จำหน่าย (Suppliers)
           </h1>
           <p className="page-subtitle">จัดการรายชื่อคู่ค้า ซัพพลายเออร์ เครดิตเทอม และช่องทางติดต่อ</p>
         </div>

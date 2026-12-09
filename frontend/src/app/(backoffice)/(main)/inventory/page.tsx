@@ -43,6 +43,7 @@ import {
 import { toast } from 'sonner';
 import { LoadErrorState } from '@/components/common/LoadErrorState';
 import { addQty, formatQty, isValidQty, qtyInputMode, qtyStep, subQty, useAllowDecimalQty } from '@/lib/qty';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 /** Product as listed here (older rows may still carry cost / price). */
 type InvProduct = Product & { cost?: number; price?: number };
@@ -418,7 +419,7 @@ export default function InventoryPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="page-title">
-            <Package /> คลังสินค้าและความเคลื่อนไหวสต็อก (Inventory)
+            <PageTitleIcon href="/inventory" /> คลังสินค้าและความเคลื่อนไหวสต็อก (Inventory)
           </h1>
           <p className="page-subtitle">
             ตรวจเช็กสต็อกสินค้า บันทึกประวัติสต็อกการ์ด และปรับยอดสต็อก

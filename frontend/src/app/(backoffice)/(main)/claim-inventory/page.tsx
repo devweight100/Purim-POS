@@ -36,6 +36,7 @@ import { ClaimStockAdjustDialog, type ClaimStockAdjustTarget } from '@/component
 import { ClaimStockSupplierDialog, type ClaimStockSupplierTarget } from '@/components/claims/ClaimStockSupplierDialog';
 import { ClaimStockAdjustHistory } from '@/components/claims/ClaimStockAdjustHistory';
 import { LoadErrorState, errorMessage } from '@/components/common/LoadErrorState';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 // Item representation for Claim Stock
 interface ClaimStockItem {
@@ -246,7 +247,7 @@ export default function ClaimInventoryPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <h1 className="page-title">
-            <PackageX />
+            <PageTitleIcon href="/claim-inventory" />
             <span>สต๊อกของเคลม (Claim Stock Inventory)</span>
           </h1>
           <p className="page-subtitle">

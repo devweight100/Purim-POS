@@ -4,14 +4,10 @@
 
 @custom-variant dark (&:is(.dark *));
 
-@theme inline {
-  /* Spacing tokens (owner requirement, round 2): >= 8 px between buttons (gap-btn), >= 16 px from the window
-     edge (p-edge / px-edge). Used by the POS bars and dialogs; e2e/13-keyboard-layout.spec.ts measures them. */
-  --spacing-btn: 0.5rem;
-  --spacing-btn-lg: 0.75rem;
-  --spacing-edge: 1rem;
-  /* Back-office type scale (style pass 2026-11-22, docs/ui-style.md): text-title / text-section / text-body /
-     text-th / text-sub. One family (Sarabun). */
+/* Back-office type scale (style pass 2026-11-22, readability round 2026-12-09; docs/ui-style.md): text-title /
+   text-section / text-body / text-th / text-sub. NOT inline, so the utilities read var(--text-*) and the back-office
+   override under html[data-area='backoffice'] (below) reaches them. These base values are what POS sees. */
+@theme {
   --text-title: 1.375rem;
   --text-title--line-height: 1.3;
   --text-section: 1rem;
@@ -22,6 +18,14 @@
   --text-th--line-height: 1.3;
   --text-sub: 0.78125rem;
   --text-sub--line-height: 1.4;
+}
+
+@theme inline {
+  /* Spacing tokens (owner requirement, round 2): >= 8 px between buttons (gap-btn), >= 16 px from the window
+     edge (p-edge / px-edge). Used by the POS bars and dialogs; e2e/13-keyboard-layout.spec.ts measures them. */
+  --spacing-btn: 0.5rem;
+  --spacing-btn-lg: 0.75rem;
+  --spacing-edge: 1rem;
   /* Text colours: fg (primary), muted-foreground, subtle; meaning only: danger, ok, warn, info */
   --color-fg: var(--fg);
   --color-subtle: var(--fg-subtle);
@@ -131,6 +135,55 @@
   }
 }
 
+/* Back office (readability round, owner 2026-12-09; docs/ui-style.md): <html data-area="backoffice"> is set by
+   lib/ui-area.ts on every back-office route (never on /pos, /shop, /login, /start, /change-password).
+   1. Brand blue instead of purple: in the back office every indigo-* utility renders this blue scale
+      (500 darkened from Tailwind blue-500 so white text on it keeps >= 4.5:1). POS keeps indigo.
+   2. Larger type scale; one step smaller below 1280 px (the 1093 x 614 shop PCs) so wide tables still fit. */
+html[data-area='backoffice'] {
+  --color-indigo-50: #eff6ff;
+  --color-indigo-100: #dbeafe;
+  --color-indigo-200: #bfdbfe;
+  --color-indigo-300: #93c5fd;
+  --color-indigo-400: #60a5fa;
+  --color-indigo-500: #2f6fe4;
+  --color-indigo-600: #2563eb;
+  --color-indigo-700: #1d4ed8;
+  --color-indigo-800: #1e40af;
+  --color-indigo-900: #1e3a8a;
+  --color-indigo-950: #172554;
+  --primary: #2563eb;
+  --ring: #2563eb;
+  --sidebar-primary: #2563eb;
+  --sidebar-ring: #2563eb;
+  --sidebar-accent: #eff6ff;
+  --sidebar-accent-foreground: #1e3a8a;
+  --accent: #eff6ff;
+  --accent-foreground: #1e3a8a;
+  --tbl-row-selected: #eff6ff;
+  /* 8 px between cells (10 on POS): the larger type still fits every table at 1366 / 1093 without sideways scroll */
+  --tbl-cell-px: 0.5rem;
+  --text-title: 1.5625rem;
+  --text-section: 1.125rem;
+  --text-body: 1rem;
+  --text-th: 0.90625rem;
+  --text-sub: 0.84375rem;
+}
+@media (max-width: 1279.98px) {
+  html[data-area='backoffice'] {
+    --text-body: 0.9375rem;
+    --text-th: 0.875rem;
+    --text-sub: 0.8125rem;
+  }
+}
+@media (max-width: 639.98px) {
+  html[data-area='backoffice'] {
+    --text-body: 1rem;
+    --text-th: 0.90625rem;
+    --text-sub: 0.84375rem;
+  }
+}
+
 * {
   border-color: var(--border);
   scrollbar-width: thin;
@@ -230,6 +283,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   text-transform: none;
 }
 .tbl > thead > tr > th .text-sub, .tbl > thead > tr > th [class*='text-[1'] { font-size: 11px; font-weight: 400; }
+html[data-area='backoffice'] .tbl > thead > tr > th .text-sub,
+html[data-area='backoffice'] .tbl > thead > tr > th [class*='text-[1'] { font-size: 12.5px; }
 .tbl .doc-no { font-weight: 500; }
 .tbl > thead > tr {
   background-color: var(--tbl-head-bg);
@@ -438,3 +493,56 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   font-weight: 400;
   color: var(--muted-foreground);
 }
+/* page-title icon tile (readability round 2026-12-09): the page's duotone menu icon in its group tint */
+.page-title > .title-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  margin-right: 0.25rem;
+}
+
+/* Back office, readability round (owner 2026-12-09): nothing below 12.5 px. Small text is raised here, under the
+   area marker, instead of in each component: several components are shared with POS, which must not change.
+   text-xs (12 -> 13 px) and text-sm (14 -> 15 px) through their theme variables; fixed tiny sizes by class. */
+html[data-area='backoffice'] {
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+}
+html[data-area='backoffice'] :is(.text-\[9px\], .text-\[10px\], .text-\[10\.5px\], .text-\[11px\], .text-\[11\.5px\], .text-\[12px\]) {
+  font-size: 12.5px;
+}
+
+/* A4 documents (preview, print, PDF) keep the paper look in the back office: A4PagedDocument plans its rows at
+   these sizes, and the print iframe has no area marker, so the preview / PDF must match it (final review I1). */
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) {
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-title: 1.375rem;
+  --text-section: 1rem;
+  --text-body: 0.875rem;
+  --text-th: 0.8125rem;
+  --text-sub: 0.78125rem;
+  --color-indigo-50: #eef2ff;
+  --color-indigo-100: #e0e7ff;
+  --color-indigo-200: #c7d2fe;
+  --color-indigo-300: #a5b4fc;
+  --color-indigo-400: #818cf8;
+  --color-indigo-500: #6366f1;
+  --color-indigo-600: #4f46e5;
+  --color-indigo-700: #4338ca;
+  --color-indigo-800: #3730a3;
+  --color-indigo-900: #312e81;
+  --color-indigo-950: #1e1b4b;
+  --primary: #4f46e5;
+  --tbl-cell-px: 0.625rem;
+}
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[9px\] { font-size: 9px; }
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[10px\] { font-size: 10px; }
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[10\.5px\] { font-size: 10.5px; }
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[11px\] { font-size: 11px; }
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[11\.5px\] { font-size: 11.5px; }
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[12px\] { font-size: 12px; }

@@ -16,6 +16,7 @@ import type { OnlineClaim, OnlinePicked } from '@/lib/online-order-actions';
 import { onlineOrderStep } from '@/lib/online-order-steps';
 import { LinkRequests } from '@/components/online-orders/LinkRequests';
 import { cn } from '@/lib/utils';
+import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 interface OnlineOrderRow {
   id: string;
@@ -127,7 +128,7 @@ function OnlineOrdersInner() {
       <div className="flex flex-wrap items-center justify-between gap-btn">
         <div>
           <h1 className="page-title">
-            <ShoppingBag /> ออเดอร์ออนไลน์ (LINE)
+            <PageTitleIcon href="/online-orders" /> ออเดอร์ออนไลน์ (LINE)
           </h1>
           <p className="page-subtitle">ลูกค้าสั่งจากหน้าร้านออนไลน์ใน LINE — กดออเดอร์เพื่อเปิดหน้าต่างเต็มจอ แล้วทำตามขั้นตอน: รับงาน → จัดของ → จัดเสร็จ → (ส่ง) → เสร็จ · รับเงินได้ทุกขั้นตอน</p>
         </div>
