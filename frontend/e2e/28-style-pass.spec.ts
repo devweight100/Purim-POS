@@ -112,7 +112,7 @@ test('one table style on every sampled page (header, body, padding, page title)'
     // first / last column line up with the card edge (16 px)
     expect({ path, first: s.tdFirst, last: s.tdLast }).toEqual({ path, first: { pl: '16px' }, last: { pr: '16px' } });
     expect({ path, size: s.td.fontSize, font: s.td.fontFamily, transform: s.td.textTransform, pl: s.td.pl, pr: s.td.pr })
-      .toEqual({ path, size: '16px', font: ref.th!.fontFamily, transform: 'none', pl: '10px', pr: '10px' });
+      .toEqual({ path, size: '16px', font: ref.th!.fontFamily, transform: 'none', pl: '8px', pr: '8px' });
     expect(s.rowHeight, path).toBeGreaterThanOrEqual(40);
   }
 });

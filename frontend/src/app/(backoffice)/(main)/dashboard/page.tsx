@@ -17,7 +17,7 @@ import { orderCustomerName } from "@/lib/order-customer";
 import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 // Palette colors for charts
-const COLORS = ["#4f46e5", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#64748b"];
+const COLORS = ["#2563eb", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#64748b"];
 
 type DashboardRange = "today" | "7days" | "30days" | "month" | "all";
 
@@ -494,8 +494,8 @@ export default function DashboardPage() {
                 <AreaChart data={salesTimelineData} margin={{ top: 10, right: 15, left: 10, bottom: 5 }}>
                   <defs>
                     <linearGradient id="dashboardSalesGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#4f46e5" stopOpacity={0.4} />
-                      <stop offset="95%" stopColor="#4f46e5" stopOpacity={0.0} />
+                      <stop offset="5%" stopColor="#2563eb" stopOpacity={0.4} />
+                      <stop offset="95%" stopColor="#2563eb" stopOpacity={0.0} />
                     </linearGradient>
                     <linearGradient id="dashboardRefundGradient" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#f43f5e" stopOpacity={0.3} />
@@ -551,7 +551,7 @@ export default function DashboardPage() {
                     type="monotone"
                     dataKey="netSales"
                     name="ยอดขายสุทธิ (฿)"
-                    stroke="#4f46e5"
+                    stroke="#2563eb"
                     strokeWidth={3}
                     fillOpacity={1}
                     fill="url(#dashboardSalesGradient)"

@@ -158,6 +158,11 @@ html[data-area='backoffice'] {
   --sidebar-ring: #2563eb;
   --sidebar-accent: #eff6ff;
   --sidebar-accent-foreground: #1e3a8a;
+  --accent: #eff6ff;
+  --accent-foreground: #1e3a8a;
+  --tbl-row-selected: #eff6ff;
+  /* 8 px between cells (10 on POS): the larger type still fits every table at 1366 / 1093 without sideways scroll */
+  --tbl-cell-px: 0.5rem;
   --text-title: 1.5625rem;
   --text-section: 1.125rem;
   --text-body: 1rem;
@@ -510,3 +515,34 @@ html[data-area='backoffice'] {
 html[data-area='backoffice'] :is(.text-\[9px\], .text-\[10px\], .text-\[10\.5px\], .text-\[11px\], .text-\[11\.5px\], .text-\[12px\]) {
   font-size: 12.5px;
 }
+
+/* A4 documents (preview, print, PDF) keep the paper look in the back office: A4PagedDocument plans its rows at
+   these sizes, and the print iframe has no area marker, so the preview / PDF must match it (final review I1). */
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) {
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-title: 1.375rem;
+  --text-section: 1rem;
+  --text-body: 0.875rem;
+  --text-th: 0.8125rem;
+  --text-sub: 0.78125rem;
+  --color-indigo-50: #eef2ff;
+  --color-indigo-100: #e0e7ff;
+  --color-indigo-200: #c7d2fe;
+  --color-indigo-300: #a5b4fc;
+  --color-indigo-400: #818cf8;
+  --color-indigo-500: #6366f1;
+  --color-indigo-600: #4f46e5;
+  --color-indigo-700: #4338ca;
+  --color-indigo-800: #3730a3;
+  --color-indigo-900: #312e81;
+  --color-indigo-950: #1e1b4b;
+  --primary: #4f46e5;
+  --tbl-cell-px: 0.625rem;
+}
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[9px\] { font-size: 9px; }
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[10px\] { font-size: 10px; }
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[10\.5px\] { font-size: 10.5px; }
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[11px\] { font-size: 11px; }
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[11\.5px\] { font-size: 11.5px; }
+html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[12px\] { font-size: 12px; }

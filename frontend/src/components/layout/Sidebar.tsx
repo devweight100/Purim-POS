@@ -172,8 +172,8 @@ export function Sidebar() {
   const renderNavContent = (scrollRef: React.RefObject<HTMLDivElement | null>, isMobile = false) => (
     <>
       {/* Brand Header */}
-      <div className="px-3 flex items-center h-16 shrink-0 border-b border-sidebar-border bg-sidebar">
-        <BrandLogo size={40} />
+      <div className="px-3 flex items-center h-14 shrink-0 border-b border-sidebar-border bg-sidebar">
+        <BrandLogo size={38} />
         <div className="ml-2.5 min-w-0 flex-1 overflow-hidden">
           <span className="font-bold text-slate-900 block leading-tight text-[17px]">ร้านปุริม POS</span>
           <span className="block truncate text-slate-500 font-medium text-[12.5px] leading-tight">ระบบบริหารการขาย & สต็อก</span>
@@ -215,7 +215,7 @@ export function Sidebar() {
             onClick={saveCurrentScroll}
             className={cn(
               'flex items-center justify-between gap-2 px-2.5 rounded-xl font-bold transition-all shadow-xs group',
-              'py-2',
+              'py-1.5',
               pathname === '/pos'
                 ? 'bg-sky-500 text-white shadow-sky-200 ring-2 ring-sky-300'
                 : 'bg-sky-50 text-sky-950 border border-sky-200/90 hover:bg-sky-100/90'
@@ -246,7 +246,7 @@ export function Sidebar() {
             }}
             className={cn(
               'w-full flex items-center justify-between px-2.5 rounded-xl font-bold bg-indigo-50/80 hover:bg-indigo-100 text-indigo-950 border border-indigo-200/80 transition-all shadow-xs cursor-pointer group',
-              'py-2 text-[14px]',
+              'py-1.5 text-[14px]',
             )}
           >
             <div className="flex items-center gap-2">
@@ -280,14 +280,14 @@ export function Sidebar() {
                   aria-controls={`nav-group-${group.id}${isMobile ? '-m' : ''}`}
                   className={cn(
                     'w-full flex items-center justify-between px-2.5 rounded-xl font-bold transition-colors group outline-none focus-visible:ring-2 focus-visible:ring-indigo-400',
-                    'py-1.5 text-[15.5px]',
+                    'py-1 text-[15.5px]',
                     isGroupActive
                       ? 'text-indigo-950 bg-indigo-50/70'
                       : 'text-slate-800 hover:text-slate-950 hover:bg-slate-100/70'
                   )}
                 >
                   <div className="flex items-center gap-2.5">
-                    <GroupTile id={group.id} size={30} />
+                    <GroupTile id={group.id} size={28} />
                     <span className="tracking-tight font-bold text-[15.5px]">{group.title}</span>
                   </div>
                   <ChevronDown
@@ -314,7 +314,7 @@ export function Sidebar() {
                               onClick={() => toggleSubMenu(item.href, isSubOpen)}
                               className={cn(
                                 'flex items-center justify-between px-2.5 rounded-lg transition-all duration-150 group cursor-pointer',
-                                isMobile ? 'py-2 text-[15px]' : 'py-1.5 text-[15px]',
+                                isMobile ? 'py-2 text-[15px]' : 'py-1 text-[15px]',
                                 isSelfActive || isChildActive
                                   ? 'bg-indigo-50/80 text-indigo-950 font-bold'
                                   : 'text-slate-700 hover:text-slate-950 hover:bg-slate-100 font-bold'
@@ -394,7 +394,7 @@ export function Sidebar() {
                           onClick={saveCurrentScroll}
                           className={cn(
                             'flex items-center px-2.5 rounded-lg transition-all duration-150 leading-snug',
-                            isMobile ? 'py-2 text-[15px]' : 'py-1.5 text-[15px]',
+                            isMobile ? 'py-2 text-[15px]' : 'py-1 text-[15px]',
                             isSelfActive
                               ? 'bg-indigo-600 text-white font-semibold shadow-xs'
                               : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 font-medium'
@@ -437,7 +437,7 @@ export function Sidebar() {
             onClick={handleLogout}
             className={cn(
               'mt-1 w-full flex items-center px-2 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition-colors font-medium cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-rose-300',
-              'py-1.5 text-[14px]',
+              'py-1 text-[14px]',
             )}
           >
             <LogOut className="w-4 h-4 shrink-0 mr-2" />
