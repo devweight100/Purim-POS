@@ -23,9 +23,10 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: "ระบบขายหน้าร้าน ร้านปุริม (Purim POS)",
   description: "ระบบบริหารจัดการจุดขายหน้าร้านและคลังสินค้า ร้านปุริม",
+  // the shop logo (ตั้งค่า > ข้อมูลร้าน) as the tab / home-screen icon, else the built-in one (docs/app-icon.md)
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [{ url: "/app-icon/32", sizes: "32x32", type: "image/png" }],
+    apple: [{ url: "/app-icon/180", sizes: "180x180", type: "image/png" }],
   },
 };
 

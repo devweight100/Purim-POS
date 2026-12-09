@@ -42,6 +42,7 @@ test.describe('staff remote access (Cloudflare Access)', () => {
     await expect(page.getByRole('heading', { name: 'เข้าระบบร้านจากนอกร้านต้องยืนยันอีเมลก่อน' })).toBeVisible();
     await expect(page.locator('#username')).toHaveCount(0);
     expect((await raw(STAFF_GATEWAY_PORT, '/api/products', { host: FAKE_STAFF_HOST })).status).toBe(403);
+    expect((await raw(STAFF_GATEWAY_PORT, '/app-icon/180', { host: FAKE_STAFF_HOST })).status).toBe(403);
     expect((await raw(STAFF_GATEWAY_PORT, '/login', { host: 'other.example.com' })).status).toBe(404);
 
     // an expired login: same page, with the reason
@@ -74,6 +75,14 @@ test.describe('staff remote access (Cloudflare Access)', () => {
       return { status: r.status, type, first };
     });
     expect(sse).toEqual({ status: 200, type: expect.stringContaining('text/event-stream'), first: 'data' });
+
+    // the home-screen icon and the manifest (a phone adds the shortcut from the staff host): served with the login
+    const fromPage = await page.evaluate(async () => {
+      const icon = await fetch('/app-icon/180');
+      const manifest = await fetch('/manifest.webmanifest');
+      return [icon.status, icon.headers.get('content-type'), manifest.status];
+    });
+    expect(fromPage).toEqual([200, 'image/png', 200]);
   });
 
   test('every layer checks on its own: Next refuses the staff host without a JWT; the shop gateway never serves it', async () => {

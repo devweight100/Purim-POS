@@ -1,0 +1,52 @@
+# Web app icon from the shop logo (2026-12-09)
+
+> "เอาโลโก้ที่ให้ไปใส่ที่ไอคอนของเว็บด้วย เวลาทำทางลัดบนมือถือจะได้เป็นรูปโลโก้"
+
+The owner now opens the program from outside the shop (`pos.<domain>`, docs/staff-remote-access.md) and adds it to
+the phone's home screen. The icon of that shortcut, the browser tab and the installed app is the shop logo set in
+ตั้งค่า > ข้อมูลร้าน (`StoreSettings.logoUrl`, the same logo as on slips and A4 documents).
+
+## How
+- `GET /app-icon/<size>` (Next route handler `frontend/src/app/app-icon/[size]/route.ts`):
+  - Sizes are 32 (tab), 180 (iPhone home screen), 192 and 512 (Android / installed app, manifest). Any other size is 404.
+  - It reads `logoUrl` from the public `GET /api/settings` of the backend (`API_INTERNAL_URL`, default
+    `http://127.0.0.1:3001`), then the image from `/uploads/<file>` or an inline `data:image/...` URL.
+  - Any other value is ignored: another site, a path with `..` or `/`, or SVG data (`logoSource` in `frontend/src/lib/app-icon.ts`).
+  - It renders a square PNG with `sharp` (an optional dependency of Next, installed by `npm ci`, including on Windows).
+    - The logo is fitted, not cropped, onto white, with a 12 % margin on each side.
+    - The margin keeps it whole where Android crops "maskable" icons to a circle.
+  - Fallbacks:
+    - No logo, the backend not answering, or an unreadable image: the built-in icon (`public/icon.svg`) as a PNG.
+    - `sharp` missing: a redirect to `/icon.svg`.
+  - Headers: `Cache-Control: public, max-age=300`. `X-Icon-Source: logo | default` (used by tests).
+  - No app login is needed: a phone adds the shortcut from the login page too, and the logo is on every slip anyway.
+    - On the staff host the Cloudflare Access check still applies, like every other path.
+- `app/layout.tsx` metadata: `icon` = `/app-icon/32`, `apple` = `/app-icon/180`.
+- `app/manifest.ts`:
+  - `icons` = 192 and 512, each as `any` and as `maskable`.
+  - The `/m` shortcut uses the 192 icon.
+- `favicon.ico` moved from `app/` to `public/`: Next no longer links it on every page (it was a second, 256 px tab
+  icon), and `/favicon.ico` is still served (the shop allow list names it).
+- The online shop (`app/shop/layout.tsx`) keeps `/icon.svg`.
+  - Its tunnel serves only the allow list in `shared/src/public-exposure.ts`, which has `/icon.svg` and `/favicon.ico`
+    but not `/app-icon`.
+  - Showing the logo there too would mean adding `/app-icon/*` to that allow list. The owner did not ask for it.
+
+## For the owner
+- A changed logo shows on new shortcuts within about 5 minutes.
+- A shortcut already on the home screen keeps the icon it was made with. Phones copy the icon once, so delete the
+  shortcut and add it again.
+
+## Tests
+- vitest `frontend/src/lib/app-icon.test.ts`:
+  - sizes;
+  - logo sources (uploads / data URL only);
+  - the logo whole on white with the margin;
+  - an unreadable image throws;
+  - the built-in icon at every size.
+- e2e `65-app-icon`:
+  - With no logo: the built-in PNG at every size; 404 for other sizes.
+  - After uploading a logo through `POST /settings/upload-logo`: every size comes from the logo (the middle pixel is the logo's colour).
+  - The login page links `/app-icon/32` and `/app-icon/180`, and the manifest lists the four icons.
+  - `/shop` keeps `/icon.svg`.
+- e2e `57-staff-remote-access`: through the staff gateway the icon and manifest load with an Access login, and the icon is 403 without one.

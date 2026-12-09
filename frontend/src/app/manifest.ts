@@ -17,22 +17,15 @@ export default function manifest(): MetadataRoute.Manifest {
         short_name: 'สรุปร้าน',
         description: 'ยอดขาย สต็อก ราคา และบิล แบบดูอย่างเดียว',
         url: '/m',
-        icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' }],
+        icons: [{ src: '/app-icon/192', sizes: '192x192', type: 'image/png' }],
       },
     ],
+    // the shop logo (ตั้งค่า > ข้อมูลร้าน) on white with a margin, else the built-in icon (docs/app-icon.md)
     icons: [
-      {
-        src: '/icon.svg',
-        sizes: 'any',
-        type: 'image/svg+xml',
-        purpose: 'any',
-      },
-      {
-        src: '/icon.svg',
-        sizes: '192x192 512x512',
-        type: 'image/svg+xml',
-        purpose: 'maskable',
-      },
+      { src: '/app-icon/192', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/app-icon/512', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/app-icon/192', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+      { src: '/app-icon/512', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
   };
 }

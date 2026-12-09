@@ -381,6 +381,21 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Tests: vitest, e2e 63 "order"; spec 37 names adjusted.
 - Frontend only.
 
+## 2026-12-09 Web app icon = the shop logo (docs/app-icon.md)
+
+- Owner: the home-screen shortcut (from `pos.<domain>`) should show the shop logo.
+- `GET /app-icon/<32|180|192|512>`:
+  - The logo from ตั้งค่า > ข้อมูลร้าน, as a square PNG on white with a 12 % margin.
+  - The built-in icon when there is no logo or it cannot be read.
+- The root layout (tab, apple-touch-icon) and the manifest use it.
+- The online shop keeps `/icon.svg`: its tunnel allow list is unchanged.
+- `favicon.ico` moved to `public/`, so it is no longer linked on every page.
+- Tests:
+  - vitest `app-icon.test.ts`;
+  - e2e 65 (default, uploaded logo, head links, manifest, shop);
+  - e2e 57 (staff gateway: the icon with Access, 403 without).
+- Frontend only; no migration, no desktop change.
+
 ## Production Readiness Work In Progress
 
 ### Product Data
