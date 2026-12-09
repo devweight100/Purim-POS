@@ -4,14 +4,10 @@
 
 @custom-variant dark (&:is(.dark *));
 
-@theme inline {
-  /* Spacing tokens (owner requirement, round 2): >= 8 px between buttons (gap-btn), >= 16 px from the window
-     edge (p-edge / px-edge). Used by the POS bars and dialogs; e2e/13-keyboard-layout.spec.ts measures them. */
-  --spacing-btn: 0.5rem;
-  --spacing-btn-lg: 0.75rem;
-  --spacing-edge: 1rem;
-  /* Back-office type scale (style pass 2026-11-22, docs/ui-style.md): text-title / text-section / text-body /
-     text-th / text-sub. One family (Sarabun). */
+/* Back-office type scale (style pass 2026-11-22, readability round 2026-12-09; docs/ui-style.md): text-title /
+   text-section / text-body / text-th / text-sub. NOT inline, so the utilities read var(--text-*) and the back-office
+   override under html[data-area='backoffice'] (below) reaches them. These base values are what POS sees. */
+@theme {
   --text-title: 1.375rem;
   --text-title--line-height: 1.3;
   --text-section: 1rem;
@@ -22,6 +18,14 @@
   --text-th--line-height: 1.3;
   --text-sub: 0.78125rem;
   --text-sub--line-height: 1.4;
+}
+
+@theme inline {
+  /* Spacing tokens (owner requirement, round 2): >= 8 px between buttons (gap-btn), >= 16 px from the window
+     edge (p-edge / px-edge). Used by the POS bars and dialogs; e2e/13-keyboard-layout.spec.ts measures them. */
+  --spacing-btn: 0.5rem;
+  --spacing-btn-lg: 0.75rem;
+  --spacing-edge: 1rem;
   /* Text colours: fg (primary), muted-foreground, subtle; meaning only: danger, ok, warn, info */
   --color-fg: var(--fg);
   --color-subtle: var(--fg-subtle);
@@ -131,6 +135,50 @@
   }
 }
 
+/* Back office (readability round, owner 2026-12-09; docs/ui-style.md): <html data-area="backoffice"> is set by
+   lib/ui-area.ts on every back-office route (never on /pos, /shop, /login, /start, /change-password).
+   1. Brand blue instead of purple: in the back office every indigo-* utility renders this blue scale
+      (500 darkened from Tailwind blue-500 so white text on it keeps >= 4.5:1). POS keeps indigo.
+   2. Larger type scale; one step smaller below 1280 px (the 1093 x 614 shop PCs) so wide tables still fit. */
+html[data-area='backoffice'] {
+  --color-indigo-50: #eff6ff;
+  --color-indigo-100: #dbeafe;
+  --color-indigo-200: #bfdbfe;
+  --color-indigo-300: #93c5fd;
+  --color-indigo-400: #60a5fa;
+  --color-indigo-500: #2f6fe4;
+  --color-indigo-600: #2563eb;
+  --color-indigo-700: #1d4ed8;
+  --color-indigo-800: #1e40af;
+  --color-indigo-900: #1e3a8a;
+  --color-indigo-950: #172554;
+  --primary: #2563eb;
+  --ring: #2563eb;
+  --sidebar-primary: #2563eb;
+  --sidebar-ring: #2563eb;
+  --sidebar-accent: #eff6ff;
+  --sidebar-accent-foreground: #1e3a8a;
+  --text-title: 1.5625rem;
+  --text-section: 1.125rem;
+  --text-body: 1rem;
+  --text-th: 0.90625rem;
+  --text-sub: 0.84375rem;
+}
+@media (max-width: 1279.98px) {
+  html[data-area='backoffice'] {
+    --text-body: 0.9375rem;
+    --text-th: 0.875rem;
+    --text-sub: 0.8125rem;
+  }
+}
+@media (max-width: 639.98px) {
+  html[data-area='backoffice'] {
+    --text-body: 1rem;
+    --text-th: 0.90625rem;
+    --text-sub: 0.84375rem;
+  }
+}
+
 * {
   border-color: var(--border);
   scrollbar-width: thin;
@@ -230,6 +278,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   text-transform: none;
 }
 .tbl > thead > tr > th .text-sub, .tbl > thead > tr > th [class*='text-[1'] { font-size: 11px; font-weight: 400; }
+html[data-area='backoffice'] .tbl > thead > tr > th .text-sub,
+html[data-area='backoffice'] .tbl > thead > tr > th [class*='text-[1'] { font-size: 12.5px; }
 .tbl .doc-no { font-weight: 500; }
 .tbl > thead > tr {
   background-color: var(--tbl-head-bg);

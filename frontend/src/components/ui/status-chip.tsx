@@ -15,7 +15,8 @@ const TONES: Record<ChipTone, string> = {
   danger: 'bg-red-50 text-red-700 ring-red-600/20',
   info: 'bg-sky-50 text-sky-700 ring-sky-600/20',
   neutral: 'bg-slate-100 text-slate-600 ring-slate-500/20',
-  primary: 'bg-indigo-50 text-indigo-700 ring-indigo-600/20',
+  // teal, not indigo: in the back office indigo renders blue, which would read like sky (info)
+  primary: 'bg-teal-50 text-teal-700 ring-teal-600/20',
 };
 
 export const chipClass = (tone: ChipTone = 'neutral') =>

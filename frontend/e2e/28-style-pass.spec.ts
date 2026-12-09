@@ -100,19 +100,19 @@ test('one table style on every sampled page (header, body, padding, page title)'
   }
   // the shared test database has data on most of these pages
   expect(Object.keys(seen).length).toBeGreaterThanOrEqual(8);
-  const want: Partial<CellStyle> = { fontSize: '13px', fontWeight: '500', color: 'rgb(100, 116, 139)', textTransform: 'none', letterSpacing: 'normal', bg: 'rgb(248, 250, 252)' };
+  const want: Partial<CellStyle> = { fontSize: '14.5px', fontWeight: '500', color: 'rgb(100, 116, 139)', textTransform: 'none', letterSpacing: 'normal', bg: 'rgb(248, 250, 252)' };
   const ref = seen['/products'];
   for (const [path, s] of Object.entries(seen)) {
     // header cell
     expect({ path, ...pickKeys(s.th!, Object.keys(want)) }).toEqual({ path, ...want });
     expect({ path, font: s.th!.fontFamily }).toEqual({ path, font: ref.th!.fontFamily });
     // page title
-    expect({ path, title: s.title }).toEqual({ path, title: { cls: 'page-title', fontSize: '22px', fontWeight: '600' } });
+    expect({ path, title: s.title }).toEqual({ path, title: { cls: 'page-title', fontSize: '25px', fontWeight: '600' } });
     if (!s.td) continue; // a table without data rows on this database
     // first / last column line up with the card edge (16 px)
     expect({ path, first: s.tdFirst, last: s.tdLast }).toEqual({ path, first: { pl: '16px' }, last: { pr: '16px' } });
     expect({ path, size: s.td.fontSize, font: s.td.fontFamily, transform: s.td.textTransform, pl: s.td.pl, pr: s.td.pr })
-      .toEqual({ path, size: '14px', font: ref.th!.fontFamily, transform: 'none', pl: '10px', pr: '10px' });
+      .toEqual({ path, size: '16px', font: ref.th!.fontFamily, transform: 'none', pl: '10px', pr: '10px' });
     expect(s.rowHeight, path).toBeGreaterThanOrEqual(40);
   }
 });
