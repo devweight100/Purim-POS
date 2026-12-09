@@ -506,13 +506,13 @@ export default function DashboardPage() {
                   <XAxis
                     dataKey="date"
                     stroke="#94a3b8"
-                    fontSize={11}
+                    fontSize={13}
                     tickLine={false}
                     axisLine={{ stroke: "#e2e8f0" }}
                   />
                   <YAxis
                     stroke="#94a3b8"
-                    fontSize={11}
+                    fontSize={13}
                     tickLine={false}
                     axisLine={false}
                     tickFormatter={(val) => (val >= 1000 ? `${(val / 1000).toFixed(0)}k` : val)}

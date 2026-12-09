@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ADMIN } from './env';
 import { uiLogin } from './helpers';
+import { horizontalOverflow } from './layout';
 
 /**
  * Back-office readability round (owner 2026-12-09, docs/ui-style.md):
@@ -32,7 +33,7 @@ test('area marker: set before the first paint on a back-office page, removed on 
 });
 
 async function tableStyle(page: Page) {
-  await page.locator('main table.tbl > tbody > tr').first().waitFor();
+  await page.locator('main table.tbl > tbody > tr > td:nth-child(3)').first().waitFor();
   return page.evaluate(() => {
     const fs = (sel: string) => {
       const el = document.querySelector(sel);
@@ -102,5 +103,30 @@ test('page titles: duotone icon in the menu group colour inside a tinted tile', 
     const svg = page.locator('main h1.page-title .title-tile svg').first();
     await expect(svg, path).toBeVisible();
     await expect(svg, path).toHaveCSS('color', color);
+  }
+});
+
+test('back office: no text below 12 px, and wide tables still fit at 1093 and 1366', async ({ page }) => {
+  await login(page);
+  for (const size of [{ width: 1366, height: 768 }, { width: 1093, height: 614 }]) {
+    await page.setViewportSize(size);
+    for (const path of ['/products', '/dashboard', '/settings', '/orders', '/inventory', '/purchase-orders', '/payables']) {
+      await page.goto(path);
+      await page.locator('main h1').first().waitFor();
+      await page.waitForTimeout(400);
+      const small = await page.evaluate(() => {
+        const out: string[] = [];
+        const walk = document.createTreeWalker(document.querySelector('#backoffice-sidebar')?.parentElement ?? document.body, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const el = n.parentElement;
+          if (!el || !n.textContent?.trim() || el.offsetParent === null) continue;
+          const px = parseFloat(getComputedStyle(el).fontSize);
+          if (px < 12) out.push(`${px}px "${n.textContent.trim().slice(0, 24)}"`);
+        }
+        return out.slice(0, 10);
+      });
+      expect({ path, size: size.width, small }).toEqual({ path, size: size.width, small: [] });
+      expect({ path, size: size.width, overflow: await horizontalOverflow(page) }).toEqual({ path, size: size.width, overflow: [] });
+    }
   }
 });

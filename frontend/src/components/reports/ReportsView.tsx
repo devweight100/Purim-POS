@@ -706,8 +706,8 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={[...salesProfitReport.dailyBreakdown].reverse()}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                    <XAxis dataKey="date" tick={{ fontSize: 11 }} tickLine={false} />
-                    <YAxis tick={{ fontSize: 11 }} tickLine={false} tickFormatter={(v) => `฿${v >= 1000 ? (v/1000).toFixed(0) + 'k' : v}`} />
+                    <XAxis dataKey="date" tick={{ fontSize: 13 }} tickLine={false} />
+                    <YAxis tick={{ fontSize: 13 }} tickLine={false} tickFormatter={(v) => `฿${v >= 1000 ? (v/1000).toFixed(0) + 'k' : v}`} />
                     <Tooltip formatter={(value) => formatCurrency(Number(value))} />
                     <Legend wrapperStyle={{ fontSize: 12, paddingTop: 6 }} />
                     <Bar dataKey="netSales" name="ยอดขายสุทธิ" fill="#0ea5e9" radius={[4, 4, 0, 0]} isAnimationActive={false} />

@@ -499,3 +499,14 @@ html[data-area='backoffice'] .tbl > thead > tr > th [class*='text-[1'] { font-si
   flex-shrink: 0;
   margin-right: 0.25rem;
 }
+
+/* Back office, readability round (owner 2026-12-09): nothing below 12.5 px. Small text is raised here, under the
+   area marker, instead of in each component: several components are shared with POS, which must not change.
+   text-xs (12 -> 13 px) and text-sm (14 -> 15 px) through their theme variables; fixed tiny sizes by class. */
+html[data-area='backoffice'] {
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+}
+html[data-area='backoffice'] :is(.text-\[9px\], .text-\[10px\], .text-\[10\.5px\], .text-\[11px\], .text-\[11\.5px\], .text-\[12px\]) {
+  font-size: 12.5px;
+}
