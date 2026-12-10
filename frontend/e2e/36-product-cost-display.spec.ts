@@ -76,7 +76,7 @@ test('edited ต้นทุน shows in the products and inventory tables at on
 
   // the stock value is still 10 x 59.50 (FIFO), not 10 x 65
   expect((await pageRes()).stats.totalValuation).toBeCloseTo(valuationBefore, 6);
-  expect((await pageRes()).data[0].unitCost).toBe(59.5);
+  expect((await pageRes()).data.find((r) => r.id === productId)?.unitCost).toBe(59.5);
 
   // back to 59.50: no second line in either table
   const again = await editCost(page, '59.5');
