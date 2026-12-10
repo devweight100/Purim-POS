@@ -172,6 +172,8 @@ async function linkLine() {
 async function choose(page: Page, method: 'COD' | 'TRANSFER', account?: string) {
   const d = dialog(page);
   await expect(d).toBeVisible();
+  // keys go to the dialog once focus has moved into it (on the confirm button)
+  await expect(d.getByTestId('bill-share-confirm')).toBeFocused();
   await page.keyboard.press(method === 'COD' ? '1' : '2');
   await expect(d.getByTestId(`bill-share-method-${method}`)).toHaveAttribute('aria-checked', 'true');
   if (account) {
@@ -250,6 +252,7 @@ test('รูปบิล: payment dialog first; the bill (with how to pay, QR in
     };
   });
   await copy.click();
+  await expect(dialog(page).getByTestId('bill-share-confirm')).toBeFocused();
   await expect(dialog(page).getByTestId('bill-share-method-TRANSFER')).toHaveAttribute('aria-checked', 'true');
   await expect(dialog(page).getByTestId('bill-share-bank').filter({ hasText: PP.accountName })).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Enter');
