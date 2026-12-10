@@ -473,6 +473,11 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   the sidebar's logo, now rebuilt at 512 px from the owner's original; the "POSPOS by PURIM" text and drawn barcode are gone.
 - Test: e2e 66 checks both logos load. Frontend only.
 
+## 2026-12-10 Up to 8 photos per product (docs/product-photos.md)
+- Owner: 8 photos (patterns), the form keeps 3 frames, a "เพิ่มรูป" button, ‹ › arrows when more than 3.
+- `shared/src/product-images.ts` (8 / 3), server `@ArrayMaxSize(8)`, `ProductImagesSection` window. No migration.
+- Tests: shared unit, backend e2e 196/196, Playwright 70.
+
 ## 2026-12-10 "ผูก LINE" QR at the counter (docs/line-link-qr.md)
 - Owner: link a member's LINE without ordering through LINE (product photos not ready). Staff open a QR for the member
   (POS "ส่ง LINE" when not linked, or the customer form); the customer scans it with LINE and confirms on

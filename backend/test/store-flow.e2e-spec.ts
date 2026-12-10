@@ -968,6 +968,20 @@ d('store flow (e2e)', () => {
       expect(client.size).toBeGreaterThan(0);
     });
 
+    it('up to 8 photos per product (owner 2026-12-10, docs/product-photos.md): order kept, a 9th refused on create and edit', async () => {
+      const photo = (i: number) => ({ dataUrl: `data:image/png;base64,${PNG}`, name: `ลาย ${i}.png`, isCover: i === 1 });
+      const eight = [1, 2, 3, 4, 5, 6, 7, 8].map(photo);
+      const p = (await api('post', '/products', A, { name: 'สินค้าแปดลาย', basePrice: 10, priceLevel1: 10, unit: 'ชิ้น', images: eight }).expect(201)).body;
+      expect(p.images.map((i: any) => i.name)).toEqual(eight.map((i) => i.name));
+      const nine = [...eight, photo(9)];
+      expect(String((await api('post', '/products', A, { name: 'สินค้าเก้าลาย', basePrice: 10, priceLevel1: 10, unit: 'ชิ้น', images: nine }).expect(400)).body.message)).toContain('สูงสุด 8 รูป');
+      await api('patch', `/products/${p.id}`, A, { images: [...p.images.map((i: any) => ({ id: i.id, name: i.name, isCover: i.isCover })), photo(9)] }).expect(400);
+      // the 8 saved photos kept by id, in a new order
+      const reordered = [...p.images].reverse().map((i: any) => ({ id: i.id, name: i.name, isCover: i.isCover }));
+      const saved = (await api('patch', `/products/${p.id}`, A, { images: reordered }).expect(200)).body;
+      expect(saved.images.map((i: any) => i.name)).toEqual([...eight].reverse().map((i) => i.name));
+    });
+
     it('catalogue rows carry the same data as the full product (GET /products/:id), minus batches and photo data', async () => {
       const sup = (await api('post', '/suppliers', A, { name: 'SYNC ผู้ขาย', creditTerms: 0 })).body;
       const full = (await api('post', '/products', A, {

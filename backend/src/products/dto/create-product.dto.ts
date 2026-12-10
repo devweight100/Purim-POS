@@ -1,4 +1,5 @@
-import { IsString, IsNotEmpty, IsOptional, IsNumber, IsBoolean, IsArray, ValidateNested, ValidateIf, Min } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsNumber, IsBoolean, IsArray, ArrayMaxSize, ValidateNested, ValidateIf, Min } from 'class-validator';
+import { MAX_PRODUCT_IMAGES } from '../../../../shared/src/product-images';
 import { Type } from 'class-transformer';
 
 export class ProductPackagingUnitDto {
@@ -220,6 +221,7 @@ export class CreateProductDto {
 
   @IsArray()
   @IsOptional()
+  @ArrayMaxSize(MAX_PRODUCT_IMAGES, { message: `รูปสินค้าได้สูงสุด ${MAX_PRODUCT_IMAGES} รูป` })
   @ValidateNested({ each: true })
   @Type(() => ProductImageDto)
   images?: ProductImageDto[];
