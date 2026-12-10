@@ -74,7 +74,7 @@ test('the uploaded shop logo becomes the icon: tab, iPhone home screen and manif
   await expect(page.locator('link[rel="icon"][href*="/app-icon"]')).toHaveCount(0);
 });
 
-test('the POS shows the same shop logo top left (back to the menu) and in the empty bill (owner 2026-12-10)', async ({ page }) => {
+test('the POS shows the owner\'s rainbow "P" logo top left (back to the menu) and in the empty bill (owner 2026-12-10)', async ({ page }) => {
   // the owner's phone shows the list layout ("หน้าจอแบบรายการ"); the touch layout has no logo spot
   await page.addInitScript(() => localStorage.setItem('pos_screen_mode', 'list_view'));
   await uiLogin(page, ADMIN.username, ADMIN.password);
@@ -82,8 +82,8 @@ test('the POS shows the same shop logo top left (back to the menu) and in the em
   await page.getByRole('button', { name: 'ข้ามการเปิดกะ' }).click();
   const logos = page.getByTestId('pos-shop-logo');
   await expect(logos).toHaveCount(2);
-  expect(await logos.evaluateAll((els) => els.map((e) => (e as HTMLImageElement).getAttribute('src')))).toEqual(['/app-icon/192', '/app-icon/512']);
-  // both loaded (not the broken-image fallback)
-  await expect.poll(() => logos.evaluateAll((els) => els.every((e) => (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0))).toBe(true);
+  expect(await logos.evaluateAll((els) => els.map((e) => (e as HTMLImageElement).getAttribute('src')))).toEqual(['/brand/purim-logo.png', '/brand/purim-logo.png']);
+  // both loaded, sharp enough for the 160 px empty-bill logo on a 2x screen
+  await expect.poll(() => logos.evaluateAll((els) => els.every((e) => (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth >= 320))).toBe(true);
   await expect(page.getByText('POSPOS')).toHaveCount(0);
 });

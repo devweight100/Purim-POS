@@ -1,23 +1,13 @@
-'use client';
-
-import { useState } from 'react';
-
 /**
- * The shop logo on the POS screen (owner 2026-12-10): the logo set in ตั้งค่า > ข้อมูลร้าน, the same picture as the
- * app icon (`/app-icon/<size>`, docs/app-icon.md), so a new logo shows here without a program change. The built-in
- * icon if the picture cannot be loaded.
+ * The shop logo on the POS screen (owner 2026-12-10, "ใช้โลโก้อันนี้"): the owner's rainbow "P"
+ * (`public/brand/purim-logo.png`, 512 px transparent PNG), the same logo as the back-office sidebar (`BrandLogo`).
+ * docs/app-icon.md §POS screen.
  */
-export function PosShopLogo({ size, className }: { size: 192 | 512; className?: string }) {
-  const [failed, setFailed] = useState(false);
+export const POS_LOGO_SRC = '/brand/purim-logo.png';
+
+export function PosShopLogo({ className }: { className?: string }) {
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- a PNG made by our own route, next/image adds nothing
-    <img
-      src={failed ? '/icon.svg' : `/app-icon/${size}`}
-      alt="โลโก้ร้าน"
-      className={className}
-      draggable={false}
-      onError={() => setFailed(true)}
-      data-testid="pos-shop-logo"
-    />
+    // eslint-disable-next-line @next/next/no-img-element -- small static logo, next/image adds nothing
+    <img src={POS_LOGO_SRC} alt="โลโก้ร้าน" className={className} draggable={false} data-testid="pos-shop-logo" />
   );
 }

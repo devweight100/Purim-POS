@@ -42,7 +42,7 @@ The owner found the back office hard to read and its thin grey icons plain. Sinc
   `#0891b2`, finance rose `#e11d48`, system slate `#475569` (tile = the matching 50 tint).
 - **Sidebar** 256 px (rail 72 px), menu items 15 px, group titles 15.5 px with a 30 px tinted tile, selected item a
   solid blue bar; long labels wrap to a second line instead of "…". Logo: `public/brand/purim-logo.png` (owner's
-  rainbow "P", background removed) in the sidebar header, rail and phone top bar. Favicon / PWA icons unchanged.
+  rainbow "P", background removed) in the sidebar header, rail and phone top bar, and on the POS list layout (512 px, docs/app-icon.md). Favicon / PWA icons unchanged.
 - `StatusChip` tone `primary` is teal (blue would read like `info`).
 
 ## Type

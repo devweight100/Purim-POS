@@ -411,10 +411,10 @@ export function PosListLayout({
           title="กลับไปเมนูหลัก"
           aria-label="กลับไปเมนูหลัก"
         >
-          <PosShopLogo size={192} className="w-full h-full bg-white object-contain" />
+          <PosShopLogo className="w-full h-full bg-white object-contain p-1" />
         </Link>
         ) : (
-          <PosShopLogo size={192} className="shrink-0 block w-13 h-13 rounded-xl bg-white object-contain shadow-sm ring-1 ring-slate-200" />
+          <PosShopLogo className="shrink-0 block w-13 h-13 rounded-xl bg-white object-contain p-1 shadow-sm ring-1 ring-slate-200" />
         )}
       <div className="flex-1 min-w-0 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-center">
         
@@ -687,7 +687,7 @@ export function PosListLayout({
           <div className="h-full flex flex-col items-center justify-center text-slate-400 min-h-64 py-12">
             {/* empty bill: the shop logo (ตั้งค่า > ข้อมูลร้าน) and how to start */}
             <div className="border-2 border-dashed border-sky-300 rounded-2xl p-8 sm:p-12 flex flex-col items-center justify-center bg-sky-50/40 shadow-sm max-w-lg w-full">
-              <PosShopLogo size={512} className="mb-4 h-36 w-36 rounded-2xl bg-white object-contain shadow-sm ring-1 ring-slate-200" />
+              <PosShopLogo className="mb-4 h-40 w-40 object-contain" />
               <p className="text-sm text-slate-500 font-semibold text-center">
                 ยิงบาร์โค้ดด้วยเครื่องสแกน หรือค้นหาชื่อสินค้าเพื่อเพิ่มลงรายการ
               </p>
