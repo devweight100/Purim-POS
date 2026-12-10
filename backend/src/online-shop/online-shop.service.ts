@@ -34,6 +34,7 @@ import { round2 } from '../../../shared/src/money';
 import { parseShopCatalogQuery, SHOP_CATALOG_LIMITS } from '../../../shared/src/shop-catalog';
 import { normalizeShopCardLayout, ShopCardLayout } from '../../../shared/src/shop-card-layout';
 import { nextDocNumber } from '../common/doc-number';
+import { ShopHomeService } from './shop-home.service';
 
 export const DELIVERY_SKU = 'SYS-DELIVERY-FEE';
 // pg_advisory_xact_lock(742091, 7): online order numbers / edits (literal: a bound parameter makes the call ambiguous)
@@ -70,6 +71,11 @@ export function shopLink(c: { liffId: string | null; loginChannelId: string | nu
 export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('OnlineShop');
   private readonly ipLimiter = new RateLimiter(240, 60_000);
+  /**
+   * Pictures (product thumbnails, banners, logo) have their own, larger budget: the home page shows several rows of
+   * photos at once (docs/online-shop-home.md) and the browser keeps them for a day, so they do not use up the API's.
+   */
+  private readonly pictureLimiter = new RateLimiter(1200, 60_000);
   private readonly sessionLimiter = new RateLimiter(30, 60_000);
   private readonly orderUserLimiter = new RateLimiter(6, 10 * 60_000);
   private readonly orderIpLimiter = new RateLimiter(30, 10 * 60_000);
@@ -82,6 +88,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     private readonly line: LineService,
     private readonly products: ProductsService,
     private readonly staffAlerts: LineStaffService,
+    private readonly home: ShopHomeService,
   ) {}
 
   onModuleInit() {
@@ -98,6 +105,10 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
 
   hit(ctx: PublicCtx) {
     if (!this.ipLimiter.take(ctx.ip)) throw new TooMany();
+  }
+
+  hitPicture(ctx: PublicCtx) {
+    if (!this.pictureLimiter.take(ctx.ip)) throw new TooMany();
   }
 
   private requireSession(ctx: PublicCtx): ShopSession {
@@ -137,6 +148,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       levelNames: levelNames(c.levelNames),
       // what the product cards show and how big (docs/online-shop-card-layout.md)
       cardLayout: normalizeShopCardLayout(c.cardLayout),
+      // banners + popular search words of the home page (docs/online-shop-home.md)
+      ...(await this.home.publicHome()),
     };
   }
 
@@ -243,7 +256,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     const c = await this.requireOpen();
     // the SKU goes to customers only when the owner chose to show it on the cards
     const withSku = normalizeShopCardLayout(c.cardLayout).showSku;
-    const { page, limit, words, categoryId, view } = parseShopCatalogQuery(query);
+    const { page, limit, words, categoryId, view, sort } = parseShopCatalogQuery(query);
     const who = await this.levelOf(ctx.session);
     const conds: Prisma.Sql[] = [Prisma.sql`p.is_active`, Prisma.sql`NOT p.is_service`];
     for (const w of words) {
@@ -255,7 +268,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     let withSql = Prisma.empty;
     let joinSql = Prisma.empty;
     let boughtSql = Prisma.sql`NULL::int AS bought`;
-    let orderSql = Prisma.sql`p.name, p.id`;
+    // newest first: the home page's "สินค้าใหม่ล่าสุด" and category rows (docs/online-shop-home.md)
+    let orderSql = sort === 'new' ? Prisma.sql`p.created_at DESC, p.id` : Prisma.sql`p.name, p.id`;
     if (view === 'favorites') {
       const customerId = this.requireMember(ctx, who);
       joinSql = Prisma.sql`JOIN customer_favorite_products f ON f.product_id = p.id AND f.customer_id = ${customerId}`;
@@ -339,6 +353,26 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     return { productId: id, favorite: false };
   }
 
+  /**
+   * One public product priced for the visitor (a banner that opens one product, a shared /shop?product= link).
+   * Same rows and fields as the grid; not found when it is not public.
+   */
+  async publicProduct(ctx: PublicCtx, productId: string) {
+    this.hit(ctx);
+    const c = await this.requireOpen();
+    const id = typeof productId === 'string' ? productId.slice(0, 64) : '';
+    const who = await this.levelOf(ctx.session);
+    const rows = id
+      ? await this.prisma.$queryRaw<any[]>`
+      SELECT p.id, p.name, p.sku, p.unit, p.category_id, p.base_price::text, p.price_level_1::text, p.price_level_2::text, p.price_level_3::text,
+             p.price_level_4::text, p.price_level_5::text, p.is_bundle, NULL::int AS bought
+      FROM products p WHERE p.id = ${id} AND p.is_active AND NOT p.is_service`
+      : [];
+    if (!rows.length) throw new NotFoundException('ไม่พบสินค้านี้ในร้านออนไลน์');
+    const [item] = await this.decorate(rows, who.level, who.customerId, normalizeShopCardLayout(c.cardLayout).showSku);
+    return { item, level: who.level };
+  }
+
   /** Photos of one public product for the zoom viewer (cover first), thumbnail + full size through the public prefix. */
   async productImages(ctx: PublicCtx, productId: string) {
     this.hit(ctx);
@@ -417,7 +451,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   }
 
   async image(ctx: PublicCtx, id: string, size?: string) {
-    this.hit(ctx);
+    this.hitPicture(ctx);
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
     const owner = await this.prisma.productImage.findUnique({ where: { id }, select: { product: { select: { isActive: true, isService: true } } } });
     if (!owner?.product.isActive || owner.product.isService) return null;

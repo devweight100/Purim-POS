@@ -4,6 +4,7 @@
  */
 import type { PriceLevel } from '@shared/online-shop';
 import type { ShopCardLayout } from '@shared/shop-card-layout';
+import type { BannerLink } from '@shared/shop-home';
 
 export interface ShopConfig {
   open: boolean;
@@ -19,6 +20,18 @@ export interface ShopConfig {
   levelNames: Record<PriceLevel, string>;
   /** product card layout chosen in the back office (docs/online-shop-card-layout.md); missing on an old server */
   cardLayout?: ShopCardLayout;
+  /** home page (docs/online-shop-home.md); missing on an old server */
+  banners?: ShopBanner[];
+  keywords?: string[];
+  /** the shop logo under the shop prefix; null = no logo set */
+  logoUrl?: string | null;
+}
+
+export interface ShopBanner {
+  id: string;
+  title: string | null;
+  link: BannerLink;
+  imageUrl: string;
 }
 
 export interface ShopMe {

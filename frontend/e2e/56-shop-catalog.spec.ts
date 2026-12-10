@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { ADMIN } from './env';
-import { api, apiLogin } from './helpers';
+import { api, apiLogin, shopAddToCart } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 
 /**
@@ -80,48 +80,51 @@ test.beforeAll(async () => {
   guestSession = await shopSession('gridguest');
 });
 
-test('the shop opens on every product; the category dropdown filters the same grid; photo-less products get a placeholder', async ({ browser }) => {
+const chips = (page: Page) => page.getByTestId('shop-category-chips');
+
+test('the product list shows every product; category chips filter the same grid; photo-less products get a placeholder', async ({ browser }) => {
   const page = await shopPage(browser, memberSession);
-  await page.goto('/shop');
+  await page.goto('/shop/products');
   await expect(page.getByRole('heading', { name: /สินค้าทั้งหมด/ })).toBeVisible();
   const all = await api<{ total: number }>('GET', '/public/shop/products?limit=1', memberSession.token);
-  await expect(page.getByRole('heading', { name: /สินค้าทั้งหมด/ })).toContainText(`(${all.total.toLocaleString('th-TH')} รายการ)`);
+  await expect(page.getByTestId('shop-total')).toHaveText(`ทั้งหมด ${all.total.toLocaleString('th-TH')} รายการ`);
+  await expect(chips(page).getByRole('button', { name: 'ทั้งหมด' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('shop-product').first()).toBeVisible();
   // 2 cards per row on a phone, square photos
   const boxes = await page.getByTestId('shop-product').evaluateAll((els) => els.slice(0, 2).map((e) => e.getBoundingClientRect().top));
   expect(Math.abs(boxes[0] - boxes[1])).toBeLessThan(1);
   await layoutOk(page);
 
-  await page.getByLabel('หมวดหมู่').selectOption({ label: CAT_A });
+  await chips(page).getByRole('button', { name: CAT_A }).click();
   await expect(page).toHaveURL(/category=/);
-  await expect(page.getByRole('heading', { name: new RegExp(CAT_A) })).toContainText('(2 รายการ)');
+  await expect(page.getByRole('heading', { name: new RegExp(CAT_A) })).toBeVisible();
+  await expect(page.getByTestId('shop-total')).toHaveText('ทั้งหมด 2 รายการ');
   await expect(page.getByTestId('shop-product')).toHaveCount(2);
   await expect(card(page, DRILL)).toBeVisible();
   await expect(card(page, TAPE)).toBeVisible();
-  const square = await card(page, DRILL).getByRole('button', { name: `ขยายรูป ${DRILL}` }).boundingBox();
+  const square = await card(page, DRILL).getByRole('button', { name: `ดู ${DRILL}` }).boundingBox();
   expect(Math.abs(square!.width - square!.height)).toBeLessThan(2);
 
-  await page.getByLabel('หมวดหมู่').selectOption({ label: CAT_B });
+  await chips(page).getByRole('button', { name: CAT_B }).click();
   await expect(page.getByTestId('shop-product')).toHaveCount(1);
   await expect(card(page, PIPE).getByTestId('shop-no-photo')).toBeVisible();
-  await expect(card(page, PIPE).getByRole('button', { name: /ขยายรูป/ })).toHaveCount(0);
 
   // the choice survives a reload; "ทั้งหมด" brings every product back
   await page.reload();
-  await expect(page.getByLabel('หมวดหมู่')).toHaveValue(/.+/);
+  await expect(chips(page).getByRole('button', { name: CAT_B })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('shop-product')).toHaveCount(1);
-  await page.getByLabel('หมวดหมู่').selectOption({ label: 'ทั้งหมด' });
+  await chips(page).getByRole('button', { name: 'ทั้งหมด' }).click();
   await expect(page.getByRole('heading', { name: /สินค้าทั้งหมด/ })).toBeVisible();
   // search still works inside the grid
   await page.getByLabel('ค้นหาสินค้า').fill(Q);
-  await page.getByRole('button', { name: 'ค้นหา', exact: true }).click();
+  await page.getByLabel('ค้นหาสินค้า').press('Enter');
   await expect(page.getByTestId('shop-product')).toHaveCount(3);
   await page.context().close();
 });
 
 test('♥ is saved on the server: survives a reload, the ♥ โปรด toggle filters the grid and pressing it again shows everything', async ({ browser }) => {
   const page = await shopPage(browser, memberSession);
-  await page.goto(`/shop?q=${encodeURIComponent(Q)}`);
+  await page.goto(`/shop/products?q=${encodeURIComponent(Q)}`);
   const heart = card(page, DRILL).getByTestId('shop-fav');
   await expect(heart).toHaveAttribute('aria-pressed', 'false');
   await heart.click();
@@ -132,11 +135,12 @@ test('♥ is saved on the server: survives a reload, the ♥ โปรด toggle
   await expect(card(page, TAPE).getByTestId('shop-fav')).toHaveAttribute('aria-pressed', 'false');
 
   await page.getByLabel('ค้นหาสินค้า').fill('');
-  await page.getByRole('button', { name: 'ค้นหา', exact: true }).click();
+  await page.getByLabel('ค้นหาสินค้า').press('Enter');
   await page.getByTestId('shop-view-favorites').click();
   await expect(page.getByTestId('shop-view-favorites')).toHaveAttribute('aria-pressed', 'true');
   await expect(page).toHaveURL(/view=favorites/);
-  await expect(page.getByRole('heading', { name: /สินค้าโปรด/ })).toContainText('(1 รายการ)');
+  await expect(page.getByRole('heading', { name: /สินค้าโปรด/ })).toBeVisible();
+  await expect(page.getByTestId('shop-total')).toHaveText('ทั้งหมด 1 รายการ');
   await expect(page.getByTestId('shop-product')).toHaveCount(1);
   await expect(card(page, DRILL)).toBeVisible();
   await layoutOk(page);
@@ -150,25 +154,36 @@ test('♥ is saved on the server: survives a reload, the ♥ โปรด toggle
 
 test('↻ สั่งบ่อย shows what this customer bought before, with how often', async ({ browser }) => {
   const page = await shopPage(browser, memberSession);
+  // the home page has a สั่งบ่อย row with it
   await page.goto('/shop');
+  await expect(page.getByTestId('shop-frequent-row').getByTestId('shop-product').filter({ hasText: TAPE })).toBeVisible();
+  await page.goto('/shop/products');
   await page.getByTestId('shop-view-frequent').click();
   await expect(page.getByTestId('shop-view-frequent')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('heading', { name: /สั่งบ่อย/ })).toContainText('(1 รายการ)');
+  await expect(page.getByRole('heading', { name: /สั่งบ่อย/ })).toBeVisible();
+  await expect(page.getByTestId('shop-total')).toHaveText('ทั้งหมด 1 รายการ');
   await expect(card(page, TAPE)).toBeVisible();
   await expect(card(page, TAPE).getByTestId('shop-bought')).toHaveText(/สั่งแล้ว 1 ครั้ง/);
   // add again from here
-  await card(page, TAPE).getByRole('button', { name: 'ใส่ตะกร้า' }).click();
-  await expect(page.getByTestId('shop-cart-bar')).toContainText('฿129');
+  await shopAddToCart(page, card(page, TAPE));
+  await expect(page.getByTestId('shop-cart-count')).toHaveText('1');
   await layoutOk(page);
   await page.getByTestId('shop-view-frequent').click();
   await expect(page.getByRole('heading', { name: /สินค้าทั้งหมด/ })).toBeVisible();
   await page.context().close();
 });
 
-test('tapping a photo opens the zoom viewer: photos switch, closes by ปิด, Esc and the back gesture', async ({ browser }) => {
+test('a card opens the order sheet; its photo opens the zoom viewer: photos switch, closes by ปิด, Esc and the back gesture', async ({ browser }) => {
   const page = await shopPage(browser, memberSession);
-  await page.goto(`/shop?q=${encodeURIComponent(DRILL)}`);
-  await card(page, DRILL).getByRole('button', { name: `ขยายรูป ${DRILL}` }).click();
+  await page.goto(`/shop/products?q=${encodeURIComponent(DRILL)}`);
+  const sheet = page.getByTestId('shop-sheet');
+  await card(page, DRILL).getByRole('button', { name: `ดู ${DRILL}` }).click();
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toHaveAttribute('role', 'dialog');
+  await expect(sheet.getByTestId('shop-sheet-price')).toContainText('฿1,290');
+  await layoutOk(page);
+  const zoomBtn = sheet.getByRole('button', { name: `ขยายรูป ${DRILL}` });
+  await zoomBtn.click();
   const viewer = page.getByTestId('shop-zoom');
   await expect(viewer).toBeVisible();
   await expect(viewer).toHaveAttribute('role', 'dialog');
@@ -181,28 +196,42 @@ test('tapping a photo opens the zoom viewer: photos switch, closes by ปิด,
   await expect(viewer.getByRole('button', { name: 'ย่อรูป' })).toBeEnabled();
   await viewer.getByRole('button', { name: 'ปิดรูป' }).click();
   await expect(viewer).toHaveCount(0);
-  await expect(page).toHaveURL(/\/shop\?q=/); // still on the shop grid
+  await expect(sheet).toBeVisible(); // back on the order sheet
+  await expect(page).toHaveURL(/\/shop\/products\?q=/);
 
-  // Esc
-  await card(page, DRILL).getByRole('button', { name: `ขยายรูป ${DRILL}` }).click();
+  // Esc closes the viewer, then the sheet
+  await zoomBtn.click();
   await expect(viewer).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(viewer).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
   await expect(card(page, DRILL)).toBeVisible();
 
-  // the phone's back gesture closes the viewer, not the shop
-  await card(page, DRILL).getByRole('button', { name: `ขยายรูป ${DRILL}` }).click();
+  // the phone's back gesture closes the viewer, then the sheet, not the shop
+  await card(page, DRILL).getByTestId('shop-card-cart').click();
+  await zoomBtn.click();
   await expect(viewer).toBeVisible();
   await page.goBack();
   await expect(viewer).toHaveCount(0);
-  await expect(page).toHaveURL(/\/shop\?q=/);
+  await expect(sheet).toBeVisible();
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
+  await expect(page).toHaveURL(/\/shop\/products\?q=/);
   await expect(card(page, DRILL)).toBeVisible();
+  // a tap outside the sheet closes it too
+  await card(page, DRILL).getByTestId('shop-card-cart').click();
+  await expect(sheet).toBeVisible();
+  await page.getByTestId('shop-sheet-backdrop').click({ position: { x: 20, y: 20 } });
+  await expect(sheet).toHaveCount(0);
+  await expect(page).toHaveURL(/\/shop\/products\?q=/);
   await page.context().close();
 });
 
 test('a visitor not linked to a member is asked to link when pressing ♥ or ♥ โปรด', async ({ browser }) => {
   const page = await shopPage(browser, guestSession);
-  await page.goto(`/shop?q=${encodeURIComponent(Q)}`);
+  await page.goto(`/shop/products?q=${encodeURIComponent(Q)}`);
   await card(page, TAPE).getByTestId('shop-fav').click();
   const prompt = page.getByTestId('shop-link-prompt');
   await expect(prompt).toBeVisible();
@@ -220,10 +249,12 @@ test('a visitor not linked to a member is asked to link when pressing ♥ or ♥
 test('the grid fits the owner\'s 3 window sizes (no sideways scroll, gaps and edges)', async ({ browser }) => {
   for (const size of SIZES) {
     const page = await shopPage(browser, memberSession, size);
-    await page.goto('/shop');
-    await expect(page.getByTestId('shop-product').first()).toBeVisible();
-    expect(await horizontalOverflow(page), `${size.width}x${size.height}`).toEqual([]);
-    expect(await spacingIssues(page, 'main'), `${size.width}x${size.height}`).toEqual([]);
+    for (const url of ['/shop', '/shop/products']) {
+      await page.goto(url);
+      await expect(page.getByTestId('shop-product').first()).toBeVisible();
+      expect(await horizontalOverflow(page), `${url} ${size.width}x${size.height}`).toEqual([]);
+      expect(await spacingIssues(page, 'main'), `${url} ${size.width}x${size.height}`).toEqual([]);
+    }
     await page.context().close();
   }
 });

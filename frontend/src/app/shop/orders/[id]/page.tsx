@@ -50,7 +50,7 @@ export default function ShopOrderPage({ params }: { params: Promise<{ id: string
           <p className="text-lg">ร้านจะยืนยันและแจ้งยอดทาง LINE</p>
         </div>
       )}
-      <div className="rounded-2xl border-2 border-slate-300 bg-white p-4">
+      <div className="rounded-2xl bg-white shadow-[0_2px_10px_rgba(40,70,30,0.08)] p-4">
         <p className="text-lg text-slate-700">เลขที่ออเดอร์</p>
         <p className="text-3xl font-extrabold tracking-wide" data-testid="shop-order-no">{o.orderNo}</p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -69,7 +69,7 @@ export default function ShopOrderPage({ params }: { params: Promise<{ id: string
         </section>
       )}
 
-      <section className="rounded-2xl border-2 border-slate-300 bg-white p-4" aria-label="รายการ">
+      <section className="rounded-2xl bg-white shadow-[0_2px_10px_rgba(40,70,30,0.08)] p-4" aria-label="รายการ">
         <h2 className="text-xl font-bold">รายการสินค้า</h2>
         <ul className="divide-y-2 divide-slate-100">
           {o.items.map((i, n) => (

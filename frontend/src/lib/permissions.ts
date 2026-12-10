@@ -23,6 +23,8 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionRequirement> = {
   '/online-orders': 'POS_SELL',
   // การ์ดสินค้าร้านออนไลน์: GET / PUT /online-shop/card-layout need MANAGE_SETTINGS
   '/online-shop-cards': 'MANAGE_SETTINGS',
+  // หน้าแรกร้านออนไลน์: /online-shop/home* need MANAGE_SETTINGS
+  '/online-shop-home': 'MANAGE_SETTINGS',
   '/shifts': ['POS_SELL', 'VIEW_REPORTS'],
   '/debts': 'MANAGE_DEBTS',
   '/customers': ['POS_SELL', 'MANAGE_DEBTS', 'VIEW_REPORTS'],

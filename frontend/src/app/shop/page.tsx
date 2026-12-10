@@ -1,8 +1,8 @@
 'use client';
 
-import { ShopCatalog } from '@/components/shop/ShopCatalog';
+import { ShopHome } from '@/components/shop/ShopHome';
 
-/** Home = every product in a photo grid with category / ♥ โปรด / ↻ สั่งบ่อย (docs/online-shop-catalog-redesign.md). */
-export default function ShopHome() {
-  return <ShopCatalog />;
+/** Home: banners, search with popular keywords, category circles and product rows (docs/online-shop-home.md). */
+export default function ShopHomePage() {
+  return <ShopHome />;
 }

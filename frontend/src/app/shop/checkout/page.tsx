@@ -63,7 +63,7 @@ export default function ShopCheckoutPage() {
   };
 
   const choice = (value: 'PICKUP' | 'DELIVERY', title: string, sub: string) => (
-    <label className={`flex min-h-16 cursor-pointer items-center gap-3 rounded-2xl border-2 p-3 ${way === value ? 'border-emerald-800 bg-emerald-50' : 'border-slate-300 bg-white'}`}>
+    <label className={`flex min-h-16 cursor-pointer items-center gap-3 rounded-2xl border-2 p-3 ${way === value ? 'border-[#367d24] bg-[#e3f0dc]' : 'border-transparent bg-white shadow-[0_2px_10px_rgba(40,70,30,0.08)]'}`}>
       <input type="radio" name="way" value={value} checked={way === value} onChange={() => setFulfillment(value)} className="h-7 w-7 accent-emerald-800" />
       <span>
         <span className="block text-xl font-bold">{title}</span>
@@ -101,7 +101,7 @@ export default function ShopCheckoutPage() {
           <textarea className={`${field} min-h-20`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={ONLINE_LIMITS.noteMax} />
         </label>
       </div>
-      <section className="space-y-2 rounded-2xl border-2 border-slate-300 bg-white p-4 text-xl" aria-label="สรุปยอด">
+      <section className="space-y-2 rounded-2xl bg-white shadow-[0_2px_10px_rgba(40,70,30,0.08)] p-4 text-xl" aria-label="สรุปยอด">
         <div className="flex justify-between gap-3">
           <span>ค่าสินค้า ({lines.length} รายการ)</span>
           <b>{quote ? baht(quote.subtotal) : '…'}</b>

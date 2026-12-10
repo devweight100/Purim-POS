@@ -13,7 +13,6 @@ import {
   CARD_TEXT_SIZES,
   CARD_TEXT_SIZE_LABELS,
   DEFAULT_SHOP_CARD_LAYOUT,
-  cardShowsQtyStepper,
   normalizeShopCardLayout,
   type ShopCardLayout,
 } from '@shared/shop-card-layout';
@@ -233,7 +232,7 @@ export default function OnlineShopCardsPage() {
             </Section>
 
             <Section title="รหัสสินค้า (SKU)">
-              <Toggle label="แสดงรหัสสินค้า" hint="ลูกค้าจะเห็นรหัสสินค้าใต้ชื่อ (ค้นหาด้วยรหัสได้อยู่แล้ว)" {...flag('showSku')} />
+              <Toggle label="แสดงรหัสสินค้า" hint="ลูกค้าจะเห็นรหัสสินค้าข้างราคา (ค้นหาด้วยรหัสได้อยู่แล้ว)" {...flag('showSku')} />
               <Choice name="skuSize" label="ขนาดตัวอักษร" value={layout.skuSize} options={CARD_TEXT_SIZES} labels={CARD_TEXT_SIZE_LABELS} onChange={(v) => set('skuSize', v)} disabled={!layout.showSku} />
             </Section>
 
@@ -244,16 +243,12 @@ export default function OnlineShopCardsPage() {
             </Section>
 
             <Section title="ส่วนอื่นบนการ์ด">
-              <Toggle label="ป้าย มีของ / หมด" {...flag('showStockBadge')} />
+              <Toggle label='ป้าย "N หน่วย" / "หมด" บนรูป' {...flag('showStockBadge')} />
               <Toggle label="ปุ่ม ♥ สินค้าโปรด" {...flag('showFavorite')} />
               <Toggle label='"สั่งแล้ว N ครั้ง" (ในหน้าสั่งบ่อย)' {...flag('showBoughtCount')} />
-              <Toggle label="ปุ่มเลือกหน่วย (ชิ้น / แพ็ค / ลัง)" hint="ปิดแล้วใช้หน่วยแรกที่มีของ" {...flag('showUnitChoice')} />
-              <Toggle
-                label="ช่องจำนวน − 1 +"
-                hint={narrow ? 'แสดงไม่ได้เมื่อ 3 ใบต่อแถว (การ์ดแคบเกินไป) กด "ใส่ตะกร้า" ได้ครั้งละ 1 แล้วแก้จำนวนในตะกร้า' : 'ปิดแล้วกด "ใส่ตะกร้า" ได้ครั้งละ 1 แก้จำนวนในตะกร้าได้'}
-                {...flag('showQtyStepper')}
-              />
-              <p className="text-[12.5px] leading-snug text-slate-500">ปุ่ม “+ ใส่ตะกร้า” แสดงเสมอ</p>
+              <p className="text-[12.5px] leading-snug text-slate-500" data-testid="card-sheet-note">
+                ปุ่มตะกร้าสีเขียวแสดงเสมอ ลูกค้ากดการ์ดหรือปุ่มตะกร้าแล้วจะมีหน้าต่างขึ้นจากด้านล่างให้เลือกหน่วย (ชิ้น / แพ็ค / ลัง) และจำนวน
+              </p>
             </Section>
           </div>
 
@@ -262,7 +257,6 @@ export default function OnlineShopCardsPage() {
               <h2 className="section-title flex items-center gap-1.5">
                 <Smartphone className="h-4 w-4 text-slate-500" /> ตัวอย่างบนมือถือ
               </h2>
-              {!cardShowsQtyStepper(layout) && layout.showQtyStepper && <span className="text-[12.5px] text-amber-700">ไม่มีช่องจำนวน</span>}
             </div>
             <form
               role="search"
@@ -279,7 +273,7 @@ export default function OnlineShopCardsPage() {
               <Button type="submit" variant="outline">ค้นหา</Button>
             </form>
             {/* the shop column on a 376 px phone: 16 px side padding like ShopShell */}
-            <div className="max-h-[calc(100dvh-170px)] min-h-64 overflow-y-auto overflow-x-hidden rounded-[22px] border-[6px] border-slate-800 bg-slate-50 px-4 py-3 text-slate-900" data-testid="card-preview">
+            <div className="max-h-[calc(100dvh-170px)] min-h-64 overflow-y-auto overflow-x-hidden rounded-[22px] border-[6px] border-slate-800 bg-[#eef3ea] px-4 py-3 text-slate-900" data-testid="card-preview">
               {items === null ? (
                 <p className="py-8 text-center text-sm text-slate-500">กำลังโหลดตัวอย่าง…</p>
               ) : (

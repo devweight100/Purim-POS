@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { ADMIN, CASHIER } from './env';
-import { api, apiLogin, uiLogin } from './helpers';
+import { api, apiLogin, shopAddToCart, uiLogin } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 
 /**
@@ -29,7 +29,7 @@ let adminToken = '';
 const state: { orderId?: string; orderNo?: string } = {};
 let phone: Page;
 
-/** Customer UI rules: no sideways scroll, readable text, big tap targets. */
+/** Customer UI rules: no sideways scroll, readable text, big tap targets (>= 44 px, docs/online-shop-home.md). */
 async function mobileOk(page: Page) {
   expect(await horizontalOverflow(page)).toEqual([]);
   const small = await page.evaluate(() =>
@@ -38,9 +38,9 @@ async function mobileOk(page: Page) {
         const r = el.getBoundingClientRect();
         // a radio inside a big label: the whole label is the tap target
         const inLabel = el instanceof HTMLInputElement && el.type === 'radio' && (el.closest('label')?.getBoundingClientRect().height ?? 0) >= 48;
-        return r.width > 0 && r.height > 0 && el.offsetParent !== null && !el.closest('p') && !inLabel;
+        return r.width > 0 && r.height > 0 && el.offsetParent !== null && !el.closest('p') && !inLabel && !el.classList.contains('sr-only');
       })
-      .filter((el) => el.getBoundingClientRect().height < 47.5)
+      .filter((el) => el.getBoundingClientRect().height < 43.5)
       .map((el) => `${(el.textContent || el.getAttribute('aria-label') || el.tagName).trim().slice(0, 20)} ${Math.round(el.getBoundingClientRect().height)}px`),
   );
   expect(small).toEqual([]);
@@ -77,37 +77,42 @@ test('customer (phone, test profile): browse a category, search, choose the pack
   await mobileOk(page);
   await shot(page, 'm-01-home.png');
 
-  // category dropdown (2026-12-03 grid, docs/online-shop-catalog-redesign.md) -> both products; the out-of-stock one
-  // cannot be added
-  await page.getByLabel('หมวดหมู่').selectOption({ label: CAT });
+  // home (2026-12-10, docs/online-shop-home.md): category circles -> the product list of that category (chips);
+  // the out-of-stock product has a "หมด" badge and no cart button
+  await page.getByTestId('shop-categories').getByRole('link', { name: new RegExp(CAT) }).click();
+  await expect(page).toHaveURL(/\/shop\/products\?category=/);
+  await expect(page.getByTestId('shop-category-chips').getByRole('button', { name: CAT })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('heading', { name: new RegExp(CAT) })).toBeVisible();
   const sand = page.getByTestId('shop-product').filter({ hasText: SAND });
-  await expect(sand).toContainText('หมด');
-  await expect(sand.getByRole('button', { name: 'ใส่ตะกร้า' })).toHaveCount(0);
+  await expect(sand.getByTestId('shop-stock-badge')).toHaveText('หมด');
+  await expect(sand.getByTestId('shop-card-cart')).toHaveCount(0);
   await mobileOk(page);
 
-  // search, pick the pack (฿1,450), quantity 2, add
+  // search, open the sheet, pick the pack (฿1,450), quantity 2, add; then one bag (base unit)
   await page.getByLabel('ค้นหาสินค้า').fill(`ปูนออนไลน์ ${TAG}`);
-  await page.getByRole('button', { name: 'ค้นหา' }).click();
+  await page.getByLabel('ค้นหาสินค้า').press('Enter');
   const card = page.getByTestId('shop-product').filter({ hasText: CEMENT });
-  await expect(card).toContainText('มีของ');
+  await expect(card.getByTestId('shop-stock-badge')).toHaveText('2 หน่วย');
   await expect(card).toContainText('฿150');
-  await card.getByRole('radio', { name: /แพค/ }).click();
-  await expect(card).toContainText('฿1,450');
-  await card.getByRole('button', { name: 'เพิ่มจำนวน' }).click();
-  await card.getByRole('button', { name: 'ใส่ตะกร้า' }).click();
-  await expect(card.getByRole('button', { name: '✓ ใส่แล้ว' })).toBeVisible();
-  // one more bag (base unit)
-  await card.getByRole('radio', { name: /ถุง/ }).click();
-  await card.getByRole('button', { name: 'ใส่ตะกร้า' }).click();
-  await expect(page.getByTestId('shop-cart-bar')).toContainText('2 รายการ');
-  await expect(page.getByTestId('shop-cart-bar')).toContainText('฿3,050');
+  await card.getByTestId('shop-card-cart').click();
+  const sheet = page.getByTestId('shop-sheet');
+  await sheet.getByRole('radio', { name: /แพค/ }).click();
+  await expect(sheet.getByTestId('shop-sheet-price')).toContainText('฿1,450');
+  await sheet.getByRole('button', { name: 'เพิ่มจำนวน' }).click();
+  await mobileOk(page);
+  await shot(page, 'm-02-sheet.png', false);
+  await sheet.getByRole('button', { name: /เพิ่มลงตะกร้า \(2 แพค/ }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId('shop-added-note')).toContainText(CEMENT);
+  await shopAddToCart(page, card, { unit: /ถุง/ });
+  await expect(page.getByTestId('shop-cart-count')).toHaveText('2');
   await mobileOk(page);
   await shot(page, 'm-02-products.png', false);
 
   // cart: change quantity, totals from the server
-  await page.getByTestId('shop-cart-bar').click();
+  await page.getByTestId('shop-nav-cart').click();
   await expect(page.getByTestId('shop-cart-line')).toHaveCount(2);
+  await expect(page.getByTestId('shop-cart-subtotal')).toHaveText('฿3,050.00');
   const bag = page.getByTestId('shop-cart-line').filter({ hasText: 'ถุง' });
   await bag.getByRole('button', { name: 'เพิ่มจำนวน' }).click();
   await expect(page.getByTestId('shop-cart-subtotal')).toHaveText('฿3,200.00');

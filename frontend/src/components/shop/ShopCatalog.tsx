@@ -8,17 +8,19 @@ import { shopFetch, type ShopCategory, type ShopProduct, type ShopProductPage } 
 import { useShopSession } from '@/lib/shop/shop-store';
 import { useShopFavorites } from '@/lib/shop/shop-favorites';
 import { ProductCard, SHOP_GRID_CLASS, useShopCardLayout } from './ProductCard';
-import { ImageZoom, type ZoomTarget } from './ImageZoom';
-import { btn } from './ShopShell';
+import { btn, ShopIcons } from './ShopShell';
+import { shop } from './shop-theme';
 
 /** products per request: 1 / 2 / 3 / 4 / 6 columns fill whole rows */
 const PAGE_SIZE = 24;
 
 
 /**
- * The shop's main page (docs/online-shop-catalog-redesign.md): every product at once in a photo grid, paged by the
- * server while scrolling. Top bar: category dropdown, "♥ โปรด" and "↻ สั่งบ่อย" toggles (the same grid filtered;
- * pressed again = every product), search. The choice lives in the address (?category=&view=&q=) so reload / back keep it.
+ * The product list (/shop/products; docs/online-shop-catalog-redesign.md, look: docs/online-shop-home.md): every product
+ * in a photo grid, paged by the server while scrolling. Top: a sideways row of category chips (ทั้งหมด + categories),
+ * search with "♥ โปรด" and "↻ สั่งบ่อย" toggles (the same grid filtered; pressed again = every product). The choice
+ * lives in the address (?category=&view=&q=) so reload / back keep it; ?search=1 (the header's search button) puts the
+ * cursor in the search box. Every card opens the order sheet.
  */
 function Catalog() {
   const params = useSearchParams();
@@ -43,12 +45,21 @@ function Catalog() {
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
-  const [zoom, setZoom] = useState<ZoomTarget | null>(null);
   const [searchText, setSearchText] = useState(q);
   const [shownQ, setShownQ] = useState(q);
   const seq = useRef(0);
   const sentinel = useRef<HTMLDivElement>(null);
-  const zoomFrom = useRef<HTMLElement | null>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const chipRow = useRef<HTMLDivElement>(null);
+  const wantsSearch = params.get('search') === '1';
+
+  useEffect(() => {
+    if (wantsSearch) searchBox.current?.focus();
+  }, [wantsSearch]);
+  // the chosen category chip is scrolled into view (a category opened from the home page may sit far right)
+  useEffect(() => {
+    chipRow.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [category, cats]);
 
   // the search box follows the address (back / forward)
   if (shownQ !== q) {
@@ -61,6 +72,7 @@ function Catalog() {
   }, []);
 
   const setGrid = (next: Partial<ShopGridState>) => {
+    searchBox.current?.blur();
     router.replace(`${pathname}${shopGridSearch({ ...grid, ...next })}`, { scroll: false });
     window.scrollTo({ top: 0 });
   };
@@ -120,43 +132,49 @@ function Catalog() {
   const catName = category ? cats?.find((c) => c.id === category)?.name : null;
   const title = view === 'favorites' ? 'สินค้าโปรด' : view === 'frequent' ? 'สั่งบ่อย' : q ? `ค้นหา "${q}"` : catName || 'สินค้าทั้งหมด';
   const toggle = (on: boolean) =>
-    `inline-flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl border-2 px-2.5 text-lg font-bold focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400 ${
-      on ? 'border-emerald-800 bg-emerald-800 text-white' : 'border-slate-400 bg-white text-slate-900 active:bg-slate-100'
-    }`;
+    `inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-base font-bold ${shop.focus} ${on ? shop.chipOn : `${shop.chipOff}`}`;
+  const chip = (on: boolean) => `${shop.chip} ${shop.focus} ${on ? shop.chipOn : shop.chipOff}`;
 
   return (
     <div className="space-y-3">
       {config?.notice && <p className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-lg font-semibold text-amber-950">{config.notice}</p>}
-      {!me?.member && (
-        <p className="rounded-2xl bg-white px-3 py-2 text-lg">
-          สวัสดี <b>{me?.profile.name}</b>{' '}
-          <Link href="/shop/link" className="inline-flex min-h-12 items-center font-bold text-emerald-800 underline underline-offset-4">
-            เป็นลูกค้าประจำ? กดผูกบัญชีเพื่อดูราคาของคุณ
-          </Link>
-        </p>
-      )}
 
-      {/* top bar, stays under the header while scrolling: category dropdown + ♥ / ↻ toggles */}
-      <div className="sticky top-[66px] z-20 -mx-4 border-b-2 border-slate-200 bg-slate-50/95 px-4 py-2 backdrop-blur" data-testid="shop-toolbar">
-        <div className="flex items-center gap-2">
-          <label htmlFor="shop-category" className="sr-only">หมวดหมู่</label>
-          <div className="relative min-w-0 flex-1 sm:max-w-sm">
-            <select
-              id="shop-category"
-              value={category}
-              onChange={(e) => setGrid({ category: e.target.value })}
-              className="h-12 w-full appearance-none truncate rounded-xl border-2 border-slate-500 bg-white pl-3 pr-8 text-lg font-semibold text-slate-900 focus:border-emerald-700 focus:outline-none focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400"
-            >
-              <option value="">ทั้งหมด</option>
-              {cats?.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-700" aria-hidden>
-              ▼
+      {/* top bar, stays under the header while scrolling: category chips */}
+      <div className={`sticky top-16 z-20 -mx-4 ${shop.bg}/95 px-4 py-2 backdrop-blur`} data-testid="shop-toolbar">
+        <div ref={chipRow} data-scroll-x className="-mx-4 flex sm:mx-0 gap-2 overflow-x-auto px-4 sm:px-0 pb-1 [scrollbar-width:none]" role="group" aria-label="หมวดหมู่" data-testid="shop-category-chips">
+          <button type="button" aria-pressed={!category} onClick={() => setGrid({ category: '' })} className={chip(!category)}>
+            ทั้งหมด
+          </button>
+          {cats?.map((c) => (
+            <button key={c.id} type="button" aria-pressed={category === c.id} onClick={() => setGrid({ category: c.id })} className={chip(category === c.id)}>
+              {c.name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <form
+          role="search"
+          className="flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setGrid({ q: searchText.trim() });
+          }}
+        >
+          <label className="sr-only" htmlFor="shop-search">ค้นหาสินค้า</label>
+          <div className="relative min-w-0 flex-1">
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#367d24]">
+              <ShopIcons.search />
             </span>
+            <input
+              ref={searchBox}
+              id="shop-search"
+              type="search"
+              enterKeyHint="search"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="ค้นหาสินค้า เช่น ปูน"
+              className="h-12 w-full rounded-full border-0 bg-white pl-11 pr-3 text-lg shadow-[0_1px_6px_rgba(40,70,30,0.10)] placeholder:text-slate-500 focus:outline-none focus:ring-4 focus:ring-[#367d24]/30"
+            />
           </div>
           <button type="button" aria-pressed={view === 'favorites'} onClick={() => pressView('favorites')} className={toggle(view === 'favorites')} data-testid="shop-view-favorites">
             <span aria-hidden className={view === 'favorites' ? 'text-white' : 'text-rose-600'}>♥</span> โปรด
@@ -164,40 +182,19 @@ function Catalog() {
           <button type="button" aria-pressed={view === 'frequent'} onClick={() => pressView('frequent')} className={toggle(view === 'frequent')} data-testid="shop-view-frequent">
             <span aria-hidden>↻</span> สั่งบ่อย
           </button>
-        </div>
-      </div>
-      <form
-          role="search"
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setGrid({ q: searchText.trim() });
-          }}
-        >
-          <label className="sr-only" htmlFor="shop-search">ค้นหาสินค้า</label>
-          <input
-            id="shop-search"
-            type="search"
-            enterKeyHint="search"
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            placeholder="พิมพ์ชื่อสินค้า เช่น ปูน"
-            className="h-12 min-w-0 flex-1 rounded-xl border-2 border-slate-500 bg-white px-3 text-lg placeholder:text-slate-500 focus:border-emerald-700 focus:outline-none"
-          />
-          <button type="submit" className="inline-flex min-h-12 shrink-0 items-center justify-center rounded-xl bg-emerald-800 px-4 text-lg font-bold text-white active:bg-emerald-900 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400">
-            ค้นหา
-          </button>
       </form>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="text-2xl font-bold">
-          {view === 'favorites' && <span className="mr-1 text-rose-600" aria-hidden>♥</span>}
-          {view === 'frequent' && <span className="mr-1" aria-hidden>↻</span>}
-          {title}
-          {total !== null && !blockedFav && <span className="ml-2 text-lg font-semibold text-slate-600">({total.toLocaleString('th-TH')} รายการ)</span>}
-        </h1>
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1 pt-1">
+        <div className="min-w-0">
+          {total !== null && !blockedFav && <p className="text-base font-semibold text-[#2f7420]" data-testid="shop-total">ทั้งหมด {total.toLocaleString('th-TH')} รายการ</p>}
+          <h1 className="text-2xl font-extrabold leading-tight">
+            {view === 'favorites' && <span className="mr-1 text-rose-600" aria-hidden>♥</span>}
+            {view === 'frequent' && <span className="mr-1" aria-hidden>↻</span>}
+            {title}
+          </h1>
+        </div>
         {q && (
-          <button type="button" onClick={() => setGrid({ q: '' })} className={`${btn.secondary} min-h-12 rounded-xl px-3 text-base`}>
+          <button type="button" onClick={() => setGrid({ q: '' })} className={`${btn.secondary} min-h-11 px-3 text-base`}>
             ✕ ล้างคำค้น
           </button>
         )}
@@ -241,15 +238,7 @@ function Catalog() {
       {!blockedFav && (
         <div className={`grid ${cardLayout.columns === 3 ? 'gap-2' : 'gap-3'} ${SHOP_GRID_CLASS[cardLayout.columns]}`} data-testid="shop-grid">
           {items.map((p) => (
-            <ProductCard
-              key={`${p.id}-${level}`}
-              product={p}
-              onZoom={(prod) => {
-                if (!prod.imageUrl) return;
-                zoomFrom.current = document.activeElement as HTMLElement | null;
-                setZoom({ id: prod.id, name: prod.name, imageUrl: prod.imageUrl });
-              }}
-            />
+            <ProductCard key={`${p.id}-${level}`} product={p} />
           ))}
         </div>
       )}
@@ -261,23 +250,13 @@ function Catalog() {
         </button>
       )}
 
-      {zoom && (
-        <ImageZoom
-          target={zoom}
-          onClose={() => {
-            setZoom(null);
-            const back = zoomFrom.current;
-            setTimeout(() => back?.focus?.({ preventScroll: true }), 0);
-          }}
-        />
-      )}
       {linkPrompt && <LinkPrompt pending={me?.linkRequest?.status === 'PENDING'} />}
     </div>
   );
 }
 
 /** ♥ pressed by a visitor who is not linked to a member yet. */
-function LinkPrompt({ pending }: { pending: boolean }) {
+export function LinkPrompt({ pending }: { pending: boolean }) {
   const close = () => useShopFavorites.getState().closePrompt();
   const first = useRef<HTMLAnchorElement & HTMLButtonElement>(null);
   useEffect(() => {

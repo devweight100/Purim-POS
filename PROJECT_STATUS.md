@@ -423,6 +423,39 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   removed on POS, blue + sizes, POS keeps indigo / 14 px, sidebar, title icons, 12 px floor + no sideways scroll at
   1093 / 1366); spec 28 sizes and spec 21 rail width updated.
 
+## 2026-12-10 LINE shop looks and works like the owner's reference shop (docs/online-shop-home.md)
+
+- Owner: make the LINE shop's look, layout and use like a reference shop they sent. The owner chose:
+  - a home page with sections, plus a separate product list and a floating bottom menu;
+  - popular search words and a sliding banner (not the -% discount or "ขายแล้ว N ชิ้น");
+  - light green;
+  - card / cart button opens a sheet from the bottom.
+- Purim's own name, logo and products; nothing from the reference shop's branding is used.
+- Customer side:
+  - `/shop` is the home page: banners, search with popular words, category circles, a สั่งบ่อย row, 3 category rows,
+    and the newest products.
+  - `/shop/products` is the grid, with category chips instead of the dropdown.
+  - Every card opens one order sheet (unit, quantity, "เพิ่มลงตะกร้า"; the photo zoom opens from the sheet).
+  - Header with ☰ menu, logo and search; floating bottom menu (หน้าแรก / โปรด / สินค้า / ตะกร้า).
+  - The old cart bar was replaced by the cart count and a short "ใส่ … ลงตะกร้าแล้ว" note.
+  - Old `/shop?q=` links still work (they go to the list).
+- Back office: `/online-shop-home` หน้าแรกร้านออนไลน์ (MANAGE_SETTINGS).
+  - Banners: up to 8, cropped to 2:1 in the browser, each linking to a category, a search or one product; order,
+    hide, edit, delete.
+  - Popular words: up to 12, Enter to add, Ctrl+S to save.
+- `/online-shop-cards`: the "unit buttons" and "stepper" options are gone (the sheet always has them).
+- Migration `20261224000000_online_shop_home` (additive): `online_shop_banners`, `online_shop_config.popular_keywords`.
+- New public routes, all under `/api/public/shop/` (tunnel allow list unchanged): `products/:id`, `products?sort=new`,
+  `banners/:id/image` and `logo`; `config` gains `banners`, `keywords` and `logoUrl`.
+- Pictures have their own rate limit, 1,200 / min / IP. The home page's photos used up the 240 API budget in tests.
+- Tests:
+  - shared `shop-home.spec.ts`, plus new cases in `shop-catalog` and `public-exposure`;
+  - vitest card test rewritten;
+  - new e2e 67;
+  - e2e 15 / 19 / 56 / 62 / 13 / 21 updated;
+  - `e2e/layout.ts` skips `data-scroll-x` rows.
+- **Server update + migration only**; no desktop change.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

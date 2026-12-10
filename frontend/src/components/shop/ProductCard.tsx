@@ -1,17 +1,20 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ONLINE_LIMITS } from '@shared/online-shop';
-import { cardShowsQtyStepper, CARD_FONT_PX, CARD_IMAGE_RATIO, normalizeShopCardLayout, type CardColumns, type ShopCardLayout } from '@shared/shop-card-layout';
-import { baht, type ShopProduct } from '@/lib/shop/shop-api';
-import { useShopCart, useShopSession } from '@/lib/shop/shop-store';
+import { CARD_FONT_PX, CARD_IMAGE_RATIO, normalizeShopCardLayout, type CardColumns, type ShopCardLayout } from '@shared/shop-card-layout';
+import { type ShopProduct } from '@/lib/shop/shop-api';
+import { useShopSession } from '@/lib/shop/shop-store';
 import { useShopFavorites } from '@/lib/shop/shop-favorites';
+import { useProductSheet } from '@/lib/shop/shop-sheet';
+import { shop } from './shop-theme';
 
 export function QtyStepper({ value, onChange, label, fill = false }: { value: number; onChange: (n: number) => void; label: string; fill?: boolean }) {
   const set = (n: number) => onChange(Math.max(1, Math.min(ONLINE_LIMITS.maxQtyPerLine, Math.floor(n) || 1)));
+  const side = `flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-2xl font-bold leading-none text-slate-800 shadow-sm disabled:opacity-40 active:bg-slate-100 ${shop.focus}`;
   return (
-    <div className={`flex items-center gap-2 ${fill ? 'w-full' : ''}`} role="group" aria-label={`จำนวน ${label}`}>
-      <button type="button" onClick={() => set(value - 1)} disabled={value <= 1} className={`flex h-12 ${fill ? 'w-11' : 'w-12'} shrink-0 items-center justify-center rounded-xl border-2 border-slate-800 bg-white text-3xl font-bold leading-none text-slate-900 disabled:opacity-40 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400`} aria-label="ลดจำนวน">
+    <div className={`flex items-center gap-1 rounded-full bg-slate-100 p-1 ${fill ? 'w-full' : ''}`} role="group" aria-label={`จำนวน ${label}`}>
+      <button type="button" onClick={() => set(value - 1)} disabled={value <= 1} className={side} aria-label="ลดจำนวน">
         −
       </button>
       <input
@@ -21,10 +24,10 @@ export function QtyStepper({ value, onChange, label, fill = false }: { value: nu
         max={ONLINE_LIMITS.maxQtyPerLine}
         value={value}
         onChange={(e) => set(Number(e.target.value))}
-        className={`h-12 rounded-xl border-2 border-slate-400 bg-white text-center text-xl font-bold [appearance:textfield] focus:border-emerald-700 focus:outline-none [&::-webkit-inner-spin-button]:appearance-none ${fill ? 'w-0 min-w-0 flex-1' : 'w-16'}`}
+        className={`h-11 bg-transparent text-center text-xl font-bold [appearance:textfield] focus:outline-none focus-visible:rounded-full focus-visible:bg-white [&::-webkit-inner-spin-button]:appearance-none ${fill ? 'w-0 min-w-0 flex-1' : 'w-14'}`}
         aria-label={`จำนวน ${label}`}
       />
-      <button type="button" onClick={() => set(value + 1)} className={`flex h-12 ${fill ? 'w-11' : 'w-12'} shrink-0 items-center justify-center rounded-xl border-2 border-slate-800 bg-white text-3xl font-bold leading-none text-slate-900 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400`} aria-label="เพิ่มจำนวน">
+      <button type="button" onClick={() => set(value + 1)} className={side} aria-label="เพิ่มจำนวน">
         +
       </button>
     </div>
@@ -53,13 +56,13 @@ export function ProductPhoto({ src, alt, size = 'h-24 w-24' }: { src: string | n
   );
 }
 
-function Heart({ on }: { on: boolean }) {
+export function Heart({ on, size = 'h-6 w-6' }: { on: boolean; size?: string }) {
   return (
-    <svg viewBox="0 0 24 24" className="h-7 w-7" aria-hidden>
+    <svg viewBox="0 0 24 24" className={size} aria-hidden>
       <path
         d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"
-        fill={on ? '#e11d48' : 'white'}
-        stroke={on ? '#be123c' : '#334155'}
+        fill={on ? '#e11d48' : 'none'}
+        stroke={on ? '#be123c' : '#e11d48'}
         strokeWidth="1.8"
         strokeLinejoin="round"
       />
@@ -85,153 +88,152 @@ export const SHOP_GRID_CLASS: Record<CardColumns, string> = {
 
 const LINE_CLAMP = { 1: 'line-clamp-1', 2: 'line-clamp-2', 3: 'line-clamp-3' } as const;
 
+/** Card price: whole baht without ".00" (฿1,290), satang kept when there are any (฿12.50). The cart shows full amounts. */
+export const cardBaht = (n: number) =>
+  '฿' + n.toLocaleString('th-TH', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
+
+/** Cart outline in a circle: "เลือกหน่วย / จำนวน แล้วใส่ตะกร้า" (opens the order sheet). */
+export function CartIcon({ size = 'h-6 w-6' }: { size?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M5 8h14l-1.2 11.1a2 2 0 0 1-2 1.9H8.2a2 2 0 0 1-2-1.9z" />
+      <path d="M9 8V6.5a3 3 0 0 1 6 0V8" />
+    </svg>
+  );
+}
+
 /**
- * Grid card (docs/online-shop-catalog-redesign.md): a big photo (tap = full-screen zoom), ♥ at the photo's corner,
- * มีของ / หมด on the photo; under it the name, price per unit, unit choice, quantity and "+ ใส่ตะกร้า".
- * What is shown and how big follows the owner's card layout (docs/online-shop-card-layout.md); "+ ใส่ตะกร้า" always
- * stays. `preview` = the back-office preview: same card, buttons do nothing.
+ * Product card of the shop (docs/online-shop-home.md, look of the owner's reference shop): the photo first with ♥ at
+ * its top corner and a round cart button at its bottom corner; under it the SKU and the price on one line, then the
+ * name. Tapping the card (photo, name or cart button) opens the order sheet (unit, quantity, "เพิ่มลงตะกร้า").
+ * What is shown and how big follows the owner's card layout (docs/online-shop-card-layout.md). `row` = a card in a
+ * sideways-scrolling home row (fixed width). `preview` = the back-office preview: the buttons do nothing.
  */
-export function ProductCard({ product, onZoom, layout: given, preview = false }: { product: ShopProduct; onZoom?: (p: ShopProduct) => void; layout?: ShopCardLayout; preview?: boolean }) {
+export function ProductCard({ product, layout: given, preview = false, row = false }: { product: ShopProduct; layout?: ShopCardLayout; preview?: boolean; row?: boolean }) {
   const fromConfig = useShopCardLayout();
   const layout = given ?? fromConfig;
-  const firstInStock = Math.max(0, product.units.findIndex((u) => u.inStock));
-  const [unitIdx, setUnitIdx] = useState(firstInStock);
-  const [qty, setQty] = useState(1);
-  const [added, setAdded] = useState(false);
-  const add = useShopCart((s) => s.add);
   const member = useShopSession((s) => s.me?.member);
   const fav = useShopFavorites((s) => s.pressed[product.id] ?? !!product.favorite);
   const favBusy = useShopFavorites((s) => !!s.busy[product.id]);
   const toggleFav = useShopFavorites((s) => s.toggle);
-  // unit buttons hidden: always the first unit in stock
-  const unit = (layout.showUnitChoice ? product.units[unitIdx] : product.units[firstInStock]) || product.units[0];
+  const openSheet = useProductSheet((s) => s.open);
+  // the card shows the first unit in stock (the sheet lets the customer pick another)
+  const unit = product.units.find((u) => u.inStock) || product.units[0];
   if (!unit) return null;
-  const inStock = unit.inStock;
-  const stepper = cardShowsQtyStepper(layout);
-  const amount = stepper ? qty : 1;
+  const inStock = product.units.some((u) => u.inStock);
+  const open = () => {
+    if (!preview) openSheet(product);
+  };
+  const moreUnits = product.units.length > 1;
 
   const heart = layout.showFavorite && (
     <button
       type="button"
-      onClick={() => {
+      onClick={(e) => {
+        e.stopPropagation();
         if (!preview) void toggleFav(product.id, fav, !!member);
       }}
       disabled={favBusy}
       aria-pressed={fav}
       aria-label={fav ? `เอา ${product.name} ออกจากสินค้าโปรด` : `เพิ่ม ${product.name} ในสินค้าโปรด`}
       data-testid="shop-fav"
-      className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/90 shadow-md active:scale-95 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400 ${layout.showImage ? 'absolute right-1.5 top-1.5' : 'border border-slate-200'}`}
+      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/90 shadow-sm active:scale-95 ${shop.focus} ${layout.showImage ? 'absolute right-2 top-2' : ''}`}
     >
       <Heart on={fav} />
     </button>
   );
-  const badge = layout.showStockBadge && (
-    <span
-      data-testid="shop-stock-badge"
-      className={`pointer-events-none rounded-lg px-2 text-base font-bold shadow-sm ${layout.showImage ? 'absolute bottom-1.5 left-1.5' : ''} ${inStock ? 'bg-emerald-100 text-emerald-900' : 'bg-red-600 text-white'}`}
+  const cartBtn = inStock ? (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        open();
+      }}
+      aria-label={`ใส่ตะกร้า ${product.name}`}
+      data-testid="shop-card-cart"
+      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${shop.green} shadow-md ${shop.focus} ${layout.showImage ? 'absolute bottom-2 right-2' : ''}`}
     >
-      {inStock ? 'มีของ' : 'หมด'}
-    </span>
-  );
+      <CartIcon size="h-5 w-5" />
+    </button>
+  ) : null;
+  const badge =
+    layout.showStockBadge && (!inStock || moreUnits) ? (
+      <span
+        data-testid="shop-stock-badge"
+        className={`pointer-events-none rounded-full px-2.5 py-0.5 text-sm font-bold ${layout.showImage ? 'absolute bottom-2 left-2' : ''} ${inStock ? 'bg-white/90 text-slate-700 shadow-sm' : 'bg-red-600 text-white'}`}
+      >
+        {inStock ? `${product.units.length} หน่วย` : 'หมด'}
+      </span>
+    ) : null;
 
   return (
-    <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border-2 border-slate-200 bg-white shadow-sm" data-testid="shop-product" data-name={product.name}>
+    <article
+      className={`${shop.card} flex min-w-0 flex-col overflow-hidden ${row ? 'w-[44vw] max-w-[13rem] shrink-0 snap-start' : ''}`}
+      data-testid="shop-product"
+      data-name={product.name}
+    >
       {layout.showImage ? (
-        <div className="relative w-full bg-white" style={{ aspectRatio: CARD_IMAGE_RATIO[layout.imageSize] }} data-testid="shop-photo-frame">
-          {product.imageUrl ? (
-            <button
-              type="button"
-              onClick={() => {
-                if (!preview) onZoom?.(product);
-              }}
-              className="block h-full w-full cursor-zoom-in focus-visible:outline focus-visible:outline-4 focus-visible:-outline-offset-4 focus-visible:outline-amber-400"
-              aria-label={`ขยายรูป ${product.name}`}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element -- thumbnails served by our API, no optimizer through the tunnel */}
-              <img src={product.imageUrl} alt={product.name} loading="lazy" decoding="async" className={`h-full w-full ${layout.imageFit === 'cover' ? 'object-cover' : 'object-contain'}`} />
-            </button>
-          ) : (
-            <NoPhoto className="h-full w-full" />
-          )}
+        <div className="relative w-full bg-[#f4f7f1]" style={{ aspectRatio: CARD_IMAGE_RATIO[layout.imageSize] }} data-testid="shop-photo-frame">
+          <button type="button" onClick={open} className={`block h-full w-full ${shop.focus} focus-visible:-outline-offset-4`} aria-label={`ดู ${product.name}`} data-testid="shop-card-open">
+            {product.imageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- thumbnails served by our API, no optimizer through the tunnel
+              <img src={product.imageUrl} alt={product.name} loading="lazy" decoding="async" className={`h-full w-full ${layout.imageFit === 'cover' ? 'object-cover' : 'object-contain'} ${inStock ? '' : 'opacity-60'}`} />
+            ) : (
+              <NoPhoto className="h-full w-full bg-[#f4f7f1]" />
+            )}
+          </button>
           {heart}
           {badge}
+          {cartBtn}
         </div>
-      ) : (
-        (heart || badge) && (
-          <div className="flex items-center justify-between gap-2 px-2.5 pt-2.5">
+      ) : null}
+      <div className="flex flex-1 flex-col gap-1 p-3" onClick={open}>
+        {!layout.showImage && (heart || badge) && (
+          <div className="flex items-center justify-between gap-2">
             {badge || <span />}
             {heart}
           </div>
-        )
-      )}
-      <div className="flex flex-1 flex-col gap-2 p-2.5">
-        <h3 className={`${LINE_CLAMP[layout.nameLines]} break-words font-bold leading-snug`} style={{ fontSize: CARD_FONT_PX.name[layout.nameSize] }} title={product.name}>
-          {product.name}
+        )}
+        {(layout.showSku && product.sku) || layout.showPrice ? (
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            {layout.showSku && product.sku ? (
+              <p className="min-w-0 break-all font-semibold uppercase leading-tight tracking-wide text-slate-500" style={{ fontSize: CARD_FONT_PX.sku[layout.skuSize] }} data-testid="shop-sku">
+                {product.sku}
+              </p>
+            ) : (
+              <span />
+            )}
+            {layout.showPrice && (
+              <p className={`ml-auto font-extrabold leading-tight ${shop.greenText}`} style={{ fontSize: CARD_FONT_PX.price[layout.priceSize] }} data-testid="shop-price">
+                {cardBaht(unit.price)}
+                {layout.showUnitName && <> <span className="whitespace-nowrap text-sm font-semibold text-slate-500">/ {unit.name}</span></>}
+              </p>
+            )}
+          </div>
+        ) : null}
+        <h3 className={`${LINE_CLAMP[layout.nameLines]} break-words font-bold leading-snug text-slate-900`} style={{ fontSize: CARD_FONT_PX.name[layout.nameSize] }} title={product.name}>
+          {layout.showImage ? (
+            product.name
+          ) : (
+            // no photo button on this card: the name opens the order sheet
+            <button type="button" onClick={(e) => { e.stopPropagation(); open(); }} className={`min-h-11 text-left ${shop.focus}`} data-testid="shop-card-open">
+              {product.name}
+            </button>
+          )}
         </h3>
-        {layout.showSku && product.sku && (
-          <p className="break-all font-semibold leading-tight text-slate-600" style={{ fontSize: CARD_FONT_PX.sku[layout.skuSize] }} data-testid="shop-sku">
-            รหัส {product.sku}
+        {layout.showPrice && member && member.level > 1 && unit.levelPrice === false && (
+          <p data-testid="shop-retail-note" className="text-sm font-semibold leading-snug text-amber-900">
+            ราคาปลีก · ยังไม่มี{member.levelName}
           </p>
         )}
         {layout.showBoughtCount && product.boughtCount ? (
-          <p className="text-base font-semibold leading-tight text-slate-600" data-testid="shop-bought">
+          <p className="text-sm font-semibold leading-tight text-slate-500" data-testid="shop-bought">
             <span aria-hidden>↻</span> สั่งแล้ว {product.boughtCount} ครั้ง
           </p>
         ) : null}
-        {layout.showPrice && (
-          <p className="font-extrabold leading-tight text-emerald-800" style={{ fontSize: CARD_FONT_PX.price[layout.priceSize] }} data-testid="shop-price">
-            {baht(unit.price)}
-            {/* the space stays outside the no-wrap unit: "/ ชิ้น" moves to the next line as a whole on narrow cards */}
-            {layout.showUnitName && <> <span className="whitespace-nowrap text-base font-semibold text-slate-700">/ {unit.name}</span></>}
-          </p>
-        )}
-        {layout.showPrice && member && member.level > 1 && unit.levelPrice === false && (
-          <p data-testid="shop-retail-note" className="text-base font-semibold leading-snug text-amber-900">
-            ราคาปลีก · สินค้านี้ยังไม่มี{member.levelName}
-          </p>
-        )}
-        {layout.showUnitChoice && product.units.length > 1 && (
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="เลือกหน่วย">
-            {product.units.map((u, i) => (
-              <button
-                key={u.id ?? 'base'}
-                type="button"
-                role="radio"
-                aria-checked={i === unitIdx}
-                aria-label={`${u.name} ${baht(u.price)}`}
-                onClick={() => {
-                  setUnitIdx(i);
-                  setAdded(false);
-                }}
-                className={`min-h-12 min-w-12 rounded-xl border-2 px-3 text-base font-bold focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400 ${i === unitIdx ? 'border-emerald-800 bg-emerald-800 text-white' : 'border-slate-400 bg-white text-slate-900'} ${u.inStock ? '' : 'opacity-60'}`}
-              >
-                {u.name}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="mt-auto flex flex-col gap-2 pt-1">
-          {inStock ? (
-            <>
-              {stepper && <QtyStepper value={qty} onChange={(n) => { setQty(n); setAdded(false); }} label={product.name} fill />}
-              <button
-                type="button"
-                className="inline-flex min-h-12 w-full items-center justify-center gap-1 rounded-xl bg-emerald-800 px-2 text-lg font-bold text-white active:bg-emerald-900 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400"
-                onClick={() => {
-                  if (!preview) add(product, unit, amount);
-                  setAdded(true);
-                  setQty(1);
-                }}
-              >
-                {added ? '✓ ใส่แล้ว' : '+ ใส่ตะกร้า'}
-              </button>
-            </>
-          ) : (
-            <p className="rounded-xl bg-slate-100 px-2 py-3 text-center text-base font-semibold text-slate-700">สินค้าหมด สั่งไม่ได้ตอนนี้</p>
-          )}
-        </div>
+        {!inStock && !layout.showImage && <p className="text-sm font-semibold text-red-700">สินค้าหมด</p>}
+        {!layout.showImage && cartBtn && <div className="mt-auto flex justify-end pt-1">{cartBtn}</div>}
       </div>
-      <p aria-live="polite" className="sr-only">{added ? `ใส่ ${product.name} ลงตะกร้าแล้ว` : ''}</p>
     </article>
   );
 }

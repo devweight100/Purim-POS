@@ -164,3 +164,17 @@ export async function comboOptions(loc: Locator): Promise<string[]> {
   await expect(list).toBeHidden();
   return texts.map((t) => t.replace(/\s+/g, ' ').trim());
 }
+
+/**
+ * Online shop (docs/online-shop-home.md): a card's round cart button opens the order sheet; choose a unit, set the
+ * quantity, "เพิ่มลงตะกร้า". Waits until the sheet has closed.
+ */
+export async function shopAddToCart(page: Page, card: Locator, opts: { unit?: RegExp; qty?: number } = {}) {
+  await card.getByTestId('shop-card-cart').click();
+  const sheet = page.getByTestId('shop-sheet');
+  await expect(sheet).toBeVisible();
+  if (opts.unit) await sheet.getByRole('radio', { name: opts.unit }).click();
+  for (let i = 1; i < (opts.qty ?? 1); i++) await sheet.getByRole('button', { name: 'เพิ่มจำนวน' }).click();
+  await sheet.getByRole('button', { name: /เพิ่มลงตะกร้า/ }).click();
+  await expect(sheet).toBeHidden();
+}

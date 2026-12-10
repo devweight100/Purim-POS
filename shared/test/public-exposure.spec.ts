@@ -22,6 +22,10 @@ describe('public exposure', () => {
     expect(publicApiAllowed('/shop')).toBe(false);
     expect(cleanPath('/a%ZZ')).toBe('');
   });
+  it('the shop home page (docs/online-shop-home.md): products list, one product, banners and logo are public; the owner\'s banner routes are not', () => {
+    expect(['/shop/products', '/api/public/shop/products/abc', '/api/public/shop/banners/abc/image?v=1', '/api/public/shop/logo?v=1'].every(publicPathAllowed)).toBe(true);
+    expect(['/online-shop-home', '/api/online-shop/home', '/api/online-shop/home/banners/abc/image'].some(publicPathAllowed)).toBe(false);
+  });
   it('the LINE webhook (Round B): exactly /api/public/line/webhook, nothing next to it', () => {
     expect(publicApiAllowed('/api/public/line/webhook')).toBe(true);
     expect(publicPathAllowed('/api/public/line/webhook')).toBe(true);

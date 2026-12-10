@@ -33,7 +33,7 @@ export default function MyOrdersPage() {
       <ul className="space-y-3">
         {orders?.map((o) => (
           <li key={o.id}>
-            <Link href={`/shop/orders/${o.id}`} data-testid="shop-order" className="block rounded-2xl border-2 border-slate-300 bg-white p-4 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400">
+            <Link href={`/shop/orders/${o.id}`} data-testid="shop-order" className="block rounded-2xl bg-white shadow-[0_2px_10px_rgba(40,70,30,0.08)] p-4 focus-visible:outline focus-visible:outline-4 focus-visible:outline-amber-400">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xl font-bold">{o.orderNo}</span>
                 <StatusBadge status={o.status} label={o.statusLabel} />

@@ -5,6 +5,11 @@ dropdown ด้านบน แล้วรูปแบบการ์ดที�
 favourite ไว้ด้วย เอาไว้ให้ลูกค้ากดได้เพื่อเอาไว้คราวหน้ามาสั่งของจะได้ง่าย แล้วก็มีหัวข้อสั่งบ่อยที่เป็นการรวบรวมสินค้าที่ลูกค้าคนนั้นๆ
 สั่งมาก่อนหน้านี้เพื่อง่ายต่อการสั่งซื้อสินค้าในครั้งต่อๆไป"
 
+> **2026-12-10:** the look and layout changed to follow the owner's reference shop (`docs/online-shop-home.md`): `/shop`
+> is now a home page with sections, this grid lives at `/shop/products` with category **chips** instead of the dropdown,
+> and units / quantity / "เพิ่มลงตะกร้า" moved from the card into a bottom order sheet (the photo zoom opens from the
+> sheet). ♥, สั่งบ่อย, the API and the SQL below are unchanged.
+
 Customer-facing LINE shop (`/shop`, LIFF, phones first). Back office unchanged. See `docs/online-shop.md` for the shop
 as a whole (prices, sessions, tunnel isolation).
 

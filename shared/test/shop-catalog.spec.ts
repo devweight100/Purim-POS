@@ -19,10 +19,12 @@ describe('shop catalogue grid', () => {
   });
 
   it('request query is bounded: page, limit, at most 5 search words, category id length', () => {
-    expect(parseShopCatalogQuery({})).toEqual({ page: 1, limit: SHOP_CATALOG_LIMITS.defaultLimit, words: [], categoryId: '', view: 'all' });
+    expect(parseShopCatalogQuery({})).toEqual({ page: 1, limit: SHOP_CATALOG_LIMITS.defaultLimit, words: [], categoryId: '', view: 'all', sort: 'name' });
     expect(parseShopCatalogQuery({ page: '3', limit: '24', q: '  ปูน   ช้าง ', categoryId: 'c1', view: 'frequent' })).toEqual({
-      page: 3, limit: 24, words: ['ปูน', 'ช้าง'], categoryId: 'c1', view: 'frequent',
+      page: 3, limit: 24, words: ['ปูน', 'ช้าง'], categoryId: 'c1', view: 'frequent', sort: 'name',
     });
+    expect(parseShopCatalogQuery({ sort: 'new' }).sort).toBe('new');
+    expect(parseShopCatalogQuery({ sort: 'price; drop' }).sort).toBe('name');
     const odd = parseShopCatalogQuery({ page: '-4', limit: '1000', q: 'a b c d e f g', categoryId: 'x'.repeat(100) });
     expect(odd.page).toBe(1);
     expect(odd.limit).toBe(SHOP_CATALOG_LIMITS.maxLimit);
@@ -58,5 +60,6 @@ describe('shop catalogue grid', () => {
   it('API request of one grid page', () => {
     expect(shopCatalogRequest({ q: '', category: '', view: 'all' }, 1, 24)).toBe('/products?page=1&limit=24');
     expect(shopCatalogRequest({ q: 'ปูน', category: 'c1', view: 'favorites' }, 2, 24)).toBe('/products?page=2&limit=24&q=%E0%B8%9B%E0%B8%B9%E0%B8%99&categoryId=c1&view=favorites');
+    expect(shopCatalogRequest({ q: '', category: 'c1', view: 'all' }, 1, 10, 'new')).toBe('/products?page=1&limit=10&categoryId=c1&sort=new');
   });
 });

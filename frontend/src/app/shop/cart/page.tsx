@@ -39,7 +39,7 @@ export default function ShopCartPage() {
           const key = lineKey(l);
           const problem = problemOf(key);
           return (
-            <li key={key} data-testid="shop-cart-line" className={`rounded-2xl border-2 bg-white p-3 ${problem ? 'border-red-600' : 'border-slate-200'}`}>
+            <li key={key} data-testid="shop-cart-line" className={`rounded-2xl border-2 bg-white p-3 shadow-[0_2px_10px_rgba(40,70,30,0.08)] ${problem ? 'border-red-600' : 'border-transparent'}`}>
               <div className="flex gap-3">
                 <ProductPhoto src={l.imageUrl} alt={l.name} size="h-20 w-20" />
                 <div className="min-w-0 flex-1">
@@ -61,7 +61,7 @@ export default function ShopCartPage() {
           );
         })}
       </ul>
-      <section className="space-y-2 rounded-2xl border-2 border-slate-300 bg-white p-4 text-xl" aria-label="สรุปยอด">
+      <section className="space-y-2 rounded-2xl bg-white shadow-[0_2px_10px_rgba(40,70,30,0.08)] p-4 text-xl" aria-label="สรุปยอด">
         <div className="flex justify-between gap-3">
           <span>ค่าสินค้า</span>
           <b data-testid="shop-cart-subtotal">{baht(subtotal)}</b>

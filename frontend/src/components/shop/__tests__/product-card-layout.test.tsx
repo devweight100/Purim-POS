@@ -23,38 +23,44 @@ const html = (layout: Partial<ShopCardLayout>, p: ShopProduct = P) =>
   renderToStaticMarkup(<ProductCard product={p} layout={{ ...DEFAULT_SHOP_CARD_LAYOUT, ...layout }} preview />);
 
 describe('shop product card layout', () => {
-  it('default layout = the card as before: square photo, ♥, stock badge, price / unit, units, stepper, no SKU', () => {
+  it('default layout: square photo, ♥, "N หน่วย" badge, round cart button, price / unit, no SKU; units and quantity live in the order sheet', () => {
     const h = html({});
     expect(h).toContain('aspect-ratio:1 / 1');
     expect(h).toContain('data-testid="shop-fav"');
     expect(h).toContain('data-testid="shop-stock-badge"');
+    expect(h).toContain('2 หน่วย');
+    expect(h).toContain('aria-label="ใส่ตะกร้า สว่านไฟฟ้า"');
+    expect(h).toContain('aria-label="ดู สว่านไฟฟ้า"');
     expect(h).toContain('/ ชิ้น');
-    expect(h).toContain('aria-label="เลือกหน่วย"');
-    expect(h).toContain('aria-label="ลดจำนวน"');
     expect(h).toContain('สั่งแล้ว 4 ครั้ง');
     expect(h).toContain('font-size:18px');
     expect(h).toContain('font-size:20px');
     expect(h).not.toContain('DR-650');
-    expect(h).toContain('+ ใส่ตะกร้า');
+    // whole baht shown without ".00"
+    expect(h).toContain('฿1,290');
+    expect(h).not.toContain('เลือกหน่วย');
+    expect(h).not.toContain('ลดจำนวน');
   });
 
-  it('hides what the owner turned off; "+ ใส่ตะกร้า" always stays', () => {
-    const h = html({
-      showImage: false, showFavorite: false, showStockBadge: false, showPrice: false, showUnitChoice: false, showQtyStepper: false, showBoughtCount: false,
-    });
+  it('hides what the owner turned off; the cart button always stays', () => {
+    const h = html({ showImage: false, showFavorite: false, showStockBadge: false, showPrice: false, showBoughtCount: false });
     expect(h).not.toContain('shop-photo-frame');
     expect(h).not.toContain('shop-fav');
     expect(h).not.toContain('shop-stock-badge');
     expect(h).not.toContain('shop-price');
-    expect(h).not.toContain('เลือกหน่วย');
-    expect(h).not.toContain('ลดจำนวน');
     expect(h).not.toContain('สั่งแล้ว');
-    expect(h).toContain('+ ใส่ตะกร้า');
+    expect(h).toContain('data-testid="shop-card-cart"');
+  });
+
+  it('out of stock: "หมด" badge', () => {
+    const h = html({}, { ...P, inStock: false, units: P.units.map((u) => ({ ...u, inStock: false })) });
+    expect(h).toContain('หมด');
   });
 
   it('SKU, sizes, photo shape and fit, name lines', () => {
     const h = html({ showSku: true, skuSize: 'lg', nameSize: 'xl', priceSize: 'xl', imageSize: 'large', imageFit: 'cover', nameLines: 1, showUnitName: false });
-    expect(h).toContain('รหัส DR-650');
+    expect(h).toContain('data-testid="shop-sku"');
+    expect(h).toContain('DR-650');
     expect(h).toContain('font-size:16px');
     expect(h).toContain('font-size:22px');
     expect(h).toContain('font-size:26px');
@@ -62,13 +68,8 @@ describe('shop product card layout', () => {
     expect(h).toContain('object-cover');
     expect(h).toContain('line-clamp-1');
     expect(h).not.toContain('/ ชิ้น');
-    // a product without a SKU sent (server leaves it out when hidden): no empty "รหัส"
-    expect(html({ showSku: true }, { ...P, sku: undefined })).not.toContain('รหัส');
-  });
-
-  it('no stepper at 3 cards per row', () => {
-    expect(html({ columns: 3 })).not.toContain('ลดจำนวน');
-    expect(html({ columns: 1 })).toContain('ลดจำนวน');
+    // a product without a SKU sent (server leaves it out when hidden): no empty SKU line
+    expect(html({ showSku: true }, { ...P, sku: undefined })).not.toContain('shop-sku');
   });
 
   it('grid classes match the shared column rule', () => {

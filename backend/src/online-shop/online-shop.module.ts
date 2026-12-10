@@ -5,11 +5,12 @@ import { OnlineShopService } from './online-shop.service';
 import { LineService } from './line.service';
 import { LineStaffService } from './line-staff.service';
 import { LineWebhookController } from './line-webhook.controller';
+import { ShopHomeService } from './shop-home.service';
 
 @Module({
   imports: [ProductsModule],
   controllers: [OnlineShopPublicController, OnlineShopAdminController, LineWebhookController],
-  providers: [OnlineShopService, LineService, LineStaffService],
+  providers: [OnlineShopService, LineService, LineStaffService, ShopHomeService],
   exports: [LineStaffService],
 })
 export class OnlineShopModule {}

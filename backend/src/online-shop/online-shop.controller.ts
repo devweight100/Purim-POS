@@ -5,6 +5,7 @@ import { RolesGuard } from '../auth/roles.guard';
 import { RequirePermissions, Roles } from '../auth/roles.decorator';
 import { OnlineShopService, PublicCtx } from './online-shop.service';
 import { LineStaffService } from './line-staff.service';
+import { ShopHomeService } from './shop-home.service';
 import { isPublicRequest } from './public-exposure';
 import { readSession } from './shop-session';
 
@@ -23,6 +24,16 @@ function ctxOf(req: any): PublicCtx {
   const session = token ? readSession(token) : null;
   // test profiles exist only for trying the shop inside the store: never accepted from the internet
   return { ip: clientIp(req), isPublic, session: session && session.dev && isPublic ? null : session };
+}
+
+/** A picture that is the same for everyone (product photo, banner): cached a day, never run as anything but an image. */
+function sendPicture(res: Response, img: { contentType: string; body: Buffer }) {
+  res.setHeader('Content-Type', img.contentType);
+  res.removeHeader('Vary');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.status(200).end(img.body);
 }
 
 /**
@@ -46,7 +57,10 @@ export class ShopNoStoreInterceptor implements NestInterceptor {
 @UseInterceptors(ShopNoStoreInterceptor)
 @Controller('public/shop')
 export class OnlineShopPublicController {
-  constructor(private readonly shop: OnlineShopService) {}
+  constructor(
+    private readonly shop: OnlineShopService,
+    private readonly home: ShopHomeService,
+  ) {}
 
   @Get('config')
   config(@Request() req: any) {
@@ -73,6 +87,30 @@ export class OnlineShopPublicController {
   @Get('products')
   products(@Request() req: any, @Query() q: any) {
     return this.shop.catalogue(ctxOf(req), q);
+  }
+
+  /** one product (a banner that opens a product, docs/online-shop-home.md) */
+  @Get('products/:id')
+  product(@Request() req: any, @Param('id') id: string) {
+    return this.shop.publicProduct(ctxOf(req), id);
+  }
+
+  /** the shop logo for the shop header (docs/online-shop-home.md) */
+  @Get('logo')
+  async logo(@Request() req: any, @Res() res: Response) {
+    this.shop.hitPicture(ctxOf(req));
+    const img = await this.home.shopLogo();
+    if (!img) throw new NotFoundException('ไม่พบรูป');
+    sendPicture(res, img);
+  }
+
+  /** a home-page banner picture (active banners only; ?v= in the address changes with the picture) */
+  @Get('banners/:id/image')
+  async bannerImage(@Request() req: any, @Param('id') id: string, @Res() res: Response) {
+    this.shop.hitPicture(ctxOf(req));
+    const img = await this.home.bannerImage(id);
+    if (!img) throw new NotFoundException('ไม่พบรูป');
+    sendPicture(res, img);
   }
 
   /** photos of one product for the zoom viewer (docs/online-shop-catalog-redesign.md) */
@@ -110,12 +148,7 @@ export class OnlineShopPublicController {
   async image(@Request() req: any, @Param('id') id: string, @Query('size') size: string, @Res() res: Response) {
     const img = await this.shop.image(ctxOf(req), id, size);
     if (!img) throw new NotFoundException('ไม่พบรูป');
-    res.setHeader('Content-Type', img.contentType);
-    res.removeHeader('Vary'); // the same photo for everyone
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-    res.status(200).end(img.body);
+    sendPicture(res, img);
   }
 
   @Get('qr/:file')
@@ -164,7 +197,11 @@ export class OnlineShopPublicController {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('online-shop')
 export class OnlineShopAdminController {
-  constructor(private readonly shop: OnlineShopService, private readonly lineStaff: LineStaffService) {}
+  constructor(
+    private readonly shop: OnlineShopService,
+    private readonly lineStaff: LineStaffService,
+    private readonly home: ShopHomeService,
+  ) {}
 
   @RequirePermissions('POS_SELL')
   @Get('counts')
@@ -317,6 +354,52 @@ export class OnlineShopAdminController {
   @Put('card-layout')
   saveCardLayout(@Body() body: any, @Request() req: any) {
     return this.shop.saveCardLayout(body, req.user);
+  }
+
+  /** หน้าแรกร้านออนไลน์: banners + popular search words (docs/online-shop-home.md) */
+  @RequirePermissions('MANAGE_SETTINGS')
+  @Get('home')
+  homeSettings() {
+    return this.home.adminHome();
+  }
+
+  @RequirePermissions('MANAGE_SETTINGS')
+  @Put('home/keywords')
+  saveKeywords(@Body() body: any, @Request() req: any) {
+    return this.home.saveKeywords(body, req.user);
+  }
+
+  @RequirePermissions('MANAGE_SETTINGS')
+  @Post('home/banners')
+  addBanner(@Body() body: any, @Request() req: any) {
+    return this.home.createBanner(body, req.user);
+  }
+
+  @RequirePermissions('MANAGE_SETTINGS')
+  @Post('home/banners/order')
+  orderBanners(@Body() body: any, @Request() req: any) {
+    return this.home.reorderBanners(body, req.user);
+  }
+
+  @RequirePermissions('MANAGE_SETTINGS')
+  @Patch('home/banners/:id')
+  editBanner(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.home.updateBanner(id, body, req.user);
+  }
+
+  @RequirePermissions('MANAGE_SETTINGS')
+  @Delete('home/banners/:id')
+  removeBanner(@Param('id') id: string, @Request() req: any) {
+    return this.home.deleteBanner(id, req.user);
+  }
+
+  /** the picture of any banner (hidden ones too) for the owner's page */
+  @RequirePermissions('MANAGE_SETTINGS')
+  @Get('home/banners/:id/image')
+  async adminBannerImage(@Param('id') id: string, @Res() res: Response) {
+    const img = await this.home.adminBannerImage(id);
+    if (!img) throw new NotFoundException('ไม่พบรูป');
+    sendPicture(res, img);
   }
 
   @Roles('ADMIN')

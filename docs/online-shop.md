@@ -123,7 +123,7 @@ customer." Before, whoever claimed / accepted held the order until done and even
 ## Next / open
 - Owner: register LINE OA + LINE Developers + domain + tunnel (guide), set PromptPay ID on the default bank, set ค่าส่ง on members, choose level names.
 - Not done: customer cannot edit an order after placing it (cancel while ใหม่ and re-order); no stock reservation for online orders (stock is taken when the POS bill is paid); PromptPay QR not on printed documents; ServerControl.cs has no tunnel button.
-- Rate limits are in memory (one backend process): 240 public requests / min / IP, 30 sessions / min / IP, 6 orders / 10 min / LINE user and 30 / IP, 5 link requests / hour.
+- Rate limits are in memory (one backend process): 240 public requests / min / IP (pictures: a separate 1,200 / min / IP, docs/online-shop-home.md), 30 sessions / min / IP, 6 orders / 10 min / LINE user and 30 / IP, 5 link requests / hour.
 
 ## Setup guide
 See `Installer/Server/คู่มือร้านออนไลน์ LINE (Cloudflare Tunnel).txt`.

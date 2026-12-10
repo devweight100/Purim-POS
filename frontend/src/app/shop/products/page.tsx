@@ -2,7 +2,7 @@
 
 import { ShopCatalog } from '@/components/shop/ShopCatalog';
 
-/** Old address of the product list (bookmarks, ?q= / ?category= links): the same grid as /shop. */
+/** The product list: category chips, search, ♥ โปรด / ↻ สั่งบ่อย and the full photo grid (docs/online-shop-home.md). */
 export default function ShopProductsPage() {
   return <ShopCatalog />;
 }

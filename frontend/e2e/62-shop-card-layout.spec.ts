@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { ADMIN, CASHIER } from './env';
-import { api, apiLogin, uiLogin } from './helpers';
+import { api, apiLogin, shopAddToCart, uiLogin } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 
 /**
@@ -44,7 +44,7 @@ test.afterAll(async () => {
 
 test('the shop card is unchanged until the owner changes it: 2 per row, square photo, no SKU', async ({ browser }) => {
   const page = await shopPhone(browser);
-  await page.goto(`/shop?q=${encodeURIComponent(SKU)}`);
+  await page.goto(`/shop/products?q=${encodeURIComponent(SKU)}`);
   await expect(shopCard(page)).toBeVisible();
   await expect(shopCard(page).getByTestId('shop-sku')).toHaveCount(0);
   await expect(shopCard(page).getByTestId('shop-fav')).toBeVisible();
@@ -88,10 +88,11 @@ test('owner page: menu, keyboard, live preview, Ctrl+S saves; the shop follows; 
   await page.getByTestId('card-skuSize').getByText('ใหญ่', { exact: true }).click();
   await page.getByTestId('card-imageSize').getByText('สูง (3:4)').click();
   await page.getByTestId('card-showFavorite').uncheck();
-  await expect(pcard.getByTestId('shop-sku')).toHaveText(`รหัส ${SKU}`);
+  await expect(pcard.getByTestId('shop-sku')).toHaveText(SKU);
   await expect(pcard.getByTestId('shop-fav')).toHaveCount(0);
-  // 3 per row: no quantity stepper on the card
+  // units and quantity are chosen in the order sheet, never on the card
   await expect(pcard.getByRole('button', { name: 'ลดจำนวน' })).toHaveCount(0);
+  await expect(page.getByTestId('card-sheet-note')).toBeVisible();
   const tall = await pcard.getByTestId('shop-photo-frame').boundingBox();
   expect(tall!.height / tall!.width).toBeGreaterThan(1.3);
 
@@ -108,8 +109,8 @@ test('owner page: menu, keyboard, live preview, Ctrl+S saves; the shop follows; 
 
   // the customer's shop follows the saved layout
   const shop = await shopPhone(browser);
-  await shop.goto(`/shop?q=${encodeURIComponent(SKU)}`);
-  await expect(shopCard(shop).getByTestId('shop-sku')).toHaveText(`รหัส ${SKU}`);
+  await shop.goto(`/shop/products?q=${encodeURIComponent(SKU)}`);
+  await expect(shopCard(shop).getByTestId('shop-sku')).toHaveText(SKU);
   await expect(shopCard(shop).getByTestId('shop-fav')).toHaveCount(0);
   await expect(shopCard(shop).getByRole('button', { name: 'ลดจำนวน' })).toHaveCount(0);
   const cols = await shop.getByTestId('shop-grid').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
@@ -125,8 +126,8 @@ test('owner page: menu, keyboard, live preview, Ctrl+S saves; the shop follows; 
   );
   expect(clipped).toEqual([]);
   expect(await horizontalOverflow(shop)).toEqual([]);
-  await shopCard(shop).getByRole('button', { name: '+ ใส่ตะกร้า' }).click();
-  await expect(shopCard(shop).getByRole('button', { name: '✓ ใส่แล้ว' })).toBeVisible();
+  await shopAddToCart(shop, shopCard(shop));
+  await expect(shop.getByTestId('shop-cart-count')).toHaveText('1');
   await shop.context().close();
 
   // คืนค่าเริ่มต้น asks first, then needs บันทึก

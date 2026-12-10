@@ -34,6 +34,9 @@ export async function horizontalOverflow(page: Page): Promise<string[]> {
     if (se.scrollWidth > se.clientWidth) out.push(`document ${se.scrollWidth} > ${se.clientWidth}`);
     for (const el of Array.from(document.querySelectorAll<HTMLElement>('body *'))) {
       if (el.scrollWidth <= el.clientWidth + 1) continue;
+      // a row meant to be swiped sideways (the online shop's category chips / product rows / banners, like the
+      // owner's reference shop): it scrolls inside itself, the page does not
+      if (el.hasAttribute('data-scroll-x')) continue;
       const cs = getComputedStyle(el);
       if (!/(auto|scroll)/.test(cs.overflowX)) continue;
       const r = el.getBoundingClientRect();

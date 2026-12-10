@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { ADMIN } from './env';
-import { api, apiLogin, uiLogin } from './helpers';
+import { api, apiLogin, shopAddToCart, uiLogin } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 
 /**
@@ -40,12 +40,19 @@ async function mobileOk(page: Page) {
   if (await strip.count()) expect(await strip.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(18);
 }
 
+/** the cart page (client-side, no reload): its subtotal is quoted by the server at the customer's level */
+async function cartSubtotal(page: Page, text: string) {
+  await page.getByTestId('shop-nav-cart').click();
+  await expect(page.getByTestId('shop-cart-subtotal')).toHaveText(text);
+}
+
 /** client-side navigation to the search results (no reload) */
 async function searchFromHome(page: Page) {
   await page.locator('header a[href="/shop"]').click();
   await expect(page).toHaveURL(/\/shop$/);
   await page.getByLabel('ค้นหาสินค้า').fill(TAG);
-  await page.getByRole('button', { name: 'ค้นหา' }).click();
+  await page.getByLabel('ค้นหาสินค้า').press('Enter');
+  await expect(page).toHaveURL(/\/shop\/products\?q=/);
   await expect(page.getByTestId('shop-product').filter({ hasText: CEMENT })).toBeVisible();
 }
 
@@ -62,7 +69,7 @@ test.beforeAll(async () => {
   await api('POST', '/customers', adminToken, { name: M2.name, phone: M2.phone, priceLevel: 1 });
 });
 
-test('approved while the shop is open: link page, prices, cart bar, cart, order at ราคาส่ง without a reload', async ({ browser, page: staff }) => {
+test('approved while the shop is open: link page, prices, cart, order at ราคาส่ง without a reload', async ({ browser, page: staff }) => {
   const s = await shopSession('mp1');
   const phone = await phoneWith(browser, s);
 
@@ -71,8 +78,8 @@ test('approved while the shop is open: link page, prices, cart bar, cart, order 
   const cement = phone.getByTestId('shop-product').filter({ hasText: CEMENT });
   await expect(cement).toContainText('฿200');
   await expect(phone.getByTestId('shop-member-level')).toHaveCount(0);
-  await cement.getByRole('button', { name: 'ใส่ตะกร้า' }).click();
-  await expect(phone.getByTestId('shop-cart-bar')).toContainText('฿200');
+  await shopAddToCart(phone, cement);
+  await expect(phone.getByTestId('shop-cart-count')).toHaveText('1');
 
   // link request from the shop
   await phone.goto('/shop/link');
@@ -99,15 +106,18 @@ test('approved while the shop is open: link page, prices, cart bar, cart, order 
   // the phone, still on the link page, learns it by itself (no reload, no tap)
   await expect(phone.getByText('บัญชีนี้เป็นสมาชิกแล้ว')).toBeVisible({ timeout: 25_000 });
   await expect(phone.getByTestId('shop-member-level')).toHaveText(/ราคาสำหรับสมาชิก: ราคาส่ง/);
-  // the cart bar shows the member price of what is already in the cart
-  await expect(phone.getByTestId('shop-cart-bar')).toContainText('฿180');
   await mobileOk(phone);
+  // the cart shows the member price of what is already in it
+  await cartSubtotal(phone, '฿180.00');
 
   // next navigation: level-2 prices; a product without ราคา 2 says it is the retail price
   await searchFromHome(phone);
   await expect(cement).toContainText('฿180');
-  await cement.getByRole('radio', { name: /แพค/ }).click();
-  await expect(cement).toContainText('฿1,700');
+  await cement.getByTestId('shop-card-cart').click();
+  await phone.getByTestId('shop-sheet').getByRole('radio', { name: /แพค/ }).click();
+  await expect(phone.getByTestId('shop-sheet-price')).toContainText('฿1,700');
+  await phone.getByTestId('shop-sheet').getByRole('button', { name: 'ปิด' }).click();
+  await expect(phone.getByTestId('shop-sheet')).toBeHidden();
   const sand = phone.getByTestId('shop-product').filter({ hasText: SAND });
   await expect(sand).toContainText('฿50');
   await expect(sand.getByTestId('shop-retail-note')).toContainText('ยังไม่มีราคาส่ง');
@@ -115,7 +125,7 @@ test('approved while the shop is open: link page, prices, cart bar, cart, order 
   await mobileOk(phone);
 
   // cart + order at level 2
-  await phone.getByTestId('shop-cart-bar').click();
+  await phone.getByTestId('shop-nav-cart').click();
   await expect(phone.getByTestId('shop-cart-line')).toContainText('฿180');
   await expect(phone.getByTestId('shop-cart-subtotal')).toHaveText('฿180.00');
   await phone.getByRole('link', { name: 'สั่งซื้อ' }).click();
@@ -140,7 +150,7 @@ test('member linked at ราคาปลีก, then the level is changed on th
   await phone.goto(`/shop/products?q=${TAG}`);
   const cement = phone.getByTestId('shop-product').filter({ hasText: CEMENT });
   await expect(cement).toContainText('฿200');
-  await cement.getByRole('button', { name: 'ใส่ตะกร้า' }).click();
+  await shopAddToCart(phone, cement);
 
   await api('POST', '/public/shop/link', s.token, { phone: M2.phone });
   const reqs = await api<{ id: string; phone: string }[]>('GET', '/online-shop/link-requests?status=PENDING', adminToken);
@@ -174,12 +184,12 @@ test('member linked at ราคาปลีก, then the level is changed on th
   await staff.getByRole('button', { name: /บันทึกข้อมูลสมาชิก/ }).click();
   await expect(staff.getByText(/แก้ไขข้อมูลสมาชิก ".*" เรียบร้อยแล้ว/)).toBeVisible();
 
-  // the phone: next navigation shows level 2 everywhere (strip, products, cart bar), still no reload
+  // the phone: next navigation shows level 2 everywhere (strip, products, cart), still no reload
   await searchFromHome(phone);
   await expect(phone.getByTestId('shop-member-level')).toHaveText(/ราคาสำหรับสมาชิก: ราคาส่ง/);
   await expect(cement).toContainText('฿180');
-  await expect(phone.getByTestId('shop-cart-bar')).toContainText('฿180');
   await mobileOk(phone);
+  await cartSubtotal(phone, '฿180.00');
 
   // the page brought back to the front (LINE reopened) also refreshes
   await api('PATCH', `/customers/${m2.id}`, adminToken, { name: M2.name, priceLevel: 1 });
@@ -188,6 +198,6 @@ test('member linked at ราคาปลีก, then the level is changed on th
     document.dispatchEvent(new Event('visibilitychange'));
   });
   await expect(phone.getByTestId('shop-member-level')).toHaveText(/ราคาสำหรับสมาชิก: ราคาปลีก/);
-  await expect(phone.getByTestId('shop-cart-bar')).toContainText('฿200');
+  await expect(phone.getByTestId('shop-cart-subtotal')).toHaveText('฿200.00');
   await phone.context().close();
 });

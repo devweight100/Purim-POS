@@ -20,6 +20,10 @@ export const SHOP_CATALOG_LIMITS = {
   maxFavorites: 500,
 } as const;
 
+/** Grid order: by name (the list page) or newest first (the home page's "สินค้าใหม่ล่าสุด" row). Only for view "all". */
+export const SHOP_SORTS = ['name', 'new'] as const;
+export type ShopSort = (typeof SHOP_SORTS)[number];
+
 export function parseShopView(raw: unknown): ShopView {
   return typeof raw === 'string' && (SHOP_VIEWS as readonly string[]).includes(raw) ? (raw as ShopView) : 'all';
 }
@@ -32,6 +36,7 @@ export interface ShopCatalogQuery {
   /** '' = every category; 'none' = products without a category */
   categoryId: string;
   view: ShopView;
+  sort: ShopSort;
 }
 
 const int = (v: unknown, min: number, max: number, dflt: number) => {
@@ -49,6 +54,7 @@ export function parseShopCatalogQuery(raw: Record<string, unknown> | null | unde
     words: text.split(/\s+/).filter(Boolean).slice(0, SHOP_CATALOG_LIMITS.maxWords),
     categoryId: typeof q.categoryId === 'string' ? q.categoryId.slice(0, 64) : '',
     view: parseShopView(q.view),
+    sort: q.sort === 'new' ? 'new' : 'name',
   };
 }
 
@@ -95,11 +101,12 @@ export function toggleShopView(current: ShopView, pressed: Exclude<ShopView, 'al
   return current === pressed ? 'all' : pressed;
 }
 
-/** API request for one page of the grid. */
-export function shopCatalogRequest(s: ShopGridState, page: number, limit: number): string {
+/** API request for one page of the grid (`sort` 'new' = newest first, for the home page's rows). */
+export function shopCatalogRequest(s: ShopGridState, page: number, limit: number, sort: ShopSort = 'name'): string {
   const p: [string, string][] = [['page', String(page)], ['limit', String(limit)]];
   if (s.q) p.push(['q', s.q]);
   if (s.category) p.push(['categoryId', s.category]);
   if (s.view !== 'all') p.push(['view', s.view]);
+  if (sort !== 'name') p.push(['sort', sort]);
   return `/products?${formQuery(p)}`;
 }

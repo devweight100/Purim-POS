@@ -29,13 +29,14 @@ default layout is exactly the 2026-12-03 card.
 | ราคา | show | **on** / off (the cart still shows prices before ordering) |
 | | font size | เล็ก 16, กลาง 18, **ใหญ่ 20**, ใหญ่มาก 26 px |
 | | "/ ชิ้น" after the price | **on** / off |
-| ส่วนอื่นบนการ์ด | มีของ / หมด badge, ♥ button, "สั่งแล้ว N ครั้ง", unit buttons, − 1 + stepper | all **on** |
+| ส่วนอื่นบนการ์ด | "N หน่วย" / หมด badge, ♥ button, "สั่งแล้ว N ครั้ง" | all **on** |
 
-- "+ ใส่ตะกร้า" is always shown (the card must stay orderable). Unit buttons off = the first unit in stock is used.
-  Stepper off = "+ ใส่ตะกร้า" adds 1 per press (quantity changed in the cart).
-- 3 cards per row: the stepper is never shown (`cardShowsQtyStepper`): a 390 px phone card is ~95 px inside, too narrow
-  for two 44 px buttons and a number box; the page says so under the option and above the preview.
-- Photo off: the badge and ♥ move to a small row at the top of the card.
+- **2026-12-10 (docs/online-shop-home.md):** the round green cart button is always shown and opens the order sheet,
+  which always has the unit choice and the quantity. The two old options "ปุ่มเลือกหน่วย" and "ช่องจำนวน − 1 +"
+  (`showUnitChoice`, `showQtyStepper`) are no longer on the page or the card; saved values are kept and ignored.
+  `cardShowsQtyStepper` stays in the shared module and is no longer used by the shop.
+- Photo off: the badge and ♥ move to a small row at the top of the card, the cart button to its bottom right, and the
+  name opens the sheet.
 - Keyboard: Tab / arrow keys inside each choice row (native radios), Space toggles, **Enter moves to the next setting**
   (Shift+Enter back; never saves), **Ctrl+S saves**. Buttons: คืนค่าเริ่มต้น (asks first, then needs บันทึก),
   ยกเลิกที่แก้, บันทึก; a chip shows บันทึกแล้ว / ยังไม่ได้บันทึก; leaving the tab with unsaved changes asks first.
@@ -61,8 +62,9 @@ loads when it opens, so a saved change reaches a customer the next time the shop
 
 ## Tests
 - Shared `shared/test/shop-card-layout.spec.ts` (jest + vitest): defaults = old card, normalization, columns, stepper.
-- Vitest `components/shop/__tests__/product-card-layout.test.tsx`: default card markup, everything hidden but
-  "+ ใส่ตะกร้า", SKU / sizes / ratio / fit / lines, no stepper at 3 per row, grid classes = `shopGridColumns`.
+- Vitest `components/shop/__tests__/product-card-layout.test.tsx`: default card markup ("N หน่วย", cart button, no
+  unit / quantity on the card), everything hidden but the cart button, "หมด", SKU / sizes / ratio / fit / lines, grid
+  classes = `shopGridColumns`.
 - Backend e2e block "product card layout" (4): permissions (401 / cashier 403), default, normalized save + audit log
   + public config, SKU sent only while shown, preview sample (closed shop, search, no cost).
 - Playwright `62-shop-card-layout.spec.ts` (3): default shop card unchanged; menu → page, arrow keys + Enter moves on,
