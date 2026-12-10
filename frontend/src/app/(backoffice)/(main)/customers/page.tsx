@@ -30,6 +30,7 @@ import { useAuthStore } from '@/lib/store/auth-store';
 import { LoadErrorState, errorMessage } from '@/components/common/LoadErrorState';
 import { askConfirm } from '@/lib/ask-dialog';
 import { PageTitleIcon } from '@/components/layout/NavIcon';
+import { LineLinkQrDialog } from '@/components/pos/LineLinkQrDialog';
 
 /** The member has at least one rate of their own (else every rate is the shop's). */
 function hasOwnRate(c: MemberPointFields | null | undefined): boolean {
@@ -886,6 +887,7 @@ export default function CustomersPage() {
                 <CustomerOnlineFields
                   key={selectedCustomer?.id || 'new'}
                   customerId={selectedCustomer?.id}
+                  customerName={selectedCustomer?.name}
                   value={formData.deliveryFee}
                   onChange={(v) => setFormData({ ...formData, deliveryFee: v })}
                 />
@@ -1275,6 +1277,7 @@ export default function CustomersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <LineLinkQrDialog />
     </div>
   );
 }

@@ -473,6 +473,16 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   the sidebar's logo, now rebuilt at 512 px from the owner's original; the "POSPOS by PURIM" text and drawn barcode are gone.
 - Test: e2e 66 checks both logos load. Frontend only.
 
+## 2026-12-10 "ผูก LINE" QR at the counter (docs/line-link-qr.md)
+- Owner: link a member's LINE without ordering through LINE (product photos not ready). Staff open a QR for the member
+  (POS "ส่ง LINE" when not linked, or the customer form); the customer scans it with LINE and confirms on
+  `/shop/join`; linked at once, no phone / approval, also while the shop takes no orders. Then "ส่งบิลต่อ" sends.
+- Backend: `POST /online-shop/customers/:id/line-qr` (POS_DISCOUNT like link approval), public `GET/POST /join`,
+  signed 15-minute token (`issueLinkToken`), one QR = one account, audit `LINE_LINK_QR`, `config.joinOpen`.
+- Frontend: `LineLinkQrDialog` + `lib/pos/line-link-qr.ts`, shop `joinOnly` mode, `app/shop/join/page.tsx`.
+- No migration. Tests: jest link-token (3), backend e2e 195/195, Playwright 69 (2) + 68 updated.
+- e2e 21 searched products by a bare 6-digit Date.now tag that can match other specs' barcodes; now a `TL<tag>` marker.
+
 ## 2026-12-10 Bill picture asks how to pay; closed bills too (docs/pos-bill-image.md §5)
 - "รูปบิล" / "ส่ง LINE" open a dialog: เงินสด เก็บปลายทาง, or โอนเงิน to a chosen shop account (PromptPay = QR with the
   amount locked, fixed QR picture, or the number only). The picture gets a payment box; LINE gets the account in the

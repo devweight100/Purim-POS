@@ -207,6 +207,17 @@ export class OnlineShopPublicController {
   link(@Request() req: any, @Body() body: any) {
     return this.shop.requestLink(ctxOf(req), body);
   }
+
+  /** "ผูก LINE" QR from the counter (docs/line-link-qr.md): what it links, then the customer confirms */
+  @Get('join')
+  joinPreview(@Request() req: any, @Query('t') t: string) {
+    return this.shop.joinPreview(ctxOf(req), t);
+  }
+
+  @Post('join')
+  join(@Request() req: any, @Body() body: any) {
+    return this.shop.join(ctxOf(req), body);
+  }
 }
 
 /** Back office: online orders and LINE link requests (POS_SELL), LINE settings (ADMIN). */
@@ -347,6 +358,13 @@ export class OnlineShopAdminController {
   @Get('customers/:id/line')
   linked(@Param('id') id: string) {
     return this.shop.linkedAccounts(id);
+  }
+
+  /** "ผูก LINE" QR for one member (docs/line-link-qr.md); the service asks for the link-approval right (POS_DISCOUNT) */
+  @RequirePermissions('POS_SELL')
+  @Post('customers/:id/line-qr')
+  lineQr(@Param('id') id: string, @Request() req: any) {
+    return this.shop.linkQr(id, req.user);
   }
 
   @RequirePermissions('POS_SELL')

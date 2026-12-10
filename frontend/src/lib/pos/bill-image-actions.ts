@@ -12,6 +12,7 @@
  */
 import { toast } from 'sonner';
 import { create } from 'zustand';
+import { openLineLinkQr } from './line-link-qr';
 import { apiFetch } from '@/lib/api';
 import { useCartStore } from '@/lib/store/cart-store';
 import { useAuthStore } from '@/lib/store/auth-store';
@@ -98,16 +99,19 @@ export function orderToBillNote(order: ApiOrderLike): DeliveryNoteData {
   };
 }
 
-/** LINE: is the member linked (asked before the dialog, so the cashier does not choose for nothing) */
-async function lineLinked(customerId: string, name: string): Promise<boolean> {
+/**
+ * LINE: is the member linked (asked before the dialog, so the cashier does not choose for nothing). Not linked ->
+ * the "ผูก LINE" QR window (docs/line-link-qr.md); once the customer has scanned it, `retry` sends the bill.
+ */
+async function lineLinked(customerId: string, name: string, retry: () => void): Promise<boolean> {
   const id = toast.loading(`กำลังตรวจ LINE ของ ${name}...`);
   try {
     const st = await apiFetch<{ linked: number; ready: boolean }>(`/online-shop/bill-image/status?customerId=${encodeURIComponent(customerId)}`);
+    toast.dismiss(id);
     if (!st.linked) {
-      toast.error(`${name} ยังไม่ได้เชื่อม LINE กับร้าน (ให้ลูกค้าเปิดร้านออนไลน์ใน LINE แล้วผูกเบอร์สมาชิกก่อน)`, { id, duration: 8000 });
+      openLineLinkQr({ customerId, customerName: name, onLinked: retry, continueLabel: 'ส่งบิลต่อ' });
       return false;
     }
-    toast.dismiss(id);
     return true;
   } catch (e) {
     toast.error(e instanceof Error ? e.message : 'ตรวจ LINE ไม่สำเร็จ', { id, duration: 8000 });
@@ -128,7 +132,7 @@ export async function startCartBillShare(action: BillShareAction) {
       toast.warning('เลือกลูกค้าสมาชิกก่อน (Ctrl+M) แล้วจึงส่ง LINE');
       return;
     }
-    if (!(await lineLinked(cart.customerId, name))) return;
+    if (!(await lineLinked(cart.customerId, name, () => void startCartBillShare('line')))) return;
   }
   try {
     const data = await cartBillData();
@@ -167,12 +171,12 @@ export function startOrderBillShare(action: BillShareAction, order: ShareableOrd
       return;
     }
     void (async () => {
-      if (await lineLinked(customerId!, name)) await runBillShare(ctx, paid);
+      if (await lineLinked(customerId!, name, () => startOrderBillShare('line', order))) await runBillShare(ctx, paid);
     })();
     return;
   }
   void (async () => {
-    if (action === 'line' && !(await lineLinked(customerId!, name))) return;
+    if (action === 'line' && !(await lineLinked(customerId!, name, () => startOrderBillShare('line', order)))) return;
     try {
       // the debt as it is now (the list may be older)
       const full = await apiFetch<ShareableOrder & { debt?: { remainingAmount: unknown } | null }>(`/orders/${encodeURIComponent(order.id)}`);

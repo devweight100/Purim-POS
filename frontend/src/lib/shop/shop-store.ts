@@ -101,6 +101,8 @@ function loadLiffSdk(): Promise<Liff> {
 
 interface SessionState {
   status: 'loading' | 'ready' | 'closed' | 'error';
+  /** signed in only for the counter "ผูก LINE" QR page while the shop takes no orders (docs/line-link-qr.md) */
+  joinOnly: boolean;
   error: string | null;
   config: ShopConfig | null;
   me: ShopMe | null;
@@ -129,6 +131,7 @@ export const levelOfMe = (me: ShopMe | null | undefined) => me?.member?.level ??
 /** Shop config + who the visitor is (LINE via LIFF, or the test profile on the shop's own network). */
 export const useShopSession = create<SessionState>()((set, get) => ({
   status: 'loading',
+  joinOnly: false,
   error: null,
   config: null,
   me: null,
@@ -162,8 +165,12 @@ export const useShopSession = create<SessionState>()((set, get) => ({
       const config = await shopFetch<ShopConfig>('/config');
       set({ config });
       if (!config.open) {
-        set({ status: 'closed' });
-        return;
+        // the shop takes no orders, but a "ผูก LINE" QR from the counter still links the member
+        if (!(config.joinOpen && /^\/shop\/join\/?$/.test(window.location.pathname))) {
+          set({ status: 'closed' });
+          return;
+        }
+        set({ joinOnly: true });
       }
       if (config.liffId) {
         const liff = await loadLiffSdk();

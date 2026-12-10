@@ -7,7 +7,7 @@ import { ProductsService } from '../products/products.service';
 import { userHasPermission } from '../auth/permissions';
 import { LineMessage, LineService, ShopConfigRow } from './line.service';
 import { LineStaffService } from './line-staff.service';
-import { issueSession, RateLimiter, readSession, safeEqual, ShopSession, signValue } from './shop-session';
+import { issueLinkToken, issueSession, LinkToken, RateLimiter, readLinkToken, readSession, safeEqual, ShopSession, signValue } from './shop-session';
 import { onlineOrderPaid$ } from './online-order-payment';
 import { qrPng } from './qr-png';
 import { CLAIMABLE, claimRefusal, claimTime, ensureClaim, isManager, RELEASED, StaffUser, tryClaim, UNCLAIMED } from './online-order-claim';
@@ -80,6 +80,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   private readonly orderUserLimiter = new RateLimiter(6, 10 * 60_000);
   private readonly orderIpLimiter = new RateLimiter(30, 10 * 60_000);
   private readonly linkLimiter = new RateLimiter(5, 60 * 60_000);
+  /** "ผูก LINE" QR scans (docs/line-link-qr.md): per LINE account and per address */
+  private readonly joinLimiter = new RateLimiter(20, 10 * 60_000);
   private categoryCache: { at: number; rows: unknown[] } | null = null;
   private paidSub?: Subscription;
 
@@ -138,6 +140,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       open: c.enabled && (loginReady || dev),
       liffId: loginReady ? c.liffId : null,
       devLogin: dev,
+      // the counter "ผูก LINE" QR page signs in even while the shop takes no orders (docs/line-link-qr.md)
+      joinOpen: loginReady || dev,
       storeName: s?.storeName || 'ร้านค้า',
       branchName: s?.branchName || null,
       storePhone: s?.storePhone || null,
@@ -1226,9 +1230,15 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
         this.prisma.storeSettings.findFirst({ select: { storeName: true } }),
       ]);
       if (!cu) return;
+      const head = `${store?.storeName || 'ร้าน'} ผูกบัญชี LINE ของคุณกับสมาชิก ${cu.name} แล้ว`;
+      if (!c.enabled) {
+        // linked by the counter QR while the shop takes no online orders: only bills and payment details come here
+        await this.line.push(lineUserId, [{ type: 'text', text: `${head}\nต่อไปร้านจะส่งรูปบิลและรายละเอียดการชำระเงินมาทาง LINE นี้` }]);
+        return;
+      }
       const levelName = levelNames(c.levelNames)[normalizeLevel((cu.profile as any)?.priceLevel)];
       const shopUrl = shopLink(c, '');
-      await this.line.push(lineUserId, [{ type: 'text', text: `${store?.storeName || 'ร้าน'} ผูกบัญชี LINE ของคุณกับสมาชิก ${cu.name} แล้ว\nราคาที่เห็นในร้านออนไลน์ตอนนี้เป็น ${levelName}${shopUrl ? `\nเปิดร้าน: ${shopUrl}` : ''}` }]);
+      await this.line.push(lineUserId, [{ type: 'text', text: `${head}\nราคาที่เห็นในร้านออนไลน์ตอนนี้เป็น ${levelName}${shopUrl ? `\nเปิดร้าน: ${shopUrl}` : ''}` }]);
     } catch (e: any) {
       this.log.warn(`LINE link notice failed: ${e?.message || e}`);
     }
@@ -1244,6 +1254,88 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     const r = await this.prisma.shopVisitor.updateMany({ where: { lineUserId }, data: { customerId: null, linkedAt: null } });
     if (!r.count) throw new NotFoundException('ไม่พบบัญชี LINE');
     return { ok: true };
+  }
+
+  // ───────────────────────── "ผูก LINE" QR at the counter (docs/line-link-qr.md) ─────────────────────────
+
+  /**
+   * Staff show a QR for one member; the customer scans it with LINE, confirms, and that LINE account is linked at
+   * once (no phone typing, no approval: staff chose the member in person). Works while the shop is closed for
+   * orders. Same right as approving a link request (the account gets the member's prices).
+   */
+  async linkQr(customerId: string, user: any) {
+    if (!userHasPermission(user, 'POS_DISCOUNT')) throw new ForbiddenException('ต้องเป็นผู้จัดการ หรือมีสิทธิ์ให้ส่วนลด จึงจะผูก LINE ให้สมาชิกได้ (ลูกค้าจะได้ราคาสมาชิก)');
+    const cu = customerId ? await this.prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, name: true } }) : null;
+    if (!cu) throw new NotFoundException('ไม่พบลูกค้า');
+    const c = await this.line.config();
+    const ready = LineService.loginReady(c);
+    const t = issueLinkToken(cu.id, user?.id || null);
+    const path = `/join?t=${encodeURIComponent(t.token)}`;
+    return {
+      token: t.token,
+      expiresAt: t.expiresAt,
+      customerName: cu.name,
+      // LIFF link (opens inside LINE, signed in); without LINE login only the shop's own network can test it
+      url: ready ? shopLink(c, path) : null,
+      path: `/shop${path}`,
+      lineReady: ready,
+      linked: await this.linkedAccounts(cu.id),
+    };
+  }
+
+  private async joinCheck(ctx: PublicCtx, raw: unknown) {
+    const s = this.requireSession(ctx);
+    if (!this.joinLimiter.take(s.sub) || !this.joinLimiter.take('ip:' + ctx.ip)) throw new TooMany();
+    const t = readLinkToken(raw);
+    if (!t) throw new BadRequestException('QR นี้หมดอายุหรือไม่ถูกต้อง ขอให้ร้านเปิด QR ใหม่');
+    const cu = await this.prisma.customer.findUnique({ where: { id: t.c }, select: { id: true, name: true } });
+    if (!cu) throw new BadRequestException('ไม่พบสมาชิกของ QR นี้ ขอให้ร้านเปิด QR ใหม่');
+    const v = await this.prisma.shopVisitor.findUnique({ where: { lineUserId: s.sub }, include: { customer: { select: { id: true, name: true } } } });
+    return { s, t, cu, v };
+  }
+
+  /** One QR links one LINE account: another account linked to this member after the QR was made = used. */
+  private async joinUsed(t: LinkToken, sub: string, db: Prisma.TransactionClient | PrismaService = this.prisma) {
+    return !!(await db.shopVisitor.findFirst({ where: { customerId: t.c, lineUserId: { not: sub }, linkedAt: { gte: new Date(t.iat) } }, select: { lineUserId: true } }));
+  }
+
+  /** What the scanned QR will do (the page asks the customer to confirm). */
+  async joinPreview(ctx: PublicCtx, raw: unknown) {
+    const { s, t, cu, v } = await this.joinCheck(ctx, raw);
+    const store = await this.prisma.storeSettings.findFirst({ select: { storeName: true } });
+    const state = v?.customerId === cu.id ? 'already' : (await this.joinUsed(t, s.sub)) ? 'used' : v?.customer ? 'move' : 'ready';
+    return { storeName: store?.storeName || 'ร้านค้า', memberName: cu.name, state, currentMember: state === 'move' ? v!.customer!.name : null, expiresAt: new Date(t.exp * 1000).toISOString() };
+  }
+
+  /** The customer confirmed: link this LINE account to the QR's member (pending phone requests are closed). */
+  async join(ctx: PublicCtx, body: any) {
+    const { s, t, cu, v } = await this.joinCheck(ctx, body?.t);
+    if (v?.customerId !== cu.id) {
+      const now = new Date();
+      await this.prisma.$transaction(async (tx) => {
+        if (await this.joinUsed(t, s.sub, tx)) throw new BadRequestException('QR นี้ใช้ผูกบัญชี LINE อื่นไปแล้ว ขอให้ร้านเปิด QR ใหม่');
+        await tx.shopVisitor.upsert({
+          where: { lineUserId: s.sub },
+          create: { lineUserId: s.sub, displayName: s.n || null, pictureUrl: s.p || null, customerId: cu.id, linkedAt: now },
+          update: { customerId: cu.id, linkedAt: now },
+        });
+        await tx.lineLinkRequest.updateMany({
+          where: { lineUserId: s.sub, status: 'PENDING' },
+          data: { status: 'APPROVED', customerId: cu.id, decidedAt: now, decidedById: t.u, note: 'ผูกด้วย QR ที่ร้าน' },
+        });
+        await tx.auditLog.create({
+          data: {
+            userId: t.u,
+            action: 'LINE_LINK_QR',
+            entity: 'Customer',
+            entityId: cu.id,
+            details: { lineUserId: s.sub, displayName: s.n || null, previousCustomerId: v?.customerId ?? null, qrIssuedAt: new Date(t.iat).toISOString() },
+          },
+        });
+      });
+      void this.notifyLinked(s.sub, cu.id);
+    }
+    return this.me(ctx);
   }
 
   // ───────────────────────── settings (ADMIN) ─────────────────────────

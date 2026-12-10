@@ -72,3 +72,39 @@ export class RateLimiter {
     return cur.n <= this.max;
   }
 }
+
+/**
+ * "ผูก LINE" QR shown at the counter (docs/line-link-qr.md): `<base64url payload>.<HMAC>` for one member, signed with
+ * the shop key under its own label so a session token can never pass as one (and the other way round).
+ * Payload: { k: 'link', c: customer id, u: staff user id, iat: made at (ms, compared with link times), exp (s) }.
+ */
+export interface LinkToken {
+  k: 'link';
+  c: string;
+  u: string | null;
+  iat: number;
+  exp: number;
+}
+
+export const LINK_TOKEN_MINUTES = 15;
+const linkSig = (body: string) => signValue(`line-link:${body}`);
+
+export function issueLinkToken(customerId: string, userId: string | null, now = Date.now()): { token: string; expiresAt: string } {
+  const iat = now;
+  const exp = Math.floor(now / 1000) + LINK_TOKEN_MINUTES * 60;
+  const body = b64(JSON.stringify({ k: 'link', c: customerId, u: userId, iat, exp } satisfies LinkToken));
+  return { token: `${body}.${linkSig(body)}`, expiresAt: new Date(exp * 1000).toISOString() };
+}
+
+export function readLinkToken(token: unknown, now = Date.now()): LinkToken | null {
+  if (typeof token !== 'string' || token.length > 600) return null;
+  const [body, sig, extra] = token.split('.');
+  if (!body || !sig || extra !== undefined || !safeEqual(sig, linkSig(body))) return null;
+  try {
+    const t = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as LinkToken;
+    if (t.k !== 'link' || typeof t.c !== 'string' || !t.c || typeof t.iat !== 'number' || typeof t.exp !== 'number' || t.exp * 1000 < now) return null;
+    return t;
+  } catch {
+    return null;
+  }
+}

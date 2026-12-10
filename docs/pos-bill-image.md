@@ -46,7 +46,7 @@
   "ผูกเบอร์สมาชิก" in the shop and approved in ออเดอร์ออนไลน์). Test profiles (`dev-`) never.
 - Flow (`lib/pos/bill-image-actions.ts`):
   1. `GET /api/online-shop/bill-image/status?customerId=` (POS_SELL) -> `{ linked, ready }`; not linked -> toast
-     "<name> ยังไม่ได้เชื่อม LINE กับร้าน ..." and nothing is drawn or sent;
+     the "ผูก LINE" QR window (docs/line-link-qr.md) and nothing is drawn or sent until it is linked ("ส่งบิลต่อ");
   2. the card is drawn, sent as JPEG (q 0.9, 1120 px) + preview JPEG (480 px, q 0.8);
   3. `POST /api/online-shop/bill-image/line` `{ customerId, image, preview }` (POS_SELL; `PosBillLineService`):
      - checks: member exists; both are real JPEG/PNG data URLs (magic bytes; image ≤ 8 MB, preview ≤ 1 MB — LINE's

@@ -272,7 +272,7 @@ test('รูปบิล: payment dialog first; the bill (with how to pay, QR in
   await expect(toast(page, 'บันทึกรูปบิลเป็นไฟล์แล้ว')).toBeVisible();
 });
 
-test('ส่ง LINE: needs a member; a member without LINE is told before the dialog; transfer = text + bill + QR pictures, COD = text + bill', async ({ page }) => {
+test('ส่ง LINE: needs a member; a member without LINE gets the link QR before the dialog; transfer = text + bill + QR pictures, COD = text + bill', async ({ page }) => {
   await openPos(page, 'list_view');
   const send = page.getByTestId('pos-bill-image-line');
   await ringUp(page);
@@ -281,11 +281,13 @@ test('ส่ง LINE: needs a member; a member without LINE is told before the d
   await pickMember(page);
   await expect(send).toBeEnabled();
 
-  // not linked to LINE yet: told at once, no dialog
+  // not linked to LINE yet: the "ผูก LINE" QR window instead of the payment dialog (e2e/69-line-link-qr.spec.ts)
   pushes.length = 0;
   await send.click();
-  await expect(toast(page, 'ยังไม่ได้เชื่อม LINE')).toBeVisible();
+  await expect(page.getByTestId('line-link-qr-dialog')).toBeVisible();
   await expect(dialog(page)).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('line-link-qr-dialog')).toBeHidden();
   expect(pushes).toHaveLength(0);
 
   // the member links LINE in the online shop (here: written directly)

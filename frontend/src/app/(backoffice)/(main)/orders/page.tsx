@@ -35,6 +35,7 @@ import { OrdersTable } from "./_components/OrdersTable";
 import { OrdersToolbar } from "./_components/OrdersToolbar";
 import { OrderDetailDialog } from "./_components/OrderDetailDialog";
 import { BillShareDialog } from "@/components/pos/BillShareDialog";
+import { LineLinkQrDialog } from "@/components/pos/LineLinkQrDialog";
 import { OrderActionDialogs } from "./_components/OrderActionDialogs";
 import { PageTitleIcon } from '@/components/layout/NavIcon';
 
@@ -649,6 +650,7 @@ export default function OrdersPage() {
 
       {/* 5. Order Detail Dialog */}
       <BillShareDialog />
+      <LineLinkQrDialog />
       <OrderDetailDialog
         isDetailOpen={isDetailOpen}
         setIsDetailOpen={setIsDetailOpen}

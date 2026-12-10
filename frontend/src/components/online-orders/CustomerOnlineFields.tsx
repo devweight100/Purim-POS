@@ -7,20 +7,30 @@ import { parseDeliveryFee } from '@shared/online-shop';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { askConfirm } from '@/lib/ask-dialog';
+import { QrCode } from 'lucide-react';
+import { openLineLinkQr, useLineLinkQr } from '@/lib/pos/line-link-qr';
 
 /**
  * Customer form: ค่าส่ง of the online shop (per member, empty = the shop tells each time) and the LINE accounts
  * linked to this member (approved link requests; unlink = back to retail prices).
  */
-export function CustomerOnlineFields({ customerId, value, onChange }: { customerId?: string; value: number | null | undefined; onChange: (v: number | null) => void }) {
+export function CustomerOnlineFields({ customerId, customerName, value, onChange }: { customerId?: string; customerName?: string; value: number | null | undefined; onChange: (v: number | null) => void }) {
   const [text, setText] = useState(value == null ? '' : String(value));
   const [linked, setLinked] = useState<{ lineUserId: string; displayName: string | null; linkedAt: string | null }[]>([]);
   const parsed = parseDeliveryFee(text);
 
+  const [round, setRound] = useState(0);
   useEffect(() => {
     if (!customerId) return;
     apiFetch<typeof linked>(`/online-shop/customers/${customerId}/line`).then(setLinked, () => setLinked([]));
-  }, [customerId]);
+  }, [customerId, round]);
+  // the "ผูก LINE" QR window (docs/line-link-qr.md): read the list again when it closes
+  const qrOpen = useLineLinkQr((s) => !!s.req);
+  const [wasOpen, setWasOpen] = useState(false);
+  if (qrOpen !== wasOpen) {
+    setWasOpen(qrOpen);
+    if (!qrOpen) setRound((r) => r + 1);
+  }
 
   const unlink = async (lineUserId: string) => {
     if (!(await askConfirm({ title: 'ยกเลิกการผูกบัญชี LINE นี้?', description: 'ลูกค้าจะเห็นราคาปลีกในร้านออนไลน์', confirmLabel: 'ยกเลิกการผูก', cancelLabel: 'ไม่ยกเลิก', danger: true }))) return;
@@ -58,7 +68,21 @@ export function CustomerOnlineFields({ customerId, value, onChange }: { customer
       {!parsed.ok && <p className="text-xs text-rose-700">{parsed.error}</p>}
       {customerId && (
         <div className="text-xs text-slate-600">
-          บัญชี LINE ที่ผูกไว้: {linked.length === 0 ? 'ยังไม่มี (ลูกค้าขอผูกได้จากหน้าร้านออนไลน์)' : null}
+          <div className="flex flex-wrap items-center justify-between gap-btn">
+            <span>บัญชี LINE ที่ผูกไว้: {linked.length === 0 ? 'ยังไม่มี' : null}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="border-emerald-300 text-emerald-800"
+              onClick={() => openLineLinkQr({ customerId, customerName: customerName || 'ลูกค้า' })}
+              data-testid="customer-line-qr"
+            >
+              <QrCode className="h-4 w-4" aria-hidden />
+              ผูก LINE ด้วย QR
+            </Button>
+          </div>
+          {linked.length === 0 && <p className="mt-1 text-slate-500">ให้ลูกค้าสแกน QR ด้วย LINE ที่หน้าร้าน (ไม่ต้องรอเปิดร้านออนไลน์) หรือลูกค้าขอผูกเองจากร้านออนไลน์</p>}
           <ul className="mt-1 flex flex-wrap gap-btn">
             {linked.map((l) => (
               <li key={l.lineUserId} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-1">

@@ -2322,6 +2322,53 @@ d('store flow (e2e)', () => {
       await pub('post', '/link', s.token, { phone: '0895550001' }).expect(400);
     });
 
+    it('"ผูก LINE" QR at the counter: links at once without a phone or approval, also while the shop is closed (docs/line-link-qr.md)', async () => {
+      const member = (await api('post', '/customers', A, { name: 'ลูกค้าผูกด้วยคิวอาร์', phone: '089-555-0777', priceLevel: 2 }).expect(201)).body;
+      // the right to approve link requests (the account gets member prices): a seller without discount rights may not
+      const S = (await api('post', '/auth/login', undefined, { username: 'seller1', password: 'Sell@test99' }).expect(201)).body.access_token;
+      expect((await api('post', `/online-shop/customers/${member.id}/line-qr`, S).expect(403)).body.message).toContain('ผู้จัดการ');
+      await api('post', '/online-shop/customers/00000000-0000-0000-0000-000000000000/line-qr', A).expect(404);
+      // (no phone request here: /link has a small per-address budget the later tests use)
+      const s1 = (await pub('post', '/session', undefined, { dev: { id: 'qrjoin1', name: 'คิวอาร์หนึ่ง' } }).expect(201)).body.token;
+      const qr = (await api('post', `/online-shop/customers/${member.id}/line-qr`, A).expect(201)).body;
+      expect(qr).toMatchObject({ customerName: 'ลูกค้าผูกด้วยคิวอาร์', url: null, lineReady: false, linked: [] });
+      expect(qr.path).toBe(`/shop/join?t=${encodeURIComponent(qr.token)}`);
+
+      // the shop stops taking orders: the join page can still sign in and link
+      await api('put', '/online-shop/config', A, { enabled: false }).expect(200);
+      try {
+        expect((await pub('get', '/config').expect(200)).body).toMatchObject({ open: false, joinOpen: true });
+        await pub('get', `/join?t=${encodeURIComponent(qr.token)}`).expect(401);
+        await pub('post', '/join', undefined, { t: qr.token }).expect(401);
+        for (const bad of ['', 'x.y', `${qr.token.slice(0, -2)}xx`, s1]) {
+          expect((await pub('get', `/join?t=${encodeURIComponent(bad)}`, s1).expect(400)).body.message).toContain('QR');
+        }
+        expect((await pub('get', `/join?t=${encodeURIComponent(qr.token)}`, s1).expect(200)).body).toMatchObject({ memberName: 'ลูกค้าผูกด้วยคิวอาร์', state: 'ready', currentMember: null });
+        const me = (await pub('post', '/join', s1, { t: qr.token }).expect(201)).body;
+        expect(me.member).toMatchObject({ name: 'ลูกค้าผูกด้วยคิวอาร์', level: 2 });
+        expect((await api('get', `/online-shop/customers/${member.id}/line`, A).expect(200)).body.map((v: any) => v.lineUserId)).toEqual(['dev-qrjoin1']);
+        // scanning again with the same account: nothing changes
+        expect((await pub('get', `/join?t=${encodeURIComponent(qr.token)}`, s1).expect(200)).body.state).toBe('already');
+        await pub('post', '/join', s1, { t: qr.token }).expect(201);
+        // one QR links one account: a second account needs a new QR
+        const s2 = (await pub('post', '/session', undefined, { dev: { id: 'qrjoin2' } }).expect(201)).body.token;
+        expect((await pub('get', `/join?t=${encodeURIComponent(qr.token)}`, s2).expect(200)).body.state).toBe('used');
+        expect((await pub('post', '/join', s2, { t: qr.token }).expect(400)).body.message).toContain('ใช้ผูกบัญชี LINE อื่นไปแล้ว');
+        const qr2 = (await api('post', `/online-shop/customers/${member.id}/line-qr`, A).expect(201)).body;
+        expect(qr2.linked.map((v: any) => v.lineUserId)).toEqual(['dev-qrjoin1']);
+        await pub('post', '/join', s2, { t: qr2.token }).expect(201);
+        expect((await api('get', `/online-shop/customers/${member.id}/line`, A).expect(200)).body.map((v: any) => v.lineUserId).sort()).toEqual(['dev-qrjoin1', 'dev-qrjoin2']);
+        // an account linked to another member is told before it moves
+        expect((await pub('get', `/join?t=${encodeURIComponent(qr2.token)}`, shop.memberToken).expect(200)).body.state).toBe('used');
+        const qr3 = (await api('post', `/online-shop/customers/${member.id}/line-qr`, A).expect(201)).body;
+        expect((await pub('get', `/join?t=${encodeURIComponent(qr3.token)}`, shop.memberToken).expect(200)).body).toMatchObject({ state: 'move', currentMember: 'ช่างสมศักดิ์ ออนไลน์' });
+        // ordering stays closed
+        await pub('get', '/products', s2).expect(403);
+      } finally {
+        await api('put', '/online-shop/config', A, { enabled: true }).expect(200);
+      }
+    });
+
     it('member price follows the member level at once, same session; answers never cached; level shown (owner 2026-11-18)', async () => {
       const tok = shop.memberToken;
       const cementQ = '/products?q=ปูนซีเมนต์ออนไลน์';

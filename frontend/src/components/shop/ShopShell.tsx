@@ -74,7 +74,7 @@ export const ShopIcons = {
 const isMainPage = (path: string) => /^\/shop\/?$/.test(path) || /^\/shop\/products\/?$/.test(path);
 
 export function ShopShell({ children }: { children: React.ReactNode }) {
-  const { status, error, config, me, init, refreshMe } = useShopSession();
+  const { status, joinOnly, error, config, me, init, refreshMe } = useShopSession();
   const path = usePathname();
   const router = useRouter();
   const [menu, setMenu] = useState(false);
@@ -111,10 +111,14 @@ export function ShopShell({ children }: { children: React.ReactNode }) {
     return () => clearInterval(t);
   }, [waiting, refreshMe]);
 
+  // signed in for the "ผูก LINE" QR only (shop closed): that page and nothing else
+  const joinPage = /^\/shop\/join\/?$/.test(path);
+  const shut = status === 'closed' || (status === 'ready' && joinOnly && !joinPage);
+  const open = status === 'ready' && !shut;
   const main = isMainPage(path);
   // the product pages use the whole width of a tablet / PC; the other shop pages stay narrow
   const width = main ? 'max-w-6xl' : 'max-w-xl';
-  const showNav = status === 'ready' && !/^\/shop\/checkout/.test(path);
+  const showNav = open && !joinOnly && !joinPage && !/^\/shop\/checkout/.test(path);
   const headerBtn = `flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-slate-800 shadow-[0_1px_6px_rgba(40,70,30,0.12)] active:bg-slate-100 ${shop.focus}`;
 
   return (
@@ -138,7 +142,7 @@ export function ShopShell({ children }: { children: React.ReactNode }) {
             <span className={`${config?.logoUrl ? 'sr-only' : 'truncate text-xl font-extrabold tracking-tight text-[#24601a]'}`}>{config?.storeName || 'ร้านค้า'}</span>
           </Link>
           <div className="flex items-center gap-2">
-            {status === 'ready' && (
+            {open && !joinOnly && (
               <>
                 <Link href="/shop/products?search=1" className={headerBtn} aria-label="ไปที่ช่องค้นหา" data-testid="shop-search-link">
                   <ShopIcons.search />
@@ -156,14 +160,14 @@ export function ShopShell({ children }: { children: React.ReactNode }) {
           โหมดทดสอบ (ยังไม่ได้ตั้งค่า LINE) — ลูกค้าจริงจะไม่เห็นแถบนี้
         </div>
       )}
-      {status === 'ready' && me?.member && (
+      {open && !joinOnly && me?.member && (
         <p data-testid="shop-member-level" className={`mx-auto ${width} px-4 pt-1 text-center text-lg font-semibold text-[#24601a]`} role="status">
           ราคาสำหรับสมาชิก: <b>{me.member.levelName}</b>
         </p>
       )}
       <main className={`mx-auto w-full ${width} px-4 pt-2 ${showNav ? 'pb-32' : 'pb-6'}`}>
         {status === 'loading' && <p className="py-16 text-center text-xl font-semibold text-slate-700">กำลังเปิดร้าน…</p>}
-        {status === 'closed' && (
+        {shut && (
           <div className="py-16 text-center">
             <p className="text-2xl font-bold">ร้านยังไม่เปิดรับออเดอร์ออนไลน์</p>
             {config?.storePhone && (
@@ -181,7 +185,7 @@ export function ShopShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         )}
-        {status === 'ready' && children}
+        {open && children}
       </main>
       {showNav && (
         <Suspense fallback={null}>
@@ -189,7 +193,7 @@ export function ShopShell({ children }: { children: React.ReactNode }) {
         </Suspense>
       )}
       <AddedNote />
-      {status === 'ready' && <ProductSheet />}
+      {open && !joinOnly && <ProductSheet />}
       {menu && <ShopMenu onClose={() => setMenu(false)} />}
     </div>
   );

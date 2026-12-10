@@ -10,6 +10,8 @@ export interface ShopConfig {
   open: boolean;
   liffId: string | null;
   devLogin: boolean;
+  /** the counter "ผูก LINE" QR page signs in even while the shop takes no orders (docs/line-link-qr.md); missing on an old server */
+  joinOpen?: boolean;
   storeName: string;
   branchName: string | null;
   storePhone: string | null;
