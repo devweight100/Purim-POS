@@ -59,7 +59,9 @@ button. The sheet shows:
   ignored, so no migration was needed for that.
 
 ## Back office: หน้าแรกร้านออนไลน์ (`/online-shop-home`, MANAGE_SETTINGS)
-Menu: งานขาย & ลูกค้า → หน้าแรกร้านออนไลน์, next to การ์ดสินค้าร้านออนไลน์.
+Menu: งานขาย & ลูกค้า → การ์ดสินค้าร้านออนไลน์, then the tab "หน้าแรกร้าน (แบนเนอร์ / คำค้นยอดนิยม)". Both pages
+show the two tabs (`components/online-shop/OnlineShopSettingsTabs.tsx`). There is no second menu item: it made the
+sidebar scroll at 1366x768 (e2e 27).
 - **แบนเนอร์** (at most 8):
   - "เพิ่มแบนเนอร์" opens a window. Choose a picture (JPG / PNG / WebP, up to 15 MB). The browser crops it to 2 : 1
     from the middle and saves a 1200 × 600 JPEG, so the owner sees exactly what customers see.

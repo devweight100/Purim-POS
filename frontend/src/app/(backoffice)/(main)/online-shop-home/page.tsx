@@ -10,6 +10,7 @@ import { StatusChip } from '@/components/ui/status-chip';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { PageTitleIcon } from '@/components/layout/NavIcon';
+import { OnlineShopSettingsTabs } from '@/components/online-shop/OnlineShopSettingsTabs';
 import { apiFetch, getApiBaseUrl, getAuthToken } from '@/lib/api';
 import { askConfirm } from '@/lib/ask-dialog';
 
@@ -213,6 +214,7 @@ export default function OnlineShopHomePage() {
           <PageTitleIcon href="/online-shop-home" /> หน้าแรกร้านออนไลน์
         </h1>
         <p className="page-subtitle">รูปแบนเนอร์ที่เลื่อนอยู่บนสุดของร้าน LINE และคำค้นยอดนิยมใต้ช่องค้นหา</p>
+        <div className="mt-2"><OnlineShopSettingsTabs /></div>
       </div>
 
       {!data ? (

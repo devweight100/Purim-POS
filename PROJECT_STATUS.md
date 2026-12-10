@@ -439,7 +439,8 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   - Header with ☰ menu, logo and search; floating bottom menu (หน้าแรก / โปรด / สินค้า / ตะกร้า).
   - The old cart bar was replaced by the cart count and a short "ใส่ … ลงตะกร้าแล้ว" note.
   - Old `/shop?q=` links still work (they go to the list).
-- Back office: `/online-shop-home` หน้าแรกร้านออนไลน์ (MANAGE_SETTINGS).
+- Back office: `/online-shop-home` หน้าแรกร้านออนไลน์ (MANAGE_SETTINGS), a tab on การ์ดสินค้าร้านออนไลน์ (no new menu
+  item: the sidebar has to fit 1366x768 without scrolling).
   - Banners: up to 8, cropped to 2:1 in the browser, each linking to a category, a search or one product; order,
     hide, edit, delete.
   - Popular words: up to 12, Enter to add, Ctrl+S to save.
@@ -452,7 +453,7 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   - shared `shop-home.spec.ts`, plus new cases in `shop-catalog` and `public-exposure`;
   - vitest card test rewritten;
   - new e2e 67;
-  - e2e 15 / 19 / 56 / 62 / 13 / 21 updated;
+  - e2e 15 / 19 / 56 / 62 updated;
   - `e2e/layout.ts` skips `data-scroll-x` rows.
 - **Server update + migration only**; no desktop change.
 

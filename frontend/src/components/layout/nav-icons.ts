@@ -77,7 +77,6 @@ export const NAV_GROUPS: NavGroupDef[] = [
     title: 'งานขาย & ลูกค้า',
     items: [
       { href: '/online-orders', label: 'ออเดอร์ออนไลน์' },
-      { href: '/online-shop-home', label: 'หน้าแรกร้านออนไลน์' },
       { href: '/online-shop-cards', label: 'การ์ดสินค้าร้านออนไลน์' },
       { href: '/orders', label: 'ประวัติการขาย (บิล)' },
       { href: '/customers', label: 'ลูกค้าสมาชิก' },

@@ -157,7 +157,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
      - `/claim-inventory` — สต๊อกของเสีย: products / suppliers / claim records / ประวัติปรับสต๊อก tabs, `components/claims/ClaimStockAdjustDialog.tsx` (keyboard adjust), `ClaimStockSupplierDialog.tsx` (change a row's supplier), `ClaimStockAdjustHistory.tsx`, `lib/claim-stock-service.ts` (docs/claim-stock-supplier-and-adjust.md)
    - **งานขาย & ลูกค้า**:
      - `/online-orders` — full-screen step workflow for LINE orders (claim, picking slip, handoff to POS)
-     - `/online-shop-home` — **หน้าแรกร้านออนไลน์**: banners (picture cropped 2:1 in the browser, link to a category / search / product, order, hide) and popular search words; `MANAGE_SETTINGS`; `/api/online-shop/home*` (docs/online-shop-home.md)
+     - `/online-shop-home` — **หน้าแรกร้านออนไลน์**: banners (picture cropped 2:1 in the browser, link to a category / search / product, order, hide) and popular search words; reached by a tab on `/online-shop-cards` (no own menu item, the sidebar must fit 1366x768); `MANAGE_SETTINGS`; `/api/online-shop/home*` (docs/online-shop-home.md)
      - `/online-shop-cards` — **การ์ดสินค้าร้านออนไลน์**: owner chooses what the LINE shop's product cards show and how big (photo size/fit, name/SKU/price sizes, hide badge/♥, cards per row; units and quantity are in the order sheet) with a live phone preview; `MANAGE_SETTINGS`; `GET/PUT /api/online-shop/card-layout` (docs/online-shop-card-layout.md)
      - `/orders` — server-paged sales bill history (**visual priority**: `ลูกค้า` → `ยอดสุทธิ` → `วันที่/เวลา`, with `เลขที่บิล` de-emphasized), A4 Receipt/Tax Invoice & 80mm slip reprint, returns & void
      - `/customers` — members, price levels, loyalty points, member Excel import

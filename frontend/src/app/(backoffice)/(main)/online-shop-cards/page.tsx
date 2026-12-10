@@ -24,6 +24,7 @@ import { apiFetch } from '@/lib/api';
 import { askConfirm } from '@/lib/ask-dialog';
 import type { ShopProduct } from '@/lib/shop/shop-api';
 import { PageTitleIcon } from '@/components/layout/NavIcon';
+import { OnlineShopSettingsTabs } from '@/components/online-shop/OnlineShopSettingsTabs';
 
 type Layout = ShopCardLayout;
 type BoolKey = { [K in keyof Layout]: Layout[K] extends boolean ? K : never }[keyof Layout];
@@ -195,6 +196,7 @@ export default function OnlineShopCardsPage() {
             <PageTitleIcon href="/online-shop-cards" /> การ์ดสินค้าร้านออนไลน์
           </h1>
           <p className="page-subtitle">เลือกว่าการ์ดสินค้าในร้าน LINE จะแสดงอะไรบ้าง และขนาดเท่าไร ดูตัวอย่างได้ทันทีทางขวา</p>
+          <div className="mt-2"><OnlineShopSettingsTabs /></div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {saved && (dirty ? <StatusChip tone="warning">ยังไม่ได้บันทึก</StatusChip> : <StatusChip tone="success">บันทึกแล้ว</StatusChip>)}

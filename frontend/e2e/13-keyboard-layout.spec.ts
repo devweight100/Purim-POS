@@ -290,7 +290,7 @@ test('back-office sidebar: owner\'s group order with a divider before การ�
   await nav.getByRole('button', { name: 'งานขาย & ลูกค้า' }).click();
   const sales = await nav.locator('#nav-group-sales > a').allTextContents();
   expect(sales.map((t) => t.replace(/\d+$/, '').trim())).toEqual([
-    'ออเดอร์ออนไลน์', 'หน้าแรกร้านออนไลน์', 'การ์ดสินค้าร้านออนไลน์', 'ประวัติการขาย (บิล)', 'ลูกค้าสมาชิก', 'ลูกหนี้ & ค้างชำระ', 'เคลมสินค้า (ลูกค้า)', 'กะการขาย',
+    'ออเดอร์ออนไลน์', 'การ์ดสินค้าร้านออนไลน์', 'ประวัติการขาย (บิล)', 'ลูกค้าสมาชิก', 'ลูกหนี้ & ค้างชำระ', 'เคลมสินค้า (ลูกค้า)', 'กะการขาย',
   ]);
   await nav.getByRole('button', { name: 'งานขาย & ลูกค้า' }).click();
   // divider = visible extra space between จัดซื้อ and การเงิน (group headers, all closed)

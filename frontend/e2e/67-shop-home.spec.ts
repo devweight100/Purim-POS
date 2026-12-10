@@ -116,9 +116,12 @@ test('owner page หน้าแรกร้านออนไลน์: add a b
   await uiLogin(page, ADMIN.username, ADMIN.password, { start: 'stay' });
   await page.goto('/dashboard');
   const nav = page.locator('[data-slot="sidebar"]').last();
-  const link = nav.getByRole('link', { name: 'หน้าแรกร้านออนไลน์' });
+  // one menu item for both shop look pages (a second one made the sidebar scroll at 1366x768): a tab leads here
+  const link = nav.getByRole('link', { name: 'การ์ดสินค้าร้านออนไลน์' });
   if (!(await link.isVisible())) await nav.getByRole('button', { name: 'งานขาย & ลูกค้า' }).click();
   await link.click();
+  await expect(page).toHaveURL(/\/online-shop-cards$/);
+  await page.getByTestId('shop-settings-tabs').getByRole('link', { name: /หน้าแรกร้าน/ }).click();
   await expect(page).toHaveURL(/\/online-shop-home$/);
   await expect(page.getByRole('heading', { name: 'หน้าแรกร้านออนไลน์', level: 1 })).toBeVisible();
   await expect(page.getByText('ยังไม่มีแบนเนอร์')).toBeVisible();
