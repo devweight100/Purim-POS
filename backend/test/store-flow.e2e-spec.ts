@@ -5417,4 +5417,100 @@ d('store flow (e2e)', () => {
     });
   });
 
+  describe('POS "ส่ง LINE": the bill picture goes to the member\'s linked LINE accounts (docs/pos-bill-image.md)', () => {
+    const db = new PrismaClient();
+    const pushes: { to: string; messages: any[] }[] = [];
+    let lineServer: httpModule.Server;
+    let lineFails = false;
+    const jpeg = (n: number) => `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(n, 7)]).toString('base64')}`;
+    const send = (token: string, body: any) => api('post', '/online-shop/bill-image/line', token, body);
+
+    beforeAll(async () => {
+      lineServer = httpModule.createServer((req, res) => {
+        let body = '';
+        req.on('data', (c) => (body += c));
+        req.on('end', () => {
+          res.setHeader('content-type', 'application/json');
+          if (req.url === '/v2/bot/message/push') {
+            if (lineFails) { res.statusCode = 429; res.end(JSON.stringify({ message: 'You have reached your monthly limit.' })); return; }
+            const b = JSON.parse(body);
+            pushes.push({ to: b.to, messages: b.messages });
+            res.end('{}');
+          } else { res.statusCode = 404; res.end('{}'); }
+        });
+      });
+      await new Promise<void>((r) => lineServer.listen(0, '127.0.0.1', () => r()));
+      process.env.LINE_API_BASE = `http://127.0.0.1:${(lineServer.address() as any).port}`;
+    });
+    afterAll(async () => {
+      delete process.env.LINE_API_BASE;
+      await new Promise((r) => lineServer?.close(r));
+      await db.$disconnect();
+    });
+
+    it('linked member: text + picture to every linked account; LINE loads the picture by its signed link (also through the tunnel); logged', async () => {
+      await api('put', '/online-shop/config', A, { messagingToken: 'tok-' + 'x'.repeat(40), publicBaseUrl: 'https://shop.example.com' }).expect(200);
+      const cust = (await api('post', '/customers', A, { name: 'สมาชิกรูปบิล', phone: '0861112222' }).expect(201)).body;
+      const other = (await api('post', '/customers', A, { name: 'สมาชิกไม่มีไลน์', phone: '0861113333' }).expect(201)).body;
+      const U1 = 'U' + 'c3'.repeat(16);
+      const U2 = 'U' + 'd4'.repeat(16);
+      await db.shopVisitor.createMany({ data: [
+        { lineUserId: U1, customerId: cust.id }, { lineUserId: U2, customerId: cust.id }, { lineUserId: 'dev-test-profile', customerId: cust.id },
+      ] });
+
+      // the POS asks first whether the member is linked
+      expect((await api('get', `/online-shop/bill-image/status?customerId=${cust.id}`, C).expect(200)).body).toEqual({ linked: 2, ready: true });
+      expect((await api('get', `/online-shop/bill-image/status?customerId=${other.id}`, C).expect(200)).body).toEqual({ linked: 0, ready: true });
+
+      pushes.length = 0;
+      const r = (await send(C, { customerId: cust.id, image: jpeg(5000), preview: jpeg(500) }).expect(201)).body;
+      expect(r).toEqual({ sent: 2, recipients: 2, message: null });
+      expect(pushes.map((p) => p.to).sort()).toEqual([U1, U2].sort()); // never the test profile
+      const [text, image] = pushes[0].messages;
+      expect(text).toMatchObject({ type: 'text', text: expect.stringContaining('สมาชิกรูปบิล') });
+      expect(image.type).toBe('image');
+      expect(image.originalContentUrl).toMatch(/^https:\/\/shop\.example\.com\/api\/public\/shop\/bill\/[0-9a-f-]{36}\.jpg\?s=/);
+      expect(image.previewImageUrl).toMatch(/-p\.jpg\?s=/);
+
+      // LINE's servers fetch it through the shop tunnel: the signed link works, anything else is 404
+      const path = (u: string) => u.replace('https://shop.example.com', '');
+      const full = await request(app.getHttpServer()).get(path(image.originalContentUrl)).set('cf-ray', '8f00bb-SIN').buffer(true).expect(200);
+      expect(full.headers['content-type']).toBe('image/jpeg');
+      expect(full.body.length).toBe(5004);
+      const prev = await request(app.getHttpServer()).get(path(image.previewImageUrl)).set('cf-ray', '8f00bb-SIN').buffer(true).expect(200);
+      expect(prev.body.length).toBe(504);
+      await request(app.getHttpServer()).get(path(image.originalContentUrl).replace(/s=[^&]+/, 's=AAAA')).set('cf-ray', 'x').expect(404);
+      await request(app.getHttpServer()).get(path(image.originalContentUrl).split('?')[0]).set('cf-ray', 'x').expect(404);
+      // the staff endpoints are not reachable through the tunnel
+      await request(app.getHttpServer()).post('/api/online-shop/bill-image/line').set('cf-ray', 'x').set('Authorization', `Bearer ${C}`).send({}).expect(404);
+
+      const log = await db.auditLog.findFirst({ where: { action: 'LINE_SEND_BILL_IMAGE', entityId: cust.id } });
+      expect(log?.details).toMatchObject({ recipients: 2, sent: 2 });
+
+      // a member without LINE, no member, not a picture: refused with the reason
+      expect((await send(C, { customerId: other.id, image: jpeg(100), preview: jpeg(50) }).expect(400)).body.message).toContain('ยังไม่ได้เชื่อม LINE');
+      expect((await send(C, { image: jpeg(100), preview: jpeg(50) }).expect(400)).body.message).toContain('เลือกลูกค้าสมาชิก');
+      await send(C, { customerId: cust.id, image: 'data:image/jpeg;base64,PHN2Zz4=', preview: jpeg(50) }).expect(400);
+      await send(C, { customerId: cust.id, image: 'data:image/svg+xml;base64,PHN2Zz4=', preview: jpeg(50) }).expect(400);
+      await send(C, { customerId: cust.id, image: jpeg(100), preview: jpeg(1024 * 1024 + 10) }).expect(400);
+
+      // LINE refuses (monthly quota): nothing sent, the reason comes back
+      lineFails = true;
+      const q = (await send(C, { customerId: cust.id, image: jpeg(100), preview: jpeg(50) }).expect(201)).body;
+      expect(q).toMatchObject({ sent: 0, recipients: 2, message: expect.stringContaining('429') });
+      lineFails = false;
+
+      // pictures older than 30 days are removed when the next one is sent
+      await db.posBillImage.updateMany({ data: { createdAt: new Date(Date.now() - 31 * 86400_000) } });
+      await send(C, { customerId: cust.id, image: jpeg(100), preview: jpeg(50) }).expect(201);
+      expect(await db.posBillImage.count()).toBe(1);
+
+      // no public address: LINE could not load the picture, so the POS is told before anything is stored
+      await db.onlineShopConfig.update({ where: { id: 1 }, data: { publicBaseUrl: null } });
+      expect((await send(C, { customerId: cust.id, image: jpeg(100), preview: jpeg(50) }).expect(400)).body.message).toContain('https');
+      expect((await api('get', `/online-shop/bill-image/status?customerId=${cust.id}`, C).expect(200)).body).toEqual({ linked: 2, ready: false });
+      await db.onlineShopConfig.update({ where: { id: 1 }, data: { publicBaseUrl: 'https://shop.example.com' } });
+    });
+  });
+
 });

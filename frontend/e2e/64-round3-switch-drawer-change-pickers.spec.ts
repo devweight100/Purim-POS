@@ -93,7 +93,7 @@ test('list screen: the touch / list switch keeps the bottom bar on one line; key
     await expect(page.getByTestId('pos-view-list')).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('select[aria-label="รูปแบบหน้าจอขาย"]')).toHaveCount(0);
     // the longest label the bar shows (held bills + online orders to collect; CI found it after spec 43's orders)
-    await page.getByTestId('pos-held-btn').locator('span', { hasText: 'ดูบิลพัก' }).first().evaluate((el) => { el.textContent = 'ดูบิลพัก · ออนไลน์ 99'; });
+    await page.getByTestId('pos-held-btn').locator('span', { hasText: 'บิลพัก' }).first().evaluate((el) => { el.textContent = 'บิลพัก · ออนไลน์ 99'; });
     for (const size of SIZES) {
       await page.setViewportSize(size);
       await page.waitForTimeout(150);

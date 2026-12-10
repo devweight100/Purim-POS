@@ -171,7 +171,7 @@ test('list view: same flow, highlighted table row 1 and the "ล่าสุด:
       // bottom bar: every button on screen, >= 8 px apart, >= 16 px from the window edge; ชำระเงิน one press away
       for (const s of await spacingIssues(page, '[data-testid="pos-list-action-bar"]')) problems.push(`${size.width}x${size.height} bar spacing: ${s}`);
       const bar = page.getByTestId('pos-list-action-bar');
-      for (const name of ['ประวัติ', 'ลูกค้า', 'สิทธิ์เคลม', 'เคลียร์', 'พักบิล', 'ใบจัดของ', 'ดูบิลพัก', 'เปิดลิ้นชัก', 'ปิดกะ', 'ออกจากระบบ']) {
+      for (const name of ['ประวัติ', 'ลูกค้า', 'สิทธิ์เคลม', 'เคลียร์', 'พักบิล', 'ใบจัดของ', 'เปิดลิ้นชัก', 'ปิดกะ', 'ออกจากระบบ']) {
         if (!(await bar.getByRole('button', { name: new RegExp(`^${name}`) }).isVisible())) problems.push(`${size.width}x${size.height} bar: ${name} not visible`);
       }
       if (!(await bar.getByLabel('รูปแบบหน้าจอขาย').isVisible())) problems.push(`${size.width}x${size.height} bar: view select not visible`);

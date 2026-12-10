@@ -71,7 +71,6 @@ async function posPage(browser: Browser) {
   await page.reload();
   await loaded;
   await ensureShift(page);
-  await expect(page.getByTestId('pos-last-sync')).not.toHaveText('-');
   await page.evaluate(() => ((window as unknown as { __noReload: boolean }).__noReload = true));
   return { ctx, page };
 }
@@ -218,9 +217,8 @@ test('F5 รีเฟรชข้อมูล: full resync keeps the cart and he
   const pos = await posPage(browser);
   const { page, ctx } = pos;
   try {
-    const btn = page.getByTestId('pos-refresh');
-    await expect(btn).toContainText('F5');
-    await shot(page, 'pos-f5-hint-last-sync');
+    // no refresh button on the POS any more (owner 2026-12-10: "เอาปุ่มรีเฟรชข้อมูลออกไป"); the F5 key stays
+    await expect(page.getByTestId('pos-refresh')).toHaveCount(0);
     // a held bill + a bill in progress
     await scan(page, P.glue.barcode);
     await expect.poll(async () => (await lines(page)).length).toBe(1);
@@ -229,8 +227,6 @@ test('F5 รีเฟรชข้อมูล: full resync keeps the cart and he
     await scan(page, P.dish.barcode);
     await expect.poll(async () => (await lines(page)).length).toBe(1);
     const inCart = (await lines(page)).map((l) => l.name);
-    const before = await page.getByTestId('pos-last-sync').textContent();
-    await page.waitForTimeout(1100);
 
     const full = page.waitForResponse((r) => { const u = new URL(r.url()); return u.pathname === '/api/products/sync' && !u.searchParams.get('since') && r.ok(); });
     const customers = page.waitForResponse((r) => { const u = new URL(r.url()); return u.pathname === '/api/customers/sync' && !u.searchParams.get('since') && r.ok(); });
@@ -239,7 +235,6 @@ test('F5 รีเฟรชข้อมูล: full resync keeps the cart and he
     await Promise.all([full, customers, settings]);
     const toast = page.locator('[data-sonner-toast]').filter({ hasText: /รีเฟรชข้อมูลแล้ว \d\d:\d\d:\d\d/ });
     await expect(toast.first()).toBeVisible();
-    await expect(page.getByTestId('pos-last-sync')).not.toHaveText(before || '');
     expect(await notReloaded(page)).toBe(true);
     expect((await lines(page)).map((l) => l.name)).toEqual(inCart);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('purim-pos-cart') || '{}').state.heldBills.length)).toBe(1);
@@ -266,7 +261,7 @@ test('F5 รีเฟรชข้อมูล: full resync keeps the cart and he
   }
 });
 
-test('F2 / F4 on a cart line open the POS dialogs (web), F5 hint fits the 3 sizes in both layouts', async ({ browser }) => {
+test('F2 / F4 on a cart line open the POS dialogs (web), both layouts fit the 3 sizes without the refresh button', async ({ browser }) => {
   const { ctx, page } = await posPage(browser);
   try {
     await scan(page, P.dish.barcode);
@@ -285,7 +280,7 @@ test('F2 / F4 on a cart line open the POS dialogs (web), F5 hint fits the 3 size
 
     for (const mode of ['touch_screen', 'list_view']) {
       await page.getByTestId(mode === 'touch_screen' ? 'pos-view-touch' : 'pos-view-list').click();
-      await expect(page.getByTestId('pos-refresh')).toBeVisible();
+      await expect(page.getByTestId('pos-refresh')).toHaveCount(0);
       for (const size of SIZES) {
         await page.setViewportSize(size);
         expect(await horizontalOverflow(page), `${mode} ${size.width}x${size.height}`).toEqual([]);
@@ -293,10 +288,10 @@ test('F2 / F4 on a cart line open the POS dialogs (web), F5 hint fits the 3 size
       await page.setViewportSize(SIZES[0]);
       if (mode === 'touch_screen') {
         expect(await spacingIssues(page, '[data-testid="pos-top-bar"]')).toEqual([]);
-        // the F5 button sits in the status line: the top bar stays one row at 1366 x 768
+        // the top bar stays one row at 1366 x 768
         expect((await page.getByTestId('pos-top-bar').boundingBox())!.height).toBeLessThan(80);
       }
-      else await shot(page, 'pos-list-f5-hint');
+      else await shot(page, 'pos-list-bar');
     }
     await page.getByTestId('pos-view-touch').click();
   } finally {

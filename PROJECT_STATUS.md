@@ -473,6 +473,18 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   the sidebar's logo, now rebuilt at 512 px from the owner's original; the "POSPOS by PURIM" text and drawn barcode are gone.
 - Test: e2e 66 checks both logos load. Frontend only.
 
+## 2026-12-10 POS: one hold-bill button, no refresh button, bill picture copy / LINE (docs/pos-bill-image.md)
+
+- List layout: "พักบิล" and "ดูบิลพัก" are one button (items = hold, empty = held bills), like F10 and the touch layout.
+- The refresh button is gone from both layouts; F5 still refreshes.
+- "รูปบิล": the current bill as a picture (shop, customer, lines, total; 1120 px PNG) copied to the clipboard; the
+  desktop app copies it on client PCs (http), a secure page uses the browser clipboard, otherwise it is saved as a file.
+- "ส่ง LINE": the picture goes to every LINE account linked to the bill's member (text + image; signed public link
+  `/api/public/shop/bill/<id>.jpg`, kept 30 days; audit `LINE_SEND_BILL_IMAGE`).
+- Migration `20261225000000_pos_bill_images` (new table only). Desktop change (`copy-image.js`): direct copy on client
+  PCs needs the new desktop app; until then the picture is saved as a file.
+- Tests: e2e 68 (new), 17 / 30 / 64 adjusted; backend e2e "POS ส่ง LINE"; vitest; desktop `copy-image.test.js`.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

@@ -111,6 +111,9 @@ test('payables: ⋯ menu by keyboard (same actions + confirmations), row click /
   // pay: ↓ to "ชำระเงิน" + Enter opens the settle dialog
   await page.keyboard.press('Enter');
   await expect(menu).toBeVisible();
+  // the menu puts the focus on its first item a frame after it shows; a key pressed before that is lost
+  // (CI flake: ↓ came first and the focus stayed on item 1)
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitem', { name: 'ชำระเงิน / ประกบใบลดหนี้' })).toBeFocused();
   await page.keyboard.press('Enter');

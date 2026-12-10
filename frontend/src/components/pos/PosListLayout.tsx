@@ -1,6 +1,7 @@
 'use client';
 
 import { PosShopLogo } from './PosShopLogo';
+import { copyCartBillImage, sendCartBillToLine } from '@/lib/pos/bill-image-actions';
 import { filterPosProducts } from '@/lib/pos/use-product-filter';
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import { useOnlineCounts } from '@/lib/online-orders';
@@ -13,7 +14,7 @@ import { Product, CartItem, ProductUnit } from '@/lib/types';
 import { getProductAvailableUnits, getDefaultSelectedUnit } from '@/lib/product-unit-helpers';
 import { 
   Grid, Calculator, ChevronDown, Edit3, Trash2, 
-  Clock, User, ShoppingBag, ScanLine, StickyNote, Coins,
+  Clock, User, ShoppingBag, ScanLine, StickyNote, Coins, Image as ImageIcon, MessageCircle,
   ShieldCheck, ShieldAlert, Package, ArrowLeft, LogIn, LogOut, ClipboardList, CreditCard, X
 } from 'lucide-react';
 import { printCartPickingSlip } from '@/lib/pos/picking';
@@ -28,7 +29,6 @@ import { reportUnknownBarcodeScan } from '@/lib/store/unknown-scan-store';
 import { toast } from 'sonner';
 import { PosLogoutButton } from '@/components/pos/PosLogoutButton';
 import { PosViewModeSwitch } from '@/components/pos/PosViewModeSwitch';
-import { PosRefreshButton } from '@/components/pos/PosRefreshButton';
 import { PosCountBadge } from '@/components/pos/PosCountBadge';
 import { useDebtorCounts } from '@/lib/pos/debtor-counts';
 import { useAuthStore } from '@/lib/store/auth-store';
@@ -976,8 +976,10 @@ export function PosListLayout({
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(Ctrl+E)</span>
           </button>
 
-          <button 
+          {/* one button (owner 2026-12-10): items in the bill = hold it; empty bill = the held bills + online orders to collect */}
+          <button
             type="button"
+            data-testid="pos-held-btn"
             onClick={() => {
               if (cart.items.length > 0) {
                 cart.holdBill();
@@ -985,13 +987,16 @@ export function PosListLayout({
               } else {
                 onOpenHoldBills();
               }
-            }} 
-            title="พักบิลปัจจุบัน / ดูบิลพักเมื่อตะกร้าว่าง (Ctrl+P)"
-            className="flex items-center gap-1.5 bg-purple-600 hover:bg-purple-700 text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
+            }}
+            title={cart.items.length > 0
+              ? 'พักบิลนี้ไว้ก่อน (F10 / Ctrl+P)'
+              : `เปิดบิลที่พักไว้${heldCount ? ` (${heldCount} บิล)` : ''} และออเดอร์ออนไลน์ที่รอรับเงิน (F10 / Ctrl+P)`}
+            className="relative flex items-center gap-1.5 bg-purple-600 hover:bg-purple-700 text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
           >
-            <ShoppingBag className="hidden xl:block w-4 h-4" />
-            <span>พักบิล</span>
-            <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(Ctrl+P)</span>
+            <PosCountBadge count={heldCount} testId="pos-held-badge" />
+            {cart.items.length > 0 ? <ShoppingBag className="hidden xl:block w-4 h-4" /> : <Clock className="hidden xl:block w-4 h-4" />}
+            <span>{cart.items.length > 0 ? 'พักบิล' : `บิลพัก${onlinePayable ? ` · ออนไลน์ ${onlinePayable}` : ''}`}</span>
+            <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F10)</span>
           </button>
 
           <button
@@ -1006,17 +1011,28 @@ export function PosListLayout({
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F8)</span>
           </button>
 
-          <button 
+          {/* the bill as a picture for the customer (docs/pos-bill-image.md) */}
+          <button
             type="button"
-            data-testid="pos-held-btn"
-            onClick={onOpenHoldBills} 
-            title={`ดูบิลที่พักไว้${heldCount ? ` (${heldCount} บิล)` : ''} และออเดอร์ออนไลน์ที่รอรับเงิน (F10)`}
-            className="relative flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
+            data-testid="pos-bill-image-copy"
+            onClick={() => void copyCartBillImage()}
+            disabled={cart.items.length === 0}
+            className="flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
+            title="คัดลอกรูปบิล (รายการสินค้า ราคา ยอดรวม) ไปวางในแชทลูกค้า"
           >
-            <PosCountBadge count={heldCount} testId="pos-held-badge" />
-            <Clock className="hidden xl:block w-4 h-4" />
-            <span>ดูบิลพัก{onlinePayable ? ` · ออนไลน์ ${onlinePayable}` : ''}</span>
-            <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F10)</span>
+            <ImageIcon className="hidden xl:block w-4 h-4" />
+            <span>รูปบิล</span>
+          </button>
+          <button
+            type="button"
+            data-testid="pos-bill-image-line"
+            onClick={() => void sendCartBillToLine()}
+            disabled={cart.items.length === 0 || !cart.customerId}
+            className="flex items-center gap-1.5 bg-[#06C755] hover:bg-[#05b14c] text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
+            title={cart.customerId ? `ส่งรูปบิลไปที่ LINE ของ ${cart.customerName || 'ลูกค้า'}` : 'ส่งรูปบิลทาง LINE: เลือกลูกค้าสมาชิกก่อน (Ctrl+M)'}
+          >
+            <MessageCircle className="hidden xl:block w-4 h-4" />
+            <span>ส่ง LINE</span>
           </button>
 
           <button 
@@ -1029,8 +1045,6 @@ export function PosListLayout({
             <span>เปิดลิ้นชัก</span>
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F9)</span>
           </button>
-
-          <PosRefreshButton className="min-h-[44px] rounded-lg" clockClassName="hidden 2xl:inline" />
 
           {shiftOpen === false && onOpenShift && (
             <button

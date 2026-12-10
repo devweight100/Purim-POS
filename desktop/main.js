@@ -1,4 +1,5 @@
-const { app, BrowserWindow, ipcMain, globalShortcut, net, Menu, dialog, nativeImage, session } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, net, Menu, dialog, nativeImage, session, clipboard } = require('electron');
+const { copyPngToClipboard } = require('./copy-image');
 const path = require('path');
 const { startUrl, posUrl, appUrl, backOfficeUrl } = require('./start-url');
 const { DESKTOP_SHORTCUTS } = require('./menu-shortcuts');
@@ -551,6 +552,8 @@ function setupAppMenu() {
 // ─────────────────────────────────────────────────────────────
 
 ipcMain.handle('get-app-version', () => app.getVersion());
+// POS "คัดลอกรูปบิล": the bill picture (PNG data URL) onto the system clipboard (copy-image.js)
+ipcMain.handle('copy-image', (_e, dataUrl) => copyPngToClipboard(dataUrl, { clipboard, nativeImage }));
 ipcMain.handle('get-start-info', () => ({ version: app.getVersion(), logPath, gpu: gpuDisabled ? 'off' : 'on' }));
 ipcMain.handle('restart-app', (event, disableGpu) => { restartApp(disableGpu); return true; });
 ipcMain.handle('quit-app', () => { log('[Quit] by user'); app.quit(); return true; });

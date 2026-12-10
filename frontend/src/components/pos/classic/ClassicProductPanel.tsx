@@ -16,7 +16,6 @@ import type { PosController } from '@/lib/pos/use-pos-controller';
 import { PosViewModeSwitch } from '../PosViewModeSwitch';
 import type { Product, ProductUnit } from '@/lib/types';
 import { PosLogoutButton } from '../PosLogoutButton';
-import { PosRefreshButton } from '../PosRefreshButton';
 import { PosCountBadge } from '../PosCountBadge';
 import { PosScannerInput } from '../PosDialogs';
 import { useCartStore } from '@/lib/store/cart-store';
@@ -349,8 +348,6 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
           <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded flex items-center gap-1 font-semibold">
             ⚡ สแกนเนอร์บาร์โค้ดทำงานอัตโนมัติ ไม่ต้องคลิกช่องค้นหา
           </span>
-          {/* F5 รีเฟรชข้อมูล + last sync time (docs/pos-keys-refresh.md) */}
-          <PosRefreshButton size="inline" />
         </div>
       </div>
 

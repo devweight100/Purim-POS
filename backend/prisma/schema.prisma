@@ -1441,6 +1441,22 @@ model CustomerFavoriteProduct {
   @@map("customer_favorite_products")
 }
 
+/// A POS bill picture sent to a member's LINE (docs/pos-bill-image.md). LINE loads the picture from the shop's public
+/// address (signed link), so it is kept 30 days, then removed when the next one is sent.
+model PosBillImage {
+  id          String   @id @default(uuid())
+  customerId  String   @map("customer_id")
+  /// JPEG, about 1120 px wide
+  image       Bytes
+  /// small JPEG for the LINE chat list (LINE allows at most 1 MB)
+  preview     Bytes
+  createdById String?  @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("pos_bill_images")
+}
+
 model LineLinkRequest {
   id          String         @id @default(uuid())
   lineUserId  String         @map("line_user_id")

@@ -132,7 +132,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
   5. **Claims**: `CustomerClaim`, `ClaimInventory`, `ClaimFact`, `ReplacementWarranty`, `ClaimStockAdjustment` (DA numbers, signed base qty)
   6. **Purchasing & AP**: `Supplier`, `PurchaseOrder`, `PurchaseOrderItem`, `PurchaseOrderItemTotal`, `PaymentVoucher`, `PaymentVoucherItem`, `PaymentVoucherDebit`, `SupplierReturnNote`, `SupplierReturnNoteItem`, `SupplierReturnNoteDeduction`
   7. **Finance**: `BankAccount`, `MoneyAccount`, `MoneyTransaction`, `ExpenseCategory`, `Expense`, `RecurringExpense`, `BankReconciliation`
-  8. **LINE Online Shop**: `OnlineShopConfig`, `LineGroup`, `ShopVisitor`, `LineLinkRequest`, `OnlineOrder`, `OnlineOrderItem`, `OnlineOrderLineLog`, `CustomerFavoriteProduct` (`customer_favorite_products`: ♥ per member + product, unique pair; moved to the replacement by `product-replace.ts`)
+  8. **LINE Online Shop**: `OnlineShopConfig`, `LineGroup`, `ShopVisitor`, `LineLinkRequest`, `OnlineOrder`, `OnlineOrderItem`, `OnlineOrderLineLog`, `CustomerFavoriteProduct` (`customer_favorite_products`: ♥ per member + product, unique pair; moved to the replacement by `product-replace.ts`), `PosBillImage` (`pos_bill_images`: POS bill pictures sent to a member's LINE, kept 30 days; `docs/pos-bill-image.md`)
 
 ---
 
@@ -200,6 +200,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
   - **A4 Documents** (`format: 'a4'`): routed through `printViaDriver` in Chromium with `margins: { marginType: 'none' }` and NO `pageSize` — Electron then sends an A4 media size and Chromium ignores the CSS `@page` size, so only A4 documents may use it.
   - **Barcode Stickers** (`format: 'label'` + `label: { widthMm, heightMm, dpi, render }`, desktop with `printCapabilities.labelPages >= 1`): `label-print.js` / `label-printer.js` print one page per sticker row with an explicit custom `pageSize` in microns (default: each row as a 1-bit picture at 203 dpi). Old desktop apps get the Windows dialog instead (`docs/barcode-label-printing.md`).
 - **Keyboard focus (`desktop/focus-keeper.js`)**: after a print / drawer job, when a hidden app window took it, or when the page inside the POS window lost it, the keyboard goes back to the POS page (never taken from another program except within 3 s after the app's own job); IPC `ensure-page-focus`; `[Focus]` log lines (`docs/pos-scan-window-focus.md`).
+- **Bill picture to the clipboard (`desktop/copy-image.js`)**: IPC `copy-image` / `electronAPI.copyImage(dataUrl)`, PNG only, Electron `clipboard.writeImage` (client PCs on http cannot use the browser clipboard; `docs/pos-bill-image.md`).
 - **Important**: Any edit inside `desktop/` requires the shop owner to reinstall the client setup on every POS PC. Prefer solving features in `frontend/` / `backend/` whenever possible.
 
 ---
@@ -222,6 +223,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 - **Latest Git tag on `origin`**: `v1.5.20` → **Next release tag**: `v1.5.21` (**`desktop/` change pending: keyboard focus keeper, 2026-12-05 — every POS PC needs the new client**; server update includes additive migrations `20261222000000_online_shop_card_layout`, `20261223000000_pos_change_screen_seconds`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-05`)**:
+  - `2026-12-10`: POS one hold-bill button (list layout), refresh button removed (F5 stays), "รูปบิล" copies the bill as a PNG (`BillImageCard`, `lib/clipboard-image.ts`, desktop `copy-image.js`) and "ส่ง LINE" pushes it to the member's linked LINE accounts (`PosBillLineService`, signed `/api/public/shop/bill/<id>.jpg`, table `pos_bill_images`; `docs/pos-bill-image.md`).
   - `2026-12-10`: the POS list layout shows the owner's rainbow "P" top left and in the empty bill (`PosShopLogo` → `public/brand/purim-logo.png`, now 512 px; `docs/app-icon.md`).
   - `2026-12-10`: staff login (JWT) lasts 30 days instead of 24 h — `STAFF_LOGIN_TTL` in `backend/src/auth/auth.module.ts`, revocation by `tokenVersion` unchanged (`docs/staff-login-session.md`).
   - `2026-12-10`: LINE shop look and layout like the owner's reference shop — home page (banners, popular words, category circles, product rows, newest), product list with category chips, bottom order sheet, ☰ menu, floating bottom menu, light green theme; back-office `/online-shop-home` for banners and words; migration `20261224000000_online_shop_home`; pictures get their own rate-limit budget (`docs/online-shop-home.md`, e2e 67).

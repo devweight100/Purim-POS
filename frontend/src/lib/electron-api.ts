@@ -21,6 +21,8 @@ export interface ElectronAPI {
   kickDrawer?: (options: { printerName?: string; method?: string }) => Promise<{ success?: boolean; printer?: string; output?: string; error?: string } | null>;
   /** desktop 2026-12-05+: the page does not have the keyboard; the app gives it back when that is its to repair */
   ensurePageFocus?: () => Promise<'none' | 'contents' | 'window'>;
+  /** desktop 2026-12-10+: put a PNG (data:image/png;base64 URL) on the system clipboard; false = not an image */
+  copyImage?: (dataUrl: string) => Promise<boolean>;
   getPrinters?: () => Promise<Array<{ name: string; displayName?: string; isDefault?: boolean }>>;
   printSilent?: (options: {
     html: string;

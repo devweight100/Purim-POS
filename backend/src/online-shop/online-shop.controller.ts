@@ -6,6 +6,7 @@ import { RequirePermissions, Roles } from '../auth/roles.decorator';
 import { OnlineShopService, PublicCtx } from './online-shop.service';
 import { LineStaffService } from './line-staff.service';
 import { ShopHomeService } from './shop-home.service';
+import { PosBillLineService } from './pos-bill-line.service';
 import { isPublicRequest } from './public-exposure';
 import { readSession } from './shop-session';
 
@@ -60,6 +61,7 @@ export class OnlineShopPublicController {
   constructor(
     private readonly shop: OnlineShopService,
     private readonly home: ShopHomeService,
+    private readonly bills: PosBillLineService,
   ) {}
 
   @Get('config')
@@ -151,6 +153,20 @@ export class OnlineShopPublicController {
     sendPicture(res, img);
   }
 
+  /** a POS bill picture sent to a member's LINE (signed link; docs/pos-bill-image.md): LINE's servers load it */
+  @Get('bill/:file')
+  async billPicture(@Param('file') file: string, @Query('s') s: string, @Request() req: any, @Res() res: Response) {
+    this.shop.hitPicture(ctxOf(req));
+    const img = await this.bills.picture(file, String(s || ''));
+    if (!img) throw new NotFoundException('ไม่พบรูป');
+    res.setHeader('Content-Type', img.contentType);
+    res.removeHeader('Vary');
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.status(200).end(img.body);
+  }
+
   @Get('qr/:file')
   async qr(@Param('file') file: string, @Query('a') a: string, @Query('s') s: string, @Res() res: Response) {
     const id = String(file || '').replace(/\.png$/, '');
@@ -201,7 +217,22 @@ export class OnlineShopAdminController {
     private readonly shop: OnlineShopService,
     private readonly lineStaff: LineStaffService,
     private readonly home: ShopHomeService,
+    private readonly bills: PosBillLineService,
   ) {}
+
+  /** POS "ส่ง LINE": is this member linked to LINE (docs/pos-bill-image.md) */
+  @RequirePermissions('POS_SELL')
+  @Get('bill-image/status')
+  billImageStatus(@Query('customerId') customerId: string) {
+    return this.bills.status(String(customerId || ''));
+  }
+
+  /** POS "ส่ง LINE": body { customerId, image, preview } (JPEG data URLs drawn by the POS) */
+  @RequirePermissions('POS_SELL')
+  @Post('bill-image/line')
+  billImageLine(@Body() body: any, @Request() req: any) {
+    return this.bills.send(body, req.user);
+  }
 
   @RequirePermissions('POS_SELL')
   @Get('counts')

@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getTerminalId: () => ipcRenderer.sendSync('terminal-id-get'),
   setTerminalId: (id) => ipcRenderer.sendSync('terminal-id-set', id),
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  // POS "คัดลอกรูปบิล": PNG data URL -> system clipboard; resolves false if it is not a PNG
+  copyImage: (dataUrl) => ipcRenderer.invoke('copy-image', dataUrl),
   checkAppUpdate: () => ipcRenderer.invoke('app-update-check'),
   installAppUpdate: () => ipcRenderer.invoke('app-update-install'),
 

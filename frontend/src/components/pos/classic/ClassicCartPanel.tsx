@@ -1,8 +1,9 @@
 'use client';
 
+import { copyCartBillImage, sendCartBillToLine } from '@/lib/pos/bill-image-actions';
 import { toast } from 'sonner';
 import {
-  ShoppingCart, Trash2, Minus, Plus, Tag, PauseCircle, CreditCard, Percent, Coins,
+  ShoppingCart, Trash2, Minus, Plus, Tag, PauseCircle, CreditCard, Percent, Coins, Image as ImageIcon, MessageCircle,
   ShieldAlert, ShieldCheck, Package, ClipboardList,
 } from 'lucide-react';
 import { printCartPickingSlip } from '@/lib/pos/picking';
@@ -81,7 +82,8 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
             </div>
           )}
         </div>
-        <div className="flex items-center gap-btn shrink-0">
+        <div className="flex shrink-0 flex-col items-end gap-2">
+        <div className="flex items-center gap-btn">
           <Button
             size="sm"
             variant="outline"
@@ -110,6 +112,35 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
           >
             {cart.customerName ? 'เปลี่ยน' : 'เลือกลูกค้า'}
           </Button>
+        </div>
+        {/* the bill as a picture for the customer (docs/pos-bill-image.md) */}
+        <div data-testid="pos-bill-image-bar" className="flex items-center gap-btn">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-testid="pos-bill-image-copy"
+            className="h-8 border-slate-300 bg-white text-slate-700 hover:bg-slate-100 font-bold text-xs"
+            disabled={cart.items.length === 0}
+            onClick={() => void copyCartBillImage()}
+            title="คัดลอกรูปบิล (รายการสินค้า ราคา ยอดรวม) ไปวางในแชทลูกค้า"
+          >
+            <ImageIcon className="w-3.5 h-3.5 mr-1" />
+            รูปบิล
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            data-testid="pos-bill-image-line"
+            className="h-8 bg-[#06C755] hover:bg-[#05b14c] text-white font-bold text-xs"
+            disabled={cart.items.length === 0 || !cart.customerId}
+            onClick={() => void sendCartBillToLine()}
+            title={cart.customerId ? `ส่งรูปบิลไปที่ LINE ของ ${cart.customerName || 'ลูกค้า'}` : 'ส่งรูปบิลทาง LINE: เลือกลูกค้าสมาชิกก่อน (Ctrl+M)'}
+          >
+            <MessageCircle className="w-3.5 h-3.5 mr-1" />
+            ส่ง LINE
+          </Button>
+        </div>
         </div>
       </div>
 

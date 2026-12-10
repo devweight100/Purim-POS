@@ -103,8 +103,9 @@ the next load is a full one).
   toast, nothing replaced; online -> unsent bills pushed first, then full catalogue (`fetchProducts({ full })`),
   full customer list (`fetchCustomers({ full })`), settings and shift; toast "รีเฟรชข้อมูลแล้ว HH:MM:SS".
   Cart, held bills and the outbox are never cleared. Works while a dialog is open (never reloads the POS).
-  Button `PosRefreshButton` in the POS top bar (touch) / action bar (list): icon, F5 chip, last catalogue sync time
-  (`lib/sync-status.ts`).
+  The button (`PosRefreshButton`, with the last sync time) was removed on 2026-12-10 at the owner's request
+  ("เอาปุ่มรีเฟรชข้อมูลออกไป"): changes arrive by themselves and F5 still works; the toast shows the time
+  (docs/pos-bill-image.md).
 - F5 elsewhere: the browser reloads; in the desktop app (no F5 in its menu) `ClientDbSync` reloads the page.
 
 ### Tests
