@@ -81,6 +81,10 @@ d('store flow (e2e)', () => {
       await api('post', '/auth/change-password', c.body.access_token, { currentPassword: 'cashier123', newPassword: 'Cash@test99', newPin: '8264' }).expect(201);
       C = (await api('post', '/auth/login', undefined, { username: 'cashier1', password: 'Cash@test99' })).body.access_token;
     });
+    it('a login lasts 30 days (owner 2026-12-10: was 24 h, signed out every day)', async () => {
+      const payload = JSON.parse(Buffer.from(A.split('.')[1], 'base64url').toString());
+      expect(payload.exp - payload.iat).toBe(30 * 24 * 60 * 60);
+    });
     it('cashier cannot change roles', async () => {
       const me = (await api('get', '/auth/me', C)).body;
       await api('patch', `/auth/users/${me.id}`, C, { role: 'ADMIN' }).expect(403);

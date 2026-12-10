@@ -457,6 +457,15 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   - `e2e/layout.ts` skips `data-scroll-x` rows.
 - **Server update + migration only**; no desktop change.
 
+## 2026-12-10 Staff login lasts 30 days instead of 24 h (docs/staff-login-session.md)
+
+- Owner: every PC was signed out once a day.
+- Cause: the JWT expired 24 h after login and nothing renewed it.
+- Now `STAFF_LOGIN_TTL = '30d'` (`backend/src/auth/auth.module.ts`); `JWT_EXPIRES_IN` still overrides it.
+- Password / PIN / role changes and deactivation still end old logins at once (`tokenVersion`).
+- Test: backend e2e checks `exp - iat` = 30 days.
+- Server update only; no migration, no desktop change.
+
 ## Production Readiness Work In Progress
 
 ### Product Data
