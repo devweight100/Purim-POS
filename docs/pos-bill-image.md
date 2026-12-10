@@ -1,4 +1,4 @@
-# POS: one hold-bill button, no refresh button, bill picture (copy / LINE) (2026-12-10)
+# POS: one hold-bill button, no refresh button, bill picture (copy / LINE) with how to pay (2026-12-10)
 
 > "ย้ายปุ่ม พักบิล กับดูบิลพักมาไว้ข้างกัน หรือถ้าใช้ปุ่มเดียวกันได้เลยก็จะดี เอาปุ่ม รีเฟรชข้อมูล ออกไป
 > แล้วอยากให้มีปุ่มที่สามารถคัดลอกบิลเป็นรูปภาพได้ทันทีไม่ต้องมาไล่แคปจอส่งให้ลูกค้า
@@ -64,6 +64,49 @@
 - The picture's numbers come from the POS cart (the server has not seen the bill yet); it is information for the
   customer, the sale itself is still computed by the server at payment.
 
+## 5. How to pay, with the picture (owner, same day)
+> "ตอนที่ส่งทางไลน์ ให้เด้งหน้าต่างให้เลือกวิธีชำระเงินด้วย ... เงินสดเก็บปลายทาง เงินโอน (ให้เลือกบัญชี ถ้าเป็นพร้อมเพย์
+> ก็แนบ qr code ล็อคยอดไปให้ด้วย ถ้าบัญชีที่มี qr code แบบตายตัวก็ให้ส่งรูปคิวอาร์โค้ดนั้นไป หรือถ้าเลขบัญชี ก็ให้บอกเลขบัญชี
+> ธนาคาร และชื่อบัญชีไป) ฟังชั่นนี้ขอให้ใช้ได้กับบิลที่ปิดไปแล้วด้วย หรือปิดเงินเชื่อไปแล้วก็ทำในทำนองเดียวกัน"
+
+Owner's answers (asked first): a fully paid closed bill goes without the dialog, stamped "ชำระแล้ว"; closed-bill buttons
+in the POS history and the back-office bills page; payment details in the bill picture + the QR as its own picture on
+LINE; "รูปบิล" (copy) opens the same dialog and puts the QR inside the copied picture.
+
+- Dialog `components/pos/BillShareDialog.tsx` (store `useBillShare` in `lib/pos/bill-image-actions.ts`), mounted in
+  `PosDialogs` and on the bills page:
+  - amount: the cart's total; a closed credit bill: the debt still owed (`closedBillDue`, re-read from
+    `GET /orders/:id`), with "ชำระแล้ว ฿x" when part was paid;
+  - `1` = "เงินสด เก็บปลายทาง", `2` = "โอนเงิน" + the shop's accounts (`GET /bank-accounts`, ↑/↓). Each account shows
+    what goes with it (`billQrKind`, `shared/src/bill-share.ts`): "QR พร้อมเพย์ ล็อกยอด" (PromptPay ID set: generated
+    with the amount, `PromptPayQr`), "แนบรูป QR ของบัญชี" (the account's uploaded fixed QR), or "แจ้งเลขบัญชี";
+  - Enter = copy / send (focus starts on that button), Esc = close; the last choice is remembered on the PC
+    (`localStorage pos_bill_share_choice`, else transfer to the default account);
+  - the account list scrolls so the buttons stay visible at 1093×614.
+- Picture (`BillImageCard`): a box under the total: COD (amber), transfer (bank badge, bank, account number, account
+  name, amount; QR inside only for copy), paid (green "✓ ชำระเงินแล้ว (<method>)", footer "รูปนี้ไม่ใช่ใบเสร็จรับเงิน").
+  Closed bills show "บิล <number>" and the sale date/time, and their own lines / discounts / total
+  (`orderToBillNote`, via `orderToReceiptData`; returns made later are not taken off).
+- LINE (transfer with a QR): text, bill picture, QR picture (`BillQrCard`: QR 340 px, account, amount). Without a QR:
+  text + bill picture. The text is written by the server (`billShareText`) from the stored account and amount:
+  bank / number / account name, "ยอดที่ต้องชำระ" or "ยอดค้างชำระ ฿x (ชำระแล้ว ฿y)", COD wording, paid wording.
+- `POST /api/online-shop/bill-image/line` also takes `orderId`, `payment { method: COD | TRANSFER | PAID,
+  bankAccountId?, amount? }`, `qr`, `qrPreview`:
+  - cart: amount from the POS (> 0), PAID refused;
+  - closed bill: must be COMPLETED and the member's own; amount = its remaining debt (the POS amount is ignored);
+    nothing owed -> sent as PAID whatever was asked; PAID asked while debt remains -> 400;
+  - TRANSFER needs an existing account; a QR picture only with TRANSFER; the QR is stored as a second
+    `pos_bill_images` row (same signed link, same 30 days);
+  - audit `LINE_SEND_BILL_IMAGE` adds order number, method, amount, account, QR image id.
+- Closed bills:
+  - POS history: two small buttons next to A4 in each row (picture / LINE; the tools menu keeps its 8 items so it
+    still fits 1093×614);
+  - back office bills page: "คัดลอกรูปบิล" / "ส่งรูปบิลทาง LINE" in the row menu, "รูปบิล" / "ส่ง LINE" in the bill
+    dialog;
+  - LINE needs the bill's member (disabled on walk-in bills); voided bills have no buttons.
+- Not recorded as a payment: choosing "โอนเงิน" only tells the customer; the money is still received in the POS /
+  ลูกหนี้ as before.
+
 ## Tests
 - e2e `68-pos-bill-image.spec.ts`: one hold-bill button (hold, then open the held bills), no refresh button, F5 still
   refreshes; bar fits 1366 / 1920 / 1093 with spacing; copy = PNG 1120 px on the clipboard, through a fake desktop
@@ -74,8 +117,15 @@
 - backend e2e "POS ส่ง LINE": status, push to every linked account (not `dev-`), signed picture through the tunnel,
   wrong signature 404, staff route closed to the tunnel, audit log, refusals (no member / not linked / not a picture /
   preview > 1 MB / no https address), LINE quota error, 30-day cleanup.
-- vitest `bill-image-name.test.ts`; desktop `copy-image.test.js`.
+- vitest `bill-image-name.test.ts`; desktop `copy-image.test.js`; shared `bill-share.spec.ts` (methods, QR kind,
+  closed-bill amount, LINE text).
+- Payment choice (section 5): e2e 68 dialog (amount, focus, 3 sizes, Esc), COD picture has no QR, transfer picture's QR
+  decodes (jsQR) to the PromptPay payload with ฿150.00, remembered choice through the desktop bridge, download; LINE
+  transfer = text with the account + bill + QR picture (decoded), account without QR = 2 messages, COD; closed bills:
+  history buttons at 3 sizes, paid bill sent at once ("ชำระครบแล้ว"), credit bill dialog ฿200 (paid ฿100), back-office
+  menu + bill dialog buttons. Backend e2e: COD text, transfer text + QR picture loads, account without QR, refusals
+  (method / account / amount / PAID on a cart / QR without transfer), credit = remaining debt, paid forced, someone
+  else's bill, unknown bill 404, voided bill.
 
 ## Not done
-- Copy / send of a past (paid) bill from history: the owner asked for the bill on the POS screen.
 - The same html2canvas baseline fix for the other PDF / slip captures (they may draw text slightly low too).

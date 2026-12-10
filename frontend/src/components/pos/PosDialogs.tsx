@@ -1,5 +1,6 @@
 'use client';
 
+import { BillShareDialog } from './BillShareDialog';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/lib/utils';
 import { formatQty, parseQty, useAllowDecimalQty } from '@/lib/qty';
@@ -64,6 +65,7 @@ export function PosDialogs({ pos }: { pos: PosController }) {
       />
       <PosStartDialog />
       <DeliveryNoteDialog />
+      <BillShareDialog />
       <BarcodeScanModal open={d.showBarcodeScan} onOpenChange={d.setShowBarcodeScan} />
       <OrderHistoryModal
         open={d.showOrderHistoryModal}

@@ -69,6 +69,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 | `public-exposure.ts` | Allowlist of paths permitted through Cloudflare Tunnel (`/shop`, `/api/public/shop/*`, `/api/public/line/webhook`); `classifyRequest` = lan / shop / staff |
 | `cf-access.ts` | Staff remote access: Cloudflare Access JWT rules (RS256 via injected verifier, iss/aud/exp/nbf, allowed e-mails), key cache, Thai 403 page |
 | `promptpay.ts` | EMVCo PromptPay QR payload + CRC16 generation with locked amount |
+| `bill-share.ts` | Bill picture payment choice (COD / TRANSFER / PAID), which QR goes with an account (`billQrKind`), what a closed bill still owes (`closedBillDue`), LINE text (`billShareText`); docs/pos-bill-image.md §5 |
 | `receipt-options.ts` | Receipt & slip header/footer/visibility settings normalization |
 | `thai-banks.ts` | Thai bank codes, colours, and bank logo validation |
 | `option-sort.ts` | Picker order for data dropdowns (`compareOptions` / `sortOptions` / `sortByName`: date ↑, document number, then numbers → ก-ฮ → A-Z; docs/searchable-pickers.md) |
@@ -223,6 +224,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 - **Latest Git tag on `origin`**: `v1.5.20` → **Next release tag**: `v1.5.21` (**`desktop/` change pending: keyboard focus keeper, 2026-12-05 — every POS PC needs the new client**; server update includes additive migrations `20261222000000_online_shop_card_layout`, `20261223000000_pos_change_screen_seconds`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-05`)**:
+  - `2026-12-10`: bill picture payment dialog (`BillShareDialog`, `shared/src/bill-share.ts`): cash on delivery / transfer with the account's PromptPay QR (amount locked), fixed QR or number; also for closed bills (POS history, back-office bills page; paid = stamped, credit = remaining debt; `docs/pos-bill-image.md` §5).
   - `2026-12-10`: POS one hold-bill button (list layout), refresh button removed (F5 stays), "รูปบิล" copies the bill as a PNG (`BillImageCard`, `lib/clipboard-image.ts`, desktop `copy-image.js`) and "ส่ง LINE" pushes it to the member's linked LINE accounts (`PosBillLineService`, signed `/api/public/shop/bill/<id>.jpg`, table `pos_bill_images`; `docs/pos-bill-image.md`).
   - `2026-12-10`: the POS list layout shows the owner's rainbow "P" top left and in the empty bill (`PosShopLogo` → `public/brand/purim-logo.png`, now 512 px; `docs/app-icon.md`).
   - `2026-12-10`: staff login (JWT) lasts 30 days instead of 24 h — `STAFF_LOGIN_TTL` in `backend/src/auth/auth.module.ts`, revocation by `tokenVersion` unchanged (`docs/staff-login-session.md`).

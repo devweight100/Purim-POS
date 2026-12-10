@@ -1,6 +1,6 @@
 'use client';
 
-import { copyCartBillImage, sendCartBillToLine } from '@/lib/pos/bill-image-actions';
+import { startCartBillShare } from '@/lib/pos/bill-image-actions';
 import { toast } from 'sonner';
 import {
   ShoppingCart, Trash2, Minus, Plus, Tag, PauseCircle, CreditCard, Percent, Coins, Image as ImageIcon, MessageCircle,
@@ -122,7 +122,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
             data-testid="pos-bill-image-copy"
             className="h-8 border-slate-300 bg-white text-slate-700 hover:bg-slate-100 font-bold text-xs"
             disabled={cart.items.length === 0}
-            onClick={() => void copyCartBillImage()}
+            onClick={() => void startCartBillShare('copy')}
             title="คัดลอกรูปบิล (รายการสินค้า ราคา ยอดรวม) ไปวางในแชทลูกค้า"
           >
             <ImageIcon className="w-3.5 h-3.5 mr-1" />
@@ -134,7 +134,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
             data-testid="pos-bill-image-line"
             className="h-8 bg-[#06C755] hover:bg-[#05b14c] text-white font-bold text-xs"
             disabled={cart.items.length === 0 || !cart.customerId}
-            onClick={() => void sendCartBillToLine()}
+            onClick={() => void startCartBillShare('line')}
             title={cart.customerId ? `ส่งรูปบิลไปที่ LINE ของ ${cart.customerName || 'ลูกค้า'}` : 'ส่งรูปบิลทาง LINE: เลือกลูกค้าสมาชิกก่อน (Ctrl+M)'}
           >
             <MessageCircle className="w-3.5 h-3.5 mr-1" />

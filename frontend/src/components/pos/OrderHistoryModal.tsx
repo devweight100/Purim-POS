@@ -30,8 +30,9 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Clock, Search, Calendar, ChevronDown, FileText, RotateCcw, Ban, AlertTriangle, TrendingUp, Package, CreditCard, Edit3, ClipboardList } from 'lucide-react';
+import { Clock, Search, Calendar, ChevronDown, FileText, RotateCcw, Ban, AlertTriangle, TrendingUp, Package, CreditCard, Edit3, ClipboardList, Image as ImageIcon, MessageCircle } from 'lucide-react';
 import { printOrderPickingSlip } from '@/lib/pos/picking';
+import { startOrderBillShare, type ShareableOrder } from '@/lib/pos/bill-image-actions';
 import { toast } from 'sonner';
 import { addQty } from '@/lib/qty';
 import { useEnterSubmit } from '@/lib/keyboard/enter-submit';
@@ -640,6 +641,32 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
                               <FileText className="w-3.5 h-3.5 text-indigo-600" />
                               <span>A4</span>
                             </button>
+                            {/* bill picture with how to pay (docs/pos-bill-image.md) */}
+                            {!isCancelled && (
+                              <>
+                                <button
+                                  type="button"
+                                  data-testid="pos-history-bill-copy"
+                                  onClick={() => startOrderBillShare('copy', order as ShareableOrder)}
+                                  title="คัดลอกรูปบิล (พร้อมวิธีชำระเงิน) ไปวางในแชทลูกค้า"
+                                  aria-label="คัดลอกรูปบิล"
+                                  className="h-8 w-8 bg-white hover:bg-slate-100 text-indigo-700 border border-slate-300 rounded-lg inline-flex items-center justify-center cursor-pointer"
+                                >
+                                  <ImageIcon className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="pos-history-bill-line"
+                                  disabled={!order.customerId && !order.customer?.id}
+                                  onClick={() => startOrderBillShare('line', order as ShareableOrder)}
+                                  title={order.customerId || order.customer?.id ? 'ส่งรูปบิลไปที่ LINE ของลูกค้าสมาชิกเจ้าของบิล' : 'บิลนี้ไม่ได้ระบุลูกค้าสมาชิก จึงส่ง LINE ไม่ได้'}
+                                  aria-label="ส่งรูปบิลทาง LINE"
+                                  className="h-8 w-8 bg-[#06C755] hover:bg-[#05b14c] text-white rounded-lg inline-flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                  <MessageCircle className="w-4 h-4" />
+                                </button>
+                              </>
+                            )}
                             <DropdownMenu>
                               <DropdownMenuTrigger className="h-8 bg-sky-500 hover:bg-sky-600 text-white font-medium border-none text-sub rounded-lg px-2.5 shadow-sm inline-flex items-center outline-none cursor-pointer">
                                 เครื่องมือ <ChevronDown className="w-3.5 h-3.5 ml-1" />
@@ -680,6 +707,7 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
                                   <ClipboardList className="w-4 h-4 text-muted-foreground" />
                                   <span>พิมพ์ใบจัดของ</span>
                                 </DropdownMenuItem>
+
 
                               {/* 3. Repeat Order */}
                               {!isCancelled && (

@@ -24,7 +24,10 @@ import {
   ChevronsLeft,
   ChevronsRight,
   History,
+  Image as ImageIcon,
+  MessageCircle,
 } from "lucide-react";
+import { startOrderBillShare, type ShareableOrder } from "@/lib/pos/bill-image-actions";
 import { LoadErrorState } from "@/components/common/LoadErrorState";
 import { ROW_NAV_CLASS, useRowNav } from "@/lib/use-row-nav";
 import { isCreditOrderFullyPaid, isOrderCredit, type OrderAction, type OrderRow } from "./order-shared";
@@ -293,6 +296,28 @@ export function OrdersTable({
                               <Printer className="w-4 h-4 mr-2" />
                               พิมพ์สลิปใบเสร็จ 80mm
                             </DropdownMenuItem>
+
+                            {!isVoid && (
+                              <>
+                                <DropdownMenuItem
+                                  data-testid="orders-bill-copy"
+                                  onClick={() => startOrderBillShare('copy', order as ShareableOrder)}
+                                  className="font-medium text-fg py-2 rounded-xl cursor-pointer"
+                                >
+                                  <ImageIcon className="w-4 h-4 mr-2 text-indigo-600" />
+                                  คัดลอกรูปบิล
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  data-testid="orders-bill-line"
+                                  disabled={!order.customerId}
+                                  onClick={() => startOrderBillShare('line', order as ShareableOrder)}
+                                  className="font-medium text-fg py-2 rounded-xl cursor-pointer"
+                                >
+                                  <MessageCircle className="w-4 h-4 mr-2 text-[#06C755]" />
+                                  ส่งรูปบิลทาง LINE
+                                </DropdownMenuItem>
+                              </>
+                            )}
 
                             <DropdownMenuSeparator className="my-1" />
 

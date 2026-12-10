@@ -1,33 +1,61 @@
 'use client';
 
 /**
- * POS "รูปบิล" and "ส่ง LINE" (docs/pos-bill-image.md): the current bill as a picture for the customer.
- * - copy: the picture goes to the clipboard (desktop app / secure page) or is saved as a file;
- * - LINE: the picture goes to every LINE account linked to the bill's member (server: PosBillLineService).
- * Nothing here sells, moves stock, takes a document number or changes the cart.
+ * "รูปบิล" and "ส่ง LINE" (docs/pos-bill-image.md): a bill as a picture for the customer, with how to pay it.
+ * - the current cart, or a closed bill (POS history, back-office bills page);
+ * - a bill still to pay (the cart, a credit bill with debt left) opens the payment dialog first (BillShareDialog):
+ *   cash on delivery, or transfer to a shop account (its QR goes with the picture);
+ * - a closed bill with nothing left to pay goes at once, stamped "ชำระแล้ว";
+ * - copy: the picture (QR inside) goes to the clipboard (desktop app / secure page) or is saved as a file;
+ * - LINE: the bill picture (+ the QR picture) goes to every LINE account linked to the member (PosBillLineService).
+ * Nothing here sells, moves stock, takes a document number or changes the cart / the bill.
  */
 import { toast } from 'sonner';
+import { create } from 'zustand';
 import { apiFetch } from '@/lib/api';
 import { useCartStore } from '@/lib/store/cart-store';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { ensureCustomer } from '@/lib/customer-service';
 import { billToDeliveryNote, type DeliveryNoteData } from '@/lib/delivery-note';
+import { DELIVERY_FEE_SKU } from '@/lib/picking-slip';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
 import { blobToDataUrl, copyImageToClipboard } from '@/lib/clipboard-image';
-import { canvasBlob, renderBillCanvas, scaledCanvas } from '@/components/pos/BillImageCard';
+import { isCreditMethod, orderToReceiptData } from '@/lib/receipt-mapper';
+import { orderCustomerName } from '@/lib/order-customer';
+import type { ApiOrderLike } from '@/lib/types';
+import { closedBillDue } from '@shared/bill-share';
+import { canvasBlob, renderBillCanvas, renderQrCanvas, scaledCanvas, type BillImagePayment } from '@/components/pos/BillImageCard';
 import { billImageFileName } from './bill-image-name';
+
+export type BillShareAction = 'copy' | 'line';
+
+/** what the payment dialog works on */
+export interface BillShareContext {
+  action: BillShareAction;
+  data: DeliveryNoteData;
+  customerId: string | null;
+  customerName: string;
+  /** a closed bill */
+  orderId: string | null;
+  /** what the customer is asked to pay */
+  due: number;
+  /** a closed credit bill: already paid on it */
+  paidSoFar: number;
+}
+
+/** the payment dialog (components/pos/BillShareDialog.tsx); null = closed */
+export const useBillShare = create<{ ctx: BillShareContext | null }>(() => ({ ctx: null }));
+export const closeBillShare = () => useBillShare.setState({ ctx: null });
+
+/** a closed bill as the history lists give it */
+export type ShareableOrder = ApiOrderLike & { id: string; customerId?: string | null };
+
+const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
 const cashierName = () => {
   const u = useAuthStore.getState().user;
   return u?.fullName || u?.username || null;
 };
-
-/** the current cart as the picture's data (null + a warning when the bill is empty) */
-function hasItems(): boolean {
-  if (useCartStore.getState().items.length > 0) return true;
-  toast.warning('ยังไม่มีสินค้าในบิล');
-  return false;
-}
 
 async function cartBillData(): Promise<DeliveryNoteData> {
   const cart = useCartStore.getState();
@@ -35,49 +63,184 @@ async function cartBillData(): Promise<DeliveryNoteData> {
   return billToDeliveryNote(cart, { source: 'cart', reference: '', customer, cashierName: cashierName() });
 }
 
-/** "รูปบิล": copy the picture of the current bill (or save it when this page cannot copy images). */
-export async function copyCartBillImage() {
-  if (!hasItems()) return;
-  const id = toast.loading('กำลังสร้างรูปบิล...');
-  // started at once and handed over as a promise: the clipboard write stays inside the click (Safari)
-  const png = (async () => canvasBlob(await renderBillCanvas(await cartBillData(), loadStoreSettings()), 'image/png'))();
+/** A closed bill -> the picture's data (its own lines, discounts and total). */
+export function orderToBillNote(order: ApiOrderLike): DeliveryNoteData {
+  const r = orderToReceiptData(order);
+  const items = r.items as (typeof r.items[number] & { sku?: string })[];
+  const isFee = (i: { sku?: string }) => i.sku === DELIVERY_FEE_SKU;
+  const lines = items.filter((i) => !isFee(i)).map((i) => ({
+    name: i.name,
+    quantity: i.quantity,
+    unitName: i.unitName,
+    unitPrice: i.unitPrice,
+    discount: round2(i.discountAmount || 0),
+    discountNote: i.discountNote,
+    lineTotal: i.lineTotal,
+    note: i.itemNote,
+  }));
+  const fees = items.filter(isFee);
+  return {
+    source: 'order',
+    reference: r.orderNumber,
+    printedAt: r.createdAt,
+    customerName: r.customerName || null,
+    phone: null,
+    address: null,
+    note: r.note || null,
+    lines,
+    goodsTotal: round2(lines.reduce((s, l) => s + l.lineTotal, 0)),
+    billDiscount: round2(r.billDiscountAmount || 0),
+    pointsDiscount: round2(r.pointsDiscountAmount || 0),
+    claimDiscount: round2(r.claimDiscountAmount || 0),
+    deliveryFee: fees.length ? round2(fees.reduce((s, i) => s + i.lineTotal, 0)) : null,
+    total: round2(r.totalAmount),
+    cashierName: r.userName || null,
+  };
+}
+
+/** LINE: is the member linked (asked before the dialog, so the cashier does not choose for nothing) */
+async function lineLinked(customerId: string, name: string): Promise<boolean> {
+  const id = toast.loading(`กำลังตรวจ LINE ของ ${name}...`);
   try {
-    const r = await copyImageToClipboard(png, billImageFileName());
-    if (r === 'copied') toast.success('คัดลอกรูปบิลแล้ว วาง (Ctrl+V) ในแชทของลูกค้าได้เลย', { id });
-    else toast.success('บันทึกรูปบิลเป็นไฟล์แล้ว (เครื่องนี้คัดลอกรูปลงคลิปบอร์ดไม่ได้: อัปเดตโปรแกรมหน้าร้านเพื่อคัดลอกได้ทันที)', { id, duration: 8000 });
+    const st = await apiFetch<{ linked: number; ready: boolean }>(`/online-shop/bill-image/status?customerId=${encodeURIComponent(customerId)}`);
+    if (!st.linked) {
+      toast.error(`${name} ยังไม่ได้เชื่อม LINE กับร้าน (ให้ลูกค้าเปิดร้านออนไลน์ใน LINE แล้วผูกเบอร์สมาชิกก่อน)`, { id, duration: 8000 });
+      return false;
+    }
+    toast.dismiss(id);
+    return true;
   } catch (e) {
-    toast.error(e instanceof Error ? e.message : 'สร้างรูปบิลไม่สำเร็จ', { id });
+    toast.error(e instanceof Error ? e.message : 'ตรวจ LINE ไม่สำเร็จ', { id, duration: 8000 });
+    return false;
   }
 }
 
-/** "ส่ง LINE": send the picture of the current bill to the bill's member on LINE. */
-export async function sendCartBillToLine() {
-  if (!hasItems()) return;
+/** "รูปบิล" / "ส่ง LINE" of the current cart: the payment dialog. */
+export async function startCartBillShare(action: BillShareAction) {
   const cart = useCartStore.getState();
-  if (!cart.customerId) {
-    toast.warning('เลือกลูกค้าสมาชิกก่อน (Ctrl+M) แล้วจึงส่ง LINE');
+  if (cart.items.length === 0) {
+    toast.warning('ยังไม่มีสินค้าในบิล');
     return;
   }
   const name = cart.customerName || 'ลูกค้า';
-  const id = toast.loading(`กำลังส่งรูปบิลไปที่ LINE ของ ${name}...`);
-  try {
-    const st = await apiFetch<{ linked: number; ready: boolean }>(`/online-shop/bill-image/status?customerId=${encodeURIComponent(cart.customerId)}`);
-    if (!st.linked) {
-      toast.error(`${name} ยังไม่ได้เชื่อม LINE กับร้าน (ให้ลูกค้าเปิดร้านออนไลน์ใน LINE แล้วผูกเบอร์สมาชิกก่อน)`, { id, duration: 8000 });
+  if (action === 'line') {
+    if (!cart.customerId) {
+      toast.warning('เลือกลูกค้าสมาชิกก่อน (Ctrl+M) แล้วจึงส่ง LINE');
       return;
     }
-    const canvas = await renderBillCanvas(await cartBillData(), loadStoreSettings());
-    const [image, preview] = await Promise.all([
-      canvasBlob(canvas, 'image/jpeg', 0.9).then(blobToDataUrl),
-      canvasBlob(scaledCanvas(canvas, 480), 'image/jpeg', 0.8).then(blobToDataUrl),
-    ]);
+    if (!(await lineLinked(cart.customerId, name))) return;
+  }
+  try {
+    const data = await cartBillData();
+    useBillShare.setState({
+      ctx: { action, data, customerId: cart.customerId || null, customerName: data.customerName || name, orderId: null, due: data.total, paidSoFar: 0 },
+    });
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : 'สร้างรูปบิลไม่สำเร็จ');
+  }
+}
+
+const orderCustomerId = (o: ShareableOrder) => o.customerId || (o.customer && typeof o.customer === 'object' ? (o.customer as { id?: string }).id : null) || null;
+
+/**
+ * "รูปบิล" / "ส่ง LINE" of a closed bill: paid -> at once ("ชำระแล้ว"); credit with debt left -> the payment dialog
+ * for what is still owed.
+ */
+export function startOrderBillShare(action: BillShareAction, order: ShareableOrder) {
+  if (order.status && order.status !== 'COMPLETED') {
+    toast.warning('บิลนี้ถูกยกเลิก / คืนเงินแล้ว');
+    return;
+  }
+  const customerId = orderCustomerId(order);
+  const name = orderCustomerName(order as Parameters<typeof orderCustomerName>[0]) || 'ลูกค้า';
+  if (action === 'line' && !customerId) {
+    toast.warning('บิลนี้ไม่ได้ระบุลูกค้าสมาชิก จึงส่ง LINE ไม่ได้ (ใช้ "คัดลอกรูปบิล" แทน)');
+    return;
+  }
+  const credit = (order.payments || []).some((p) => isCreditMethod(p?.method)) || isCreditMethod(order.paymentMethod as string | undefined);
+  if (!credit) {
+    const data = orderToBillNote(order);
+    const paid: BillImagePayment = { method: 'PAID', methodLabel: orderToReceiptData(order).paymentMethod };
+    const ctx: BillShareContext = { action, data, customerId, customerName: data.customerName || name, orderId: order.id, due: 0, paidSoFar: data.total };
+    if (action === 'copy') {
+      void runBillShare(ctx, paid); // the clipboard write starts inside the click
+      return;
+    }
+    void (async () => {
+      if (await lineLinked(customerId!, name)) await runBillShare(ctx, paid);
+    })();
+    return;
+  }
+  void (async () => {
+    if (action === 'line' && !(await lineLinked(customerId!, name))) return;
+    try {
+      // the debt as it is now (the list may be older)
+      const full = await apiFetch<ShareableOrder & { debt?: { remainingAmount: unknown } | null }>(`/orders/${encodeURIComponent(order.id)}`);
+      const data = orderToBillNote(full);
+      const owed = closedBillDue({ totalAmount: data.total, debt: full.debt });
+      const ctx: BillShareContext = { action, data, customerId, customerName: data.customerName || name, orderId: order.id, due: owed.due, paidSoFar: owed.paid };
+      if (owed.due > 0) useBillShare.setState({ ctx });
+      else await runBillShare(ctx, { method: 'PAID', methodLabel: 'เงินเชื่อ ชำระครบแล้ว' });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'โหลดบิลไม่สำเร็จ');
+    }
+  })();
+}
+
+/**
+ * Make the picture(s) and copy / send them. For copy, call it straight from the click (Safari keeps the clipboard
+ * write only inside it). Resolves true when done.
+ */
+export async function runBillShare(ctx: BillShareContext, payment: BillImagePayment): Promise<boolean> {
+  const settings = loadStoreSettings();
+  if (ctx.action === 'copy') {
+    const id = toast.loading('กำลังสร้างรูปบิล...');
+    const png = (async () => canvasBlob(await renderBillCanvas(ctx.data, settings, payment, { qrInline: true }), 'image/png'))();
+    try {
+      const r = await copyImageToClipboard(png, billImageFileName());
+      if (r === 'copied') toast.success('คัดลอกรูปบิลแล้ว วาง (Ctrl+V) ในแชทของลูกค้าได้เลย', { id });
+      else toast.success('บันทึกรูปบิลเป็นไฟล์แล้ว (เครื่องนี้คัดลอกรูปลงคลิปบอร์ดไม่ได้: อัปเดตโปรแกรมหน้าร้านเพื่อคัดลอกได้ทันที)', { id, duration: 8000 });
+      return true;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'สร้างรูปบิลไม่สำเร็จ', { id });
+      return false;
+    }
+  }
+
+  const name = ctx.customerName || 'ลูกค้า';
+  const id = toast.loading(`กำลังส่งรูปบิลไปที่ LINE ของ ${name}...`);
+  try {
+    const jpegs = async (canvas: HTMLCanvasElement) => {
+      const [image, preview] = await Promise.all([
+        canvasBlob(canvas, 'image/jpeg', 0.92).then(blobToDataUrl),
+        canvasBlob(scaledCanvas(canvas, 480), 'image/jpeg', 0.8).then(blobToDataUrl),
+      ]);
+      return { image, preview };
+    };
+    const bill = await jpegs(await renderBillCanvas(ctx.data, settings, payment));
+    const qr = payment.method === 'TRANSFER' && payment.qr !== 'none' ? await jpegs(await renderQrCanvas(settings, payment, ctx.customerName)) : null;
+    const body = {
+      customerId: ctx.customerId,
+      ...bill,
+      ...(ctx.orderId ? { orderId: ctx.orderId } : {}),
+      payment:
+        payment.method === 'PAID'
+          ? { method: 'PAID' }
+          : { method: payment.method, amount: payment.amount, ...(payment.method === 'TRANSFER' ? { bankAccountId: payment.bank.id } : {}) },
+      ...(qr ? { qr: qr.image, qrPreview: qr.preview } : {}),
+    };
     const r = await apiFetch<{ sent: number; recipients: number; message: string | null }>('/online-shop/bill-image/line', {
       method: 'POST',
-      body: JSON.stringify({ customerId: cart.customerId, image, preview }),
+      body: JSON.stringify(body),
     });
-    if (r.sent > 0) toast.success(`ส่งรูปบิลไปที่ LINE ของ ${name} แล้ว${r.recipients > 1 ? ` (${r.sent}/${r.recipients} บัญชี)` : ''}`, { id });
-    else toast.error(r.message || 'ส่ง LINE ไม่สำเร็จ', { id, duration: 8000 });
+    if (r.sent > 0) {
+      toast.success(`ส่งรูปบิลไปที่ LINE ของ ${name} แล้ว${r.recipients > 1 ? ` (${r.sent}/${r.recipients} บัญชี)` : ''}`, { id });
+      return true;
+    }
+    toast.error(r.message || 'ส่ง LINE ไม่สำเร็จ', { id, duration: 8000 });
+    return false;
   } catch (e) {
     toast.error(e instanceof Error ? e.message : 'ส่ง LINE ไม่สำเร็จ', { id, duration: 8000 });
+    return false;
   }
 }

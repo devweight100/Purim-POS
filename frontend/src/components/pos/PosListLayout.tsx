@@ -1,7 +1,7 @@
 'use client';
 
 import { PosShopLogo } from './PosShopLogo';
-import { copyCartBillImage, sendCartBillToLine } from '@/lib/pos/bill-image-actions';
+import { startCartBillShare } from '@/lib/pos/bill-image-actions';
 import { filterPosProducts } from '@/lib/pos/use-product-filter';
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import { useOnlineCounts } from '@/lib/online-orders';
@@ -1015,7 +1015,7 @@ export function PosListLayout({
           <button
             type="button"
             data-testid="pos-bill-image-copy"
-            onClick={() => void copyCartBillImage()}
+            onClick={() => void startCartBillShare('copy')}
             disabled={cart.items.length === 0}
             className="flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
             title="คัดลอกรูปบิล (รายการสินค้า ราคา ยอดรวม) ไปวางในแชทลูกค้า"
@@ -1026,7 +1026,7 @@ export function PosListLayout({
           <button
             type="button"
             data-testid="pos-bill-image-line"
-            onClick={() => void sendCartBillToLine()}
+            onClick={() => void startCartBillShare('line')}
             disabled={cart.items.length === 0 || !cart.customerId}
             className="flex items-center gap-1.5 bg-[#06C755] hover:bg-[#05b14c] text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
             title={cart.customerId ? `ส่งรูปบิลไปที่ LINE ของ ${cart.customerName || 'ลูกค้า'}` : 'ส่งรูปบิลทาง LINE: เลือกลูกค้าสมาชิกก่อน (Ctrl+M)'}

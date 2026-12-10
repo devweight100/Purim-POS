@@ -5511,6 +5511,75 @@ d('store flow (e2e)', () => {
       expect((await api('get', `/online-shop/bill-image/status?customerId=${cust.id}`, C).expect(200)).body).toEqual({ linked: 2, ready: false });
       await db.onlineShopConfig.update({ where: { id: 1 }, data: { publicBaseUrl: 'https://shop.example.com' } });
     });
+
+    it('payment choice: cash on delivery / transfer (account details + its QR picture) for the cart; closed bills: what is still owed, or paid', async () => {
+      const cust = (await api('post', '/customers', A, { name: 'สมาชิกชำระบิล', phone: '0861114444' }).expect(201)).body;
+      const other = (await api('post', '/customers', A, { name: 'สมาชิกคนอื่น', phone: '0861115555' }).expect(201)).body;
+      const U3 = 'U' + 'e5'.repeat(16);
+      await db.shopVisitor.create({ data: { lineUserId: U3, customerId: cust.id } });
+      const pp = (await api('post', '/bank-accounts', A, { bankName: 'ธนาคารกสิกรไทย', accountName: 'บจก. ปุริม พร้อมเพย์', accountNumber: '555-1-11111-1', promptpayType: 'MOBILE', promptpayId: '0899999999' }).expect(201)).body;
+      const plain = (await api('post', '/bank-accounts', A, { bankName: 'ธนาคารไทยพาณิชย์', accountName: 'บจก. ปุริม', accountNumber: '555-2-22222-2' }).expect(201)).body;
+      const pic = { image: jpeg(300), preview: jpeg(30) };
+      const last = () => pushes[pushes.length - 1];
+
+      // the cart, cash on delivery: the amount the POS shows
+      pushes.length = 0;
+      await send(C, { customerId: cust.id, ...pic, payment: { method: 'COD', amount: 1234.5 } }).expect(201);
+      expect(last().messages).toHaveLength(2);
+      expect(last().messages[0].text).toMatch(/^รายการสินค้าในบิลของคุณสมาชิกชำระบิล จาก.+\nยอดที่ต้องชำระ ฿1,234\.50\nวิธีชำระ: เงินสด เก็บเงินปลายทาง \(ชำระตอนรับสินค้า\)$/);
+
+      // transfer to a PromptPay account: the account from the server, then the bill and the QR pictures
+      await send(C, { customerId: cust.id, ...pic, payment: { method: 'TRANSFER', amount: 99, bankAccountId: pp.id }, qr: jpeg(400), qrPreview: jpeg(40) }).expect(201);
+      const [t, bill, qr] = last().messages;
+      expect(t.text).toContain('ธนาคารกสิกรไทย\nเลขที่บัญชี 555-1-11111-1\nชื่อบัญชี บจก. ปุริม พร้อมเพย์');
+      expect(t.text).toContain('ล็อกยอด ฿99.00');
+      expect(bill.type).toBe('image');
+      expect(qr.type).toBe('image');
+      expect(qr.originalContentUrl).not.toBe(bill.originalContentUrl);
+      const got = await request(app.getHttpServer()).get(qr.originalContentUrl.replace('https://shop.example.com', '')).set('cf-ray', 'x').buffer(true).expect(200);
+      expect(got.body.length).toBe(404);
+      const log = await db.auditLog.findFirst({ where: { action: 'LINE_SEND_BILL_IMAGE', entityId: cust.id }, orderBy: { createdAt: 'desc' } });
+      expect(log?.details).toMatchObject({ method: 'TRANSFER', amount: 99, bankAccountId: pp.id, sent: 1 });
+
+      // an account without QR: number and name only
+      await send(C, { customerId: cust.id, ...pic, payment: { method: 'TRANSFER', amount: 50, bankAccountId: plain.id } }).expect(201);
+      expect(last().messages).toHaveLength(2);
+      expect(last().messages[0].text).toContain('เลขที่บัญชี 555-2-22222-2');
+      expect(last().messages[0].text).not.toContain('QR');
+
+      // refused: unknown method / account, no amount, PAID for an open cart, a QR without a transfer
+      await send(C, { customerId: cust.id, ...pic, payment: { method: 'CASH', amount: 10 } }).expect(400);
+      expect((await send(C, { customerId: cust.id, ...pic, payment: { method: 'TRANSFER', amount: 10 } }).expect(400)).body.message).toContain('เลือกบัญชี');
+      await send(C, { customerId: cust.id, ...pic, payment: { method: 'TRANSFER', amount: 10, bankAccountId: cust.id } }).expect(400);
+      await send(C, { customerId: cust.id, ...pic, payment: { method: 'COD', amount: 0 } }).expect(400);
+      await send(C, { customerId: cust.id, ...pic, payment: { method: 'COD', amount: 'x' } }).expect(400);
+      await send(C, { customerId: cust.id, ...pic, payment: { method: 'PAID' } }).expect(400);
+      await send(C, { customerId: cust.id, ...pic, payment: { method: 'COD', amount: 10 }, qr: jpeg(10), qrPreview: jpeg(10) }).expect(400);
+
+      // closed bills
+      const prod = (await api('post', '/products', A, { name: 'สินค้าบิลปิด', unit: 'ชิ้น', basePrice: 120, priceLevel1: 120, costPrice: 1 }).expect(201)).body;
+      await api('post', '/inventory/adjust', A, { productId: prod.id, type: 'ADD', amount: 20, reason: 'e2e' }).expect(201);
+      const sh = (await api('post', '/shifts/open', A, { startingCash: 0, terminalId: 'e2e-term-billshare' }).expect(201)).body.shift;
+      const sell = async (payments: any[], customerId = cust.id, qty = 3) =>
+        (await api('post', '/orders/checkout', A, { clientOrderId: randomUUID(), shiftId: sh.id, customerId, items: [{ productId: prod.id, quantity: qty, unitPrice: 120 }], payments }).expect(201)).body;
+      const credit = await sell([{ method: 'CASH', amount: 60 }, { method: 'CREDIT_DEBT', amount: 300 }]);
+      const paid = await sell([{ method: 'CASH', amount: 360 }]);
+      const others = await sell([{ method: 'CASH', amount: 120 }], other.id, 1);
+
+      // credit: the remaining debt, whatever amount the POS sent
+      await send(C, { customerId: cust.id, ...pic, orderId: credit.id, payment: { method: 'COD', amount: 1 } }).expect(201);
+      expect(last().messages[0].text).toContain(`บิลเลขที่ ${credit.orderNumber}\nยอดค้างชำระ ฿300.00 (ชำระแล้ว ฿60.00)`);
+      expect((await send(C, { customerId: cust.id, ...pic, orderId: credit.id, payment: { method: 'PAID' } }).expect(400)).body.message).toContain('ยอดค้าง');
+      // paid: sent as paid (no QR, no account)
+      await send(C, { customerId: cust.id, ...pic, orderId: paid.id }).expect(201);
+      expect(last().messages[0].text).toContain('บิลนี้ชำระเงินครบแล้ว');
+      await send(C, { customerId: cust.id, ...pic, orderId: paid.id, payment: { method: 'TRANSFER', bankAccountId: pp.id }, qr: jpeg(10), qrPreview: jpeg(10) }).expect(400);
+      // someone else's bill, an unknown one, a voided one
+      expect((await send(C, { customerId: cust.id, ...pic, orderId: others.id }).expect(400)).body.message).toContain('ไม่ใช่ของลูกค้า');
+      await send(C, { customerId: cust.id, ...pic, orderId: randomUUID() }).expect(404);
+      await api('post', `/orders/${paid.id}/void`, A, { reason: 'e2e' }).expect(201);
+      expect((await send(C, { customerId: cust.id, ...pic, orderId: paid.id }).expect(400)).body.message).toContain('ยกเลิก');
+    });
   });
 
 });

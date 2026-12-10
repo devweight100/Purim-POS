@@ -227,7 +227,7 @@ export class OnlineShopAdminController {
     return this.bills.status(String(customerId || ''));
   }
 
-  /** POS "ส่ง LINE": body { customerId, image, preview } (JPEG data URLs drawn by the POS) */
+  /** POS "ส่ง LINE": body { customerId, image, preview, orderId?, payment?, qr?, qrPreview? } (pictures drawn by the POS; see PosBillLineService.send) */
   @RequirePermissions('POS_SELL')
   @Post('bill-image/line')
   billImageLine(@Body() body: any, @Request() req: any) {

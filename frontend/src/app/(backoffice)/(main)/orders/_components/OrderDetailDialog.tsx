@@ -8,7 +8,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Ban, CreditCard, User, Printer, FileText, Edit3, RotateCcw, History, ClipboardList } from "lucide-react";
+import { Ban, CreditCard, User, Printer, FileText, Edit3, RotateCcw, History, ClipboardList, Image as ImageIcon, MessageCircle } from "lucide-react";
+import { startOrderBillShare, type ShareableOrder } from "@/lib/pos/bill-image-actions";
 import { printOrderPickingSlip } from "@/lib/pos/picking";
 import { usePosLevels } from "@/lib/pos/pos-add";
 import type { PriceLevel } from "@shared/price-level";
@@ -238,6 +239,29 @@ export function OrderDetailDialog({
               <div className="flex flex-wrap gap-2">
                 {currentOrder.status !== "VOIDED" && (
                   <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-testid="order-detail-bill-copy"
+                      onClick={() => startOrderBillShare('copy', currentOrder as ShareableOrder)}
+                      title="คัดลอกรูปบิล (พร้อมวิธีชำระเงิน) ไปวางในแชทลูกค้า"
+                      className="border-indigo-300 text-indigo-700 hover:bg-indigo-50"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 mr-1" />
+                      รูปบิล
+                    </Button>
+                    <Button
+                      size="sm"
+                      data-testid="order-detail-bill-line"
+                      disabled={!currentOrder.customerId}
+                      onClick={() => startOrderBillShare('line', currentOrder as ShareableOrder)}
+                      title={currentOrder.customerId ? 'ส่งรูปบิลไปที่ LINE ของลูกค้าสมาชิกเจ้าของบิล' : 'บิลนี้ไม่ได้ระบุลูกค้าสมาชิก'}
+                      className="bg-[#06C755] hover:bg-[#05b14c] text-white"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 mr-1" />
+                      ส่ง LINE
+                    </Button>
+
                     <Button
                       size="sm"
                       variant="outline"

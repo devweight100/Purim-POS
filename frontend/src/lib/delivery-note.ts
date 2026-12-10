@@ -12,7 +12,8 @@ import { cartLineTotal, cartTotals, lineDiscountUnitNote, type CartLineInput } f
 import { DELIVERY_FEE_SKU } from './picking-slip';
 import type { CartItem, HeldBill, PendingClaimItem } from './types';
 
-export type DeliveryNoteSource = 'held' | 'cart' | 'online';
+/** 'order': a closed bill (its picture only, docs/pos-bill-image.md) */
+export type DeliveryNoteSource = 'held' | 'cart' | 'online' | 'order';
 
 export interface DeliveryNoteLine {
   name: string;
@@ -57,7 +58,7 @@ export interface DeliveryNoteData {
 }
 
 export const DELIVERY_NOTE_TITLE = 'บิลส่งของ';
-export const DELIVERY_NOTE_REF_LABEL: Record<DeliveryNoteSource, string> = { held: 'บิลพัก', cart: 'ตะกร้า', online: 'ออเดอร์ออนไลน์' };
+export const DELIVERY_NOTE_REF_LABEL: Record<DeliveryNoteSource, string> = { held: 'บิลพัก', cart: 'ตะกร้า', online: 'ออเดอร์ออนไลน์', order: 'บิลขาย' };
 
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 

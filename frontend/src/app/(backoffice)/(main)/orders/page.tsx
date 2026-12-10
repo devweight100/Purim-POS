@@ -34,6 +34,7 @@ import { isOrderCredit, type OrderRow, type OrderRowItem } from "./_components/o
 import { OrdersTable } from "./_components/OrdersTable";
 import { OrdersToolbar } from "./_components/OrdersToolbar";
 import { OrderDetailDialog } from "./_components/OrderDetailDialog";
+import { BillShareDialog } from "@/components/pos/BillShareDialog";
 import { OrderActionDialogs } from "./_components/OrderActionDialogs";
 import { PageTitleIcon } from '@/components/layout/NavIcon';
 
@@ -647,6 +648,7 @@ export default function OrdersPage() {
       />
 
       {/* 5. Order Detail Dialog */}
+      <BillShareDialog />
       <OrderDetailDialog
         isDetailOpen={isDetailOpen}
         setIsDetailOpen={setIsDetailOpen}

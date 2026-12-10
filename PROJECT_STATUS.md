@@ -473,6 +473,17 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   the sidebar's logo, now rebuilt at 512 px from the owner's original; the "POSPOS by PURIM" text and drawn barcode are gone.
 - Test: e2e 66 checks both logos load. Frontend only.
 
+## 2026-12-10 Bill picture asks how to pay; closed bills too (docs/pos-bill-image.md §5)
+- "รูปบิล" / "ส่ง LINE" open a dialog: เงินสด เก็บปลายทาง, or โอนเงิน to a chosen shop account (PromptPay = QR with the
+  amount locked, fixed QR picture, or the number only). The picture gets a payment box; LINE gets the account in the
+  text and the QR as its own picture; copy puts the QR in the picture.
+- Closed bills: POS history row buttons, back-office bills page menu + bill dialog. Paid = sent at once stamped
+  "ชำระแล้ว"; credit = the remaining debt (server decides the amount for closed bills).
+- Backend: `POST online-shop/bill-image/line` takes `orderId`, `payment`, `qr`; text built by `shared/src/bill-share.ts`.
+  No migration (the QR is another `pos_bill_images` row).
+- Verified: backend e2e 194/194, jest 268, vitest 561, eslint 0 errors, tsc, builds; Playwright 68 + 05/14/21/28/35 (25)
+  and the full suite (see below).
+
 ## 2026-12-10 POS: one hold-bill button, no refresh button, bill picture copy / LINE (docs/pos-bill-image.md)
 
 - List layout: "พักบิล" and "ดูบิลพัก" are one button (items = hold, empty = held bills), like F10 and the touch layout.
