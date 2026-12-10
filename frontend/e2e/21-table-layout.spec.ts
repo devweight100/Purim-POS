@@ -13,7 +13,10 @@ import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 test.describe.configure({ mode: 'serial' });
 
 const TAG = String(Date.now()).slice(-6);
-const LONG = `ท่อพีวีซี ชั้น 8.5 ขนาด 1 นิ้ว ยาว 4 เมตร สีฟ้า ตราช้าง สำหรับงานประปาภายในและภายนอกอาคาร ${TAG}`;
+// The product search also matches barcodes/SKUs by part, so a bare 6-digit TAG can hit another spec's
+// products (their barcodes are built from Date.now digits too); search this lettered name marker instead.
+const MARK = `TL${TAG}`;
+const LONG = `ท่อพีวีซี ชั้น 8.5 ขนาด 1 นิ้ว ยาว 4 เมตร สีฟ้า ตราช้าง สำหรับงานประปาภายในและภายนอกอาคาร ${MARK}`;
 const SUPPLIER = `บริษัท ไทยวัสดุภัณฑ์ อุตสาหกรรม (ประเทศไทย) จำกัด (มหาชน) สำนักงานใหญ่ ${TAG}`;
 const CUSTOMER = `บริษัท ทรัพย์ทวีคูณ คอนสตรัคชั่น แอนด์ เอ็นจิเนียริ่ง จำกัด ${TAG}`;
 const COLLAPSED_KEY = 'purim_sidebar_collapsed';
@@ -64,7 +67,7 @@ for (const collapsed of [false, true]) {
     await login(page, collapsed);
     await page.goto('/products');
     await expect(sidebar(page)).toHaveAttribute('data-collapsed', String(collapsed));
-    await page.getByLabel(/^ค้นหาสินค้า/).fill(TAG);
+    await page.getByLabel(/^ค้นหาสินค้า/).fill(MARK);
     const rows = page.locator('[data-row-nav]');
     await expect(rows).toHaveCount(3);
     const row = rows.filter({ hasText: `${LONG} รุ่น 1` });
