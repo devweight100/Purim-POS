@@ -1,5 +1,6 @@
 'use client';
 
+import { PosShopLogo } from './PosShopLogo';
 import { filterPosProducts } from '@/lib/pos/use-product-filter';
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import { useOnlineCounts } from '@/lib/online-orders';
@@ -410,12 +411,10 @@ export function PosListLayout({
           title="กลับไปเมนูหลัก"
           aria-label="กลับไปเมนูหลัก"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/icon.svg" alt="" className="w-full h-full" draggable={false} />
+          <PosShopLogo size={192} className="w-full h-full bg-white object-contain" />
         </Link>
         ) : (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src="/icon.svg" alt="" className="shrink-0 block w-13 h-13 rounded-xl shadow-sm ring-1 ring-slate-200" draggable={false} />
+          <PosShopLogo size={192} className="shrink-0 block w-13 h-13 rounded-xl bg-white object-contain shadow-sm ring-1 ring-slate-200" />
         )}
       <div className="flex-1 min-w-0 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-center">
         
@@ -686,26 +685,9 @@ export function PosListLayout({
       <div ref={cartListRef} className="flex-1 overflow-y-auto scroll-py-4 bg-white p-3 sm:p-4">
         {cart.items.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-slate-400 min-h-64 py-12">
-            {/* POSPOS Logo Graphic Scanner Placeholder */}
+            {/* empty bill: the shop logo (ตั้งค่า > ข้อมูลร้าน) and how to start */}
             <div className="border-2 border-dashed border-sky-300 rounded-2xl p-8 sm:p-12 flex flex-col items-center justify-center bg-sky-50/40 shadow-sm max-w-lg w-full">
-              <div className="flex items-center gap-2 mb-3">
-                <span className="font-black text-3xl text-slate-800 tracking-wider">POSPOS</span>
-                <span className="text-xs text-sky-600 font-bold bg-sky-100 px-2 py-1 rounded-md">by PURIM</span>
-              </div>
-              <div className="w-64 h-16 bg-white border border-slate-200 rounded-xl flex items-center justify-center gap-1 shadow-sm my-4 px-4">
-                <div className="flex gap-1.5 items-center justify-center w-full">
-                  <div className="w-2 h-12 bg-slate-800" />
-                  <div className="w-1 h-12 bg-slate-800" />
-                  <div className="w-3 h-12 bg-slate-800" />
-                  <div className="w-1.5 h-12 bg-slate-800" />
-                  <div className="w-1 h-12 bg-slate-800" />
-                  <div className="w-4 h-12 bg-slate-800" />
-                  <div className="w-1.5 h-12 bg-slate-800" />
-                  <div className="w-3 h-12 bg-slate-800" />
-                  <div className="w-1 h-12 bg-slate-800" />
-                  <div className="w-2 h-12 bg-slate-800" />
-                </div>
-              </div>
+              <PosShopLogo size={512} className="mb-4 h-36 w-36 rounded-2xl bg-white object-contain shadow-sm ring-1 ring-slate-200" />
               <p className="text-sm text-slate-500 font-semibold text-center">
                 ยิงบาร์โค้ดด้วยเครื่องสแกน หรือค้นหาชื่อสินค้าเพื่อเพิ่มลงรายการ
               </p>

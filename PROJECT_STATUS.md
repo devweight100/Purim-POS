@@ -466,6 +466,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Test: backend e2e checks `exp - iat` = 30 days.
 - Server update only; no migration, no desktop change.
 
+## 2026-12-10 POS shows the shop logo (docs/app-icon.md)
+
+- Owner: replace the purple logo top left and the middle of the screen with the latest logo.
+- POS list layout: top left (back to the menu) and the empty bill now show the logo from ตั้งค่า > ข้อมูลร้าน
+  (`PosShopLogo`, `/app-icon/192` and `/app-icon/512`); the "POSPOS by PURIM" text and drawn barcode are gone.
+- Test: e2e 66 checks both logos load. Frontend only.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

@@ -32,6 +32,18 @@ the phone's home screen. The icon of that shortcut, the browser tab and the inst
     but not `/app-icon`.
   - Showing the logo there too would mean adding `/app-icon/*` to that allow list. The owner did not ask for it.
 
+## POS screen (2026-12-10)
+> "เปลี่ยนโลโก้ บนซ้ายสีม่วง กับตรงกลางจอให้เป็นโลโก้ ล่าสุด"
+
+- The POS list layout (`PosListLayout`, "หน้าจอแบบรายการ") shows the same shop logo through `PosShopLogo`
+  (`frontend/src/components/pos/PosShopLogo.tsx`):
+  - top left, the link back to the back office: `/app-icon/192` (it was the purple `/icon.svg`);
+  - in the middle of an empty bill: `/app-icon/512` (it was the "POSPOS by PURIM" text with a drawn barcode).
+    The hint text under it stays.
+- Both are on white, so any logo reads. If the image fails to load they show `/icon.svg`.
+- A new logo in ตั้งค่า > ข้อมูลร้าน shows on the POS within about 5 minutes (the icon cache), no code change.
+- The touch layout has no logo spot (its top left is the "เมนูหลัก" button); unchanged.
+
 ## For the owner
 - A changed logo shows on new shortcuts within about 5 minutes.
 - A shortcut already on the home screen keeps the icon it was made with. Phones copy the icon once, so delete the
@@ -50,3 +62,5 @@ the phone's home screen. The icon of that shortcut, the browser tab and the inst
   - The login page links `/app-icon/32` and `/app-icon/180`, and the manifest lists the four icons.
   - `/shop` keeps `/icon.svg`.
 - e2e `57-staff-remote-access`: through the staff gateway the icon and manifest load with an Access login, and the icon is 403 without one.
+- e2e `66-app-icon.spec.ts`: the POS list layout shows the two shop logos (`/app-icon/192`, `/app-icon/512`), both
+  loaded, and no "POSPOS" text.
