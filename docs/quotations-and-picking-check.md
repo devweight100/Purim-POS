@@ -97,3 +97,9 @@ icons from 1536 px (was 1280 px) so it stays on one line at 1366x768 with เช
   substitute, photo, Esc, tick; both POS layouts at the 3 sizes; quotation → A4 → convert → order window check with a
   saved substitute; LINE board without SO orders; debtor bubble. `13-keyboard-layout` / `21-table-layout` list the new menu item and
   checks the two new pages at the 3 sizes.
+
+## Editor focus (2026-12-11)
+
+The product / member pickers of `OrderDocEditor` give focus back to the editor's own buttons when they close
+(`finalFocus` on `ProductPicker` / `CustomerPicker`); before, focus landed on the page behind and F2 / Ctrl+S did
+nothing until a click. `ProductPicker` clears its search on each opening (also in the LINE order window).

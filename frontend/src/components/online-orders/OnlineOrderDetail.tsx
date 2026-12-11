@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Check, Plus, Trash2, X, Store, Truck, ShoppingCart, ClipboardList, Hand, LockOpen, Undo2, PackageCheck, MoreHorizontal, Pencil, PlayCircle, Send, CheckCheck, Ban, CircleCheck, ScanLine } from 'lucide-react';
@@ -857,10 +857,19 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
 
 
 /** Add a product line (POS catalogue in memory; price = the unit's retail price, editable after). */
-export function ProductPicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (it: DetailItem) => void }) {
+/** `finalFocus`: where focus goes when the picker closes (inside a parent window, so its keys keep working). */
+type PickerFocus = RefObject<HTMLElement | null>;
+
+export function ProductPicker({ open, onClose, onPick, finalFocus }: { open: boolean; onClose: () => void; onPick: (it: DetailItem) => void; finalFocus?: PickerFocus }) {
   const products = useProductStore((s) => s.products);
   usePosDataDemand({ products: true }, open);
   const [q, setQ] = useState('');
+  // each opening starts with an empty search (the last one's results were still there and could be clicked)
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setQ('');
+  }
   useEffect(() => {
     if (open && products.length === 0) void useProductStore.getState().fetchProducts();
   }, [open, products.length]);
@@ -871,7 +880,7 @@ export function ProductPicker({ open, onClose, onPick }: { open: boolean; onClos
   }, [q, products]);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-w-xl" finalFocus={finalFocus}>
         <DialogHeader><DialogTitle>เพิ่มสินค้าในออเดอร์</DialogTitle></DialogHeader>
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาชื่อ / รหัสสินค้า" aria-label="ค้นหาสินค้า" autoFocus />
         <ul className="max-h-80 overflow-y-auto space-y-1">
@@ -900,7 +909,7 @@ export function ProductPicker({ open, onClose, onPick }: { open: boolean; onClos
 interface CustomerHit { id: string; name: string; phone: string | null; priceLevel?: number; deliveryFee?: number | null }
 
 /** Pick a member (server search) or create one from the order's contact. */
-export function CustomerPicker({ open, onClose, onPick, defaultName, defaultPhone }: { open: boolean; onClose: () => void; onPick: (c: NonNullable<Detail['customer']>) => void; defaultName: string; defaultPhone: string }) {
+export function CustomerPicker({ open, onClose, onPick, defaultName, defaultPhone, finalFocus }: { open: boolean; onClose: () => void; onPick: (c: NonNullable<Detail['customer']>) => void; defaultName: string; defaultPhone: string; finalFocus?: PickerFocus }) {
   const [q, setQ] = useState(defaultPhone);
   const [hits, setHits] = useState<CustomerHit[]>([]);
   const [busy, setBusy] = useState(false);
@@ -929,7 +938,7 @@ export function CustomerPicker({ open, onClose, onPick, defaultName, defaultPhon
   };
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg" finalFocus={finalFocus}>
         <DialogHeader><DialogTitle>เลือกลูกค้าสมาชิก</DialogTitle></DialogHeader>
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ชื่อ / เบอร์โทร" aria-label="ค้นหาลูกค้า" autoFocus />
         <ul className="max-h-72 overflow-y-auto space-y-1">

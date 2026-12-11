@@ -92,6 +92,9 @@ function OrderDocForm({
   const [busy, setBusy] = useState(false);
   const [pick, setPick] = useState<'product' | 'customer' | null>(null);
   const nameRef = useRef<HTMLInputElement | null>(null);
+  // focus goes back into this window after a picker (it went to the page behind; F2 / Ctrl+S stopped working)
+  const addRef = useRef<HTMLButtonElement | null>(null);
+  const memberRef = useRef<HTMLButtonElement | null>(null);
   const [prevInitial, setPrevInitial] = useState(initial);
   if (prevInitial !== initial) {
     setPrevInitial(initial);
@@ -188,7 +191,7 @@ function OrderDocForm({
                 <span className="font-semibold text-slate-700">ลูกค้า</span>
                 {!readOnly && (
                   <div className="flex flex-wrap gap-btn">
-                    <Button size="sm" variant="outline" onClick={() => setPick('customer')} className="gap-1">
+                    <Button ref={memberRef} size="sm" variant="outline" onClick={() => setPick('customer')} className="gap-1">
                       <UserRound className="h-4 w-4" /> {f.customer ? 'เปลี่ยนสมาชิก' : 'เลือกสมาชิก'}
                     </Button>
                     {f.customer && <Button size="sm" variant="outline" onClick={() => set({ customer: null })}>ไม่ใช้สมาชิก</Button>}
@@ -243,7 +246,7 @@ function OrderDocForm({
             <div className="flex flex-wrap items-center justify-between gap-btn">
               <h3 className="font-semibold text-slate-700">รายการสินค้า ({f.items.length})</h3>
               {!readOnly && (
-                <Button data-testid="doc-add-product" variant="outline" onClick={() => setPick('product')} className="gap-1">
+                <Button ref={addRef} data-testid="doc-add-product" variant="outline" onClick={() => setPick('product')} className="gap-1">
                   <Plus className="h-4 w-4" /> เพิ่มสินค้า (F2)
                 </Button>
               )}
@@ -326,6 +329,7 @@ function OrderDocForm({
         <ProductPicker
           open={pick === 'product'}
           onClose={() => setPick(null)}
+          finalFocus={addRef}
           onPick={(it) => {
             const priced = { ...it, unitPrice: priceAtLevel(it, level) };
             priced.total = onlineLineTotal(priced);
@@ -340,6 +344,7 @@ function OrderDocForm({
         <CustomerPicker
           open={pick === 'customer'}
           onClose={() => setPick(null)}
+          finalFocus={memberRef}
           defaultName={f.contactName}
           defaultPhone={f.contactPhone}
           onPick={(c) => {

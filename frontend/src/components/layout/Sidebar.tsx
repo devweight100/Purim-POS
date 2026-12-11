@@ -437,7 +437,7 @@ export function Sidebar() {
             <span className="text-indigo-700 text-[14px] font-bold">{user?.name?.charAt(0)?.toUpperCase() || 'P'}</span>
           </div>
           <div className="min-w-0 flex-1 overflow-hidden">
-            <p className="font-bold text-slate-900 truncate text-[15px]">{user?.name || 'Admin'}</p>
+            <p className="font-bold text-slate-900 truncate text-[15px]" title={user?.name || 'Admin'}>{user?.name || 'Admin'}</p>
             <p className="text-slate-500 truncate text-[12.5px]">{user?.role || 'เจ้าของร้าน'}</p>
           </div>
           {/* in the name row (2026-12-11): a row of its own left the sales menu group no room at 1366x768 */}

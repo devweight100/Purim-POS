@@ -523,7 +523,8 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - **Debtor bubble** on "ลูกหนี้ & ค้างชำระ" in the back-office menu (`/debts/credit-summary` customer count).
 - Migrations (additive): `20261226000000_order_item_line_no`, `20261227000000_quotations_backoffice_orders` (`quotations`, `quotation_items`, `online_orders.source`, `quotation_id`, nullable `line_user_id`).
 - **`desktop/` changed (icon)**: every PC needs the new desktop client from the next release (`v1.5.25`) to show the new icon; the server update alone brings everything else.
-- Verified: VERIFY_PLACEHOLDER
+- Found while taking the screenshots: in the quotation / back-office order editor, focus went to the page behind after a product or member was picked (F2 / Ctrl+S stopped working until a click); the pickers now give focus back to the editor (`finalFocus`) and the product picker starts each opening with an empty search (e2e 71 checks the focus).
+- Verified: frontend tsc clean; eslint 0 errors (75 warnings, as before); vitest 81 files / 576 tests; full Playwright suite 248 passed, 3 skipped, 0 failed (fresh DB, after the layout fixes; specs 13 / 21 / 27 / 64 / 65 / 71 re-run after the last changes — 13 BUG-08 and 15 QR need earlier specs' data and pass in the full run); backend build, jest 273/273, backend e2e 200/200, `prisma migrate diff` empty, desktop `npm test`; server installer compiled with makensis (new icon). BEFORE (e54bb8f) / AFTER screenshots at 1366x768, 1920x1080, 1093x614 checked (not committed). Known, unchanged: the cart row icon buttons on the POS list screen are 4 px apart (`PosListLayout` row actions), the e2e spacing checks are scoped around them. The POS list bottom bar has 2 px left at 1093x614 with the longest held-bill label ("บิลพัก · ออนไลน์ 99"), about 70 px with the usual one.
 
 ## Production Readiness Work In Progress
 

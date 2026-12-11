@@ -241,6 +241,8 @@ test('ใบเสนอราคา -> บิลสั่งของ -> เช
   await picker.getByLabel('ค้นหาสินค้า').fill(P[1].name);
   await picker.getByRole('button', { name: /ชิ้น/ }).first().click();
   await expect(ed.getByTestId('doc-line')).toHaveCount(2);
+  // focus comes back into the editor (it went to the page behind, F2 / Ctrl+S stopped working)
+  await expect(ed.getByTestId('doc-add-product')).toBeFocused();
   await ed.getByLabel(`จำนวน ${P[0].name}`).fill('3');
   await ed.getByLabel(`ราคา ${P[1].name}`).fill('28');
   await expect(ed.getByTestId('doc-totals')).toContainText('88.00');
