@@ -17,7 +17,11 @@ Answers to the questions asked before building:
 
 ## 1. ใบเสนอราคา → บิลสั่งของ
 
-Menus (งานขาย & ลูกค้า): **บิลสั่งของ (คีย์หลังบ้าน)** `/customer-orders` and **ใบเสนอราคา** `/quotations`, both `POS_SELL`.
+Menu (งานขาย & ลูกค้า): one item **ใบเสนอราคา & บิลสั่งของ** (`/quotations`, also current on `/customer-orders`,
+`NavItem.also`) with two tabs on both pages (`components/quotations/OrderDocTabs.tsx`): **ใบเสนอราคา** `/quotations` and
+**บิลสั่งของ (คีย์หลังบ้าน)** `/customer-orders`, both `POS_SELL`. Kept apart from ออเดอร์ออนไลน์ as the owner asked; one
+item, not two, because the sales group had about 1 px to spare at 1366x768 (e2e 27). To make that one item fit,
+ออกจากระบบ moved into the user name row of the sidebar footer and the brand header is 48 px (was 56).
 
 - A **บิลสั่งของ** is an `OnlineOrder` with `source = 'BACKOFFICE'`, no LINE account (`line_user_id` NULL), number `SO…`
   (`shared/src/doc-number.ts` `BACKOFFICE_ORDER`). It is accepted at once (staff agreed the prices) and then follows the
@@ -49,7 +53,8 @@ Menus (งานขาย & ลูกค้า): **บิลสั่งขอ�
 
 One window (`components/picking-check/PickingCheckDialog.tsx`, store `lib/pos/picking-check-store.ts`, pure rules
 `lib/pos/picking-check.ts`):
-- POS: **F6** or the "เช็คของ" button (both layouts) checks the current bill. Back office: "เช็คของ" in the order
+- POS: **F6** or the "เช็คของ" button (both layouts; on the list screen icon-only below 1280 px, the bottom bar has no
+  room for one more label at 1093x614) checks the current bill. Back office: "เช็คของ" in the order
   window of a LINE order or a บิลสั่งของ (accepted and not paid; the picker who holds the order).
 - Lines = the bill's goods (system service lines such as ค่าส่ง `SYS-…` are left out). A scan (SKU, unit / extra /
   pack barcode, Thai-keyboard text converted) counts base units on the first line of that product still short; a
@@ -74,7 +79,9 @@ Hidden when 0.
 
 ## 6. POS ค่าส่ง (F7)
 
-`components/pos/DeliveryFeeDialog.tsx`, `lib/pos/delivery-fee.ts`, button "ค่าส่ง" in both layouts.
+`components/pos/DeliveryFeeDialog.tsx`, `lib/pos/delivery-fee.ts`, button "ค่าส่ง" in both layouts (list screen: next to
+the bill discount "ลด ฿", both are bill amounts; classic: cart header). The list screen's bottom bar shows its button
+icons from 1536 px (was 1280 px) so it stays on one line at 1366x768 with เช็คของ (e2e 64).
 - No member: type the fee for this bill.
 - Member with a fee (`customers.profile.deliveryFee`, the same value the LINE shop and the members page use): filled
   in, editable for this bill only.
@@ -88,5 +95,5 @@ Hidden when 0.
 - backend e2e `store-flow.e2e-spec.ts` "bill lines, POS ค่าส่ง, quotations -> back-office orders".
 - Playwright `71-quotations-picking-check-fee.spec.ts`: F7 walk-in / member / member without fee; F6 scanner scans,
   substitute, photo, Esc, tick; both POS layouts at the 3 sizes; quotation → A4 → convert → order window check with a
-  saved substitute; LINE board without SO orders; debtor bubble. `13-keyboard-layout` lists the new menu items and
+  saved substitute; LINE board without SO orders; debtor bubble. `13-keyboard-layout` / `21-table-layout` list the new menu item and
   checks the two new pages at the 3 sizes.
