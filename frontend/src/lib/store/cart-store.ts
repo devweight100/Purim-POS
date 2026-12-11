@@ -112,6 +112,16 @@ interface CartStore {
   holdBill: (label?: string) => void;
   recallBill: (id: string) => void;
   removeHeldBill: (id: string) => void;
+  /**
+   * POS "ค่าส่ง" (F7, owner 2026-12-11): set the fee line of the bill (the system service product), at `price`. An
+   * existing fee line keeps its place; a new one goes at the end. price <= 0 removes it.
+   */
+  setDeliveryFeeLine: (product: { id: string; sku: string; name: string; unit: string }, price: number) => void;
+  /**
+   * เช็คของ (owner 2026-12-11): the scanned product replaces the line (productId, unitId) at the same place and
+   * quantity, priced at the bill's level ("ใช้ราคาตัวใหม่"). false = the new product has no price.
+   */
+  substituteLine: (productId: string, unitId: string, product: Product, unit?: ProductUnit) => boolean;
 
   // Computed helpers
   getEffectivePrice: (item: CartItem) => number;
@@ -637,10 +647,59 @@ export const useCartStore = create<CartStore>()(persist((set, get) => ({
     }));
   },
 
+  setDeliveryFeeLine: (product, price) => {
+    const fee = Math.round((Number(price) || 0) * 100) / 100;
+    set((state) => {
+      const has = state.items.some((i) => i.productId === product.id);
+      let items: CartItem[];
+      if (fee <= 0) items = state.items.filter((i) => i.productId !== product.id);
+      else if (has) items = state.items.map((i) => (i.productId === product.id ? { ...i, originalPrice: fee, customPrice: null, fixedPrice: true, quantity: 1, discountType: 'none', discountValue: 0 } : i));
+      else {
+        items = [...state.items, {
+          productId: product.id, name: product.name, sku: product.sku, originalPrice: fee, customPrice: null, fixedPrice: true, quantity: 1,
+          unitId: `u-${product.id}-base`, unitName: product.unit || 'ครั้ง', conversionFactor: 1, discountType: 'none', discountValue: 0,
+          discountPerUnit: true, hasVat: true, pricingNote: 'ค่าส่ง',
+        }];
+      }
+      const next = calculateSmartRollupAndPricing(items, state.priceLevel);
+      return { items: next, lastTouched: fee > 0 ? touchLine(state.items, next, product.id, `u-${product.id}-base`, 1) : followTouchedLine(state.lastTouched, state.items, next) };
+    });
+  },
+
   removeHeldBill: (id: string) => {
     set((s) => ({
       heldBills: s.heldBills.filter((b) => b.id !== id),
     }));
+  },
+
+  substituteLine: (productId, unitId, product, unit) => {
+    const selectedUnit = unit || product.units[0];
+    if (!selectedUnit) return false;
+    const levelPrices = unitCandidates(product, selectedUnit);
+    const pick = pickLevelPrice(levelPrices, get().priceLevel);
+    if (!pick) return false;
+    const old = get().items.find((i) => i.productId === productId && i.unitId === unitId);
+    if (!old) return false;
+    set((state) => {
+      const same = state.items.find((i) => i.productId === product.id && i.unitId === selectedUnit.id && i !== old);
+      let raw: CartItem[];
+      if (same) {
+        // the replacement is already on the bill: its line takes the old line's quantity
+        raw = state.items
+          .filter((i) => i !== old)
+          .map((i) => (i === same ? { ...i, quantity: addQty(i.quantity, old.quantity) } : i));
+      } else {
+        const line: CartItem = {
+          productId: product.id, name: product.name, sku: product.sku, originalPrice: pick.price, customPrice: null,
+          quantity: old.quantity, levelPrices, priceLevel: pick.level, unitId: selectedUnit.id, unitName: selectedUnit.unitName,
+          conversionFactor: selectedUnit.factor, discountType: 'none', discountValue: 0, discountPerUnit: true, hasVat: product.hasVat,
+        };
+        raw = state.items.map((i) => (i === old ? line : i));
+      }
+      const items = calculateSmartRollupAndPricing(raw, state.priceLevel);
+      return { items, lastTouched: touchLine(state.items, items, product.id, selectedUnit.id, selectedUnit.factor || 1) };
+    });
+    return true;
   },
 
   // --- Computed helpers ---

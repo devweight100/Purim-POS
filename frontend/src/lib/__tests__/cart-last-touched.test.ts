@@ -8,7 +8,7 @@ vi.mock('@/lib/store-settings-storage', () => ({
 
 import { useCartStore } from '@/lib/store/cart-store';
 import { useProductStore } from '@/lib/store/product-store';
-import { cartLineKey, findTouchedLine } from '@/lib/store/cart-last-touched';
+import { cartLineKey, findTouchedLine, followTouchedLine } from '@/lib/store/cart-last-touched';
 
 const cart = () => useCartStore.getState();
 const last = () => cart().lastTouched;
@@ -98,15 +98,20 @@ describe('last touched cart line', () => {
     expect(lastKey()).toBe(cartLineKey(line));
   });
 
-  it('follows the line when lines are reordered (a discounted line moves to the top)', () => {
+  it('follows the line when lines are reordered', () => {
     cart().addItem(product('a'));
     cart().addItem(product('b'));
     cart().setItemDiscount('b', 'baht', 1, 'u-b-base');
-    cart().addItem(product('a')); // rollup puts the discounted b first
-    expect(cart().items[0].productId).toBe('b');
+    cart().addItem(product('a'));
+    // owner 2026-12-11: a discounted line keeps its place (it used to jump to the top, docs/order-item-line-order.md)
+    expect(cart().items.map((i) => i.productId)).toEqual(['a', 'b']);
     expect(lastKey()).toBe('a-u-a-base');
     cart().removeItem('b', 'u-b-base');
     expect(lastKey()).toBe('a-u-a-base');
+    // lines in another order: the touched line is still found
+    cart().addItem(product('b'));
+    const items = cart().items;
+    expect(followTouchedLine({ productId: 'a', unitId: 'u-a-base' } as never, items, [...items].reverse())).toMatchObject({ productId: 'a', unitId: 'u-a-base' });
   });
 
   it('is cleared when that line is removed (also by quantity 0), kept when another line is removed', () => {

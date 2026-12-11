@@ -511,6 +511,19 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   PCs needs the new desktop app; until then the picture is saved as a file.
 - Tests: e2e 68 (new), 17 / 30 / 64 adjusted; backend e2e "POS ส่ง LINE"; vitest; desktop `copy-image.test.js`.
 
+## 2026-12-11 Quotations -> back-office orders, picking check, POS ค่าส่ง, bill line order, rainbow P icon, debtor bubble (docs/quotations-and-picking-check.md, docs/order-item-line-order.md, docs/app-icon.md)
+
+- **ใบเสนอราคา** (`/quotations`, module `backend/src/quotations`, `QT…`): customer / contact, รับเอง or ร้านไปส่ง + ค่าส่ง, lines at the customer's level price (editable), ยืนราคาถึง, note; A4 print (`QuotationPrint.tsx`, fixed A4 frame); "เปลี่ยนเป็นบิลสั่งของ" makes a back-office order at the quoted prices (audit `QUOTATION_CONVERT` / `QUOTATION_CANCEL`).
+- **บิลสั่งของ (คีย์หลังบ้าน)** (`/customer-orders`, `SO…`): `OnlineOrder` with `source = 'BACKOFFICE'`, no LINE account, accepted at once, then the LINE-order steps and window (`OrdersBoard source`); LINE board / counts filter `?source=`; no LINE texts or messages for it; "สร้างบิลสั่งของ" directly (`POST /online-shop/backoffice-orders`).
+- **เช็คของตามใบจัดของ** (POS F6 + button in both layouts; "เช็คของ" in the order window of LINE / back-office orders): scans count base units per line, ticks for goods without a barcode, "เกิน" warning; a product not on the bill opens "ไม่ตรงกับใบจัดของ": 1 = replace a chosen line with it at the new product's price (cart `substituteLine` / order PATCH), 2 = photos of a chosen line, Esc closes only the alert; scanner-speed keys never pick a choice; POS scans go to the check while it is open.
+- **POS ค่าส่ง** (F7 + button): member's fee by default (this bill only), member without a fee sets it first (saved on the member), walk-in typed; one `SYS-DELIVERY-FEE` line at the end, changed in place.
+- **Bill lines keep their order** (owner: ค่าส่ง jumped to the first line): the cart re-pricing kept own-price lines first (fixed in `cart-pricing.ts`); `order_items` had no order column (additive migration `20261226000000_order_item_line_no`, every bill read orders by it; old bills NULL).
+- **Rainbow P icon everywhere**: web icons (`/app-icon/*`, favicon, icon.svg, PWA PNGs; the shop logo setting no longer changes the icon), desktop app (`desktop/build/icon.ico`, window icon, installer icons) and the server installer / control panel.
+- **Debtor bubble** on "ลูกหนี้ & ค้างชำระ" in the back-office menu (`/debts/credit-summary` customer count).
+- Migrations (additive): `20261226000000_order_item_line_no`, `20261227000000_quotations_backoffice_orders` (`quotations`, `quotation_items`, `online_orders.source`, `quotation_id`, nullable `line_user_id`).
+- **`desktop/` changed (icon)**: every PC needs the new desktop client from the next release (`v1.5.25`) to show the new icon; the server update alone brings everything else.
+- Verified: VERIFY_PLACEHOLDER
+
 ## Production Readiness Work In Progress
 
 ### Product Data

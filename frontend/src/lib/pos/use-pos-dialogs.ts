@@ -7,6 +7,8 @@ import type { CartItem, Product } from '@/lib/types';
 import type { Customer } from '@/lib/customer-service';
 import { usePosStart } from './pos-add';
 import { useDeliveryNote } from './delivery-note-store';
+import { useDeliveryFeeDialog } from './delivery-fee';
+import { usePickingCheck } from './picking-check-store';
 
 const EMPTY_CART_PAY_WARNING = 'ไม่มีสินค้าในตะกร้า ไม่สามารถชำระเงินได้';
 
@@ -55,16 +57,19 @@ export function usePosDialogs() {
   const startOpen = usePosStart((s) => s.open);
   // บิลส่งของ preview (lib/pos/delivery-note-store.ts)
   const deliveryNoteOpen = useDeliveryNote((s) => !!s.data);
+  // ค่าส่ง (F7) and เช็คของ (F6) windows (lib/pos/delivery-fee.ts, lib/pos/picking-check-store.ts)
+  const deliveryFeeOpen = useDeliveryFeeDialog((s) => s.open);
+  const pickingCheckOpen = usePickingCheck((s) => !!s.session);
 
   /** Every POS dialog except the start-of-bill dialog (it opens by itself on a new empty bill, use-pos-controller.ts). */
   const otherDialogOpen =
-    scanBlocked || deliveryNoteOpen || !!qtyEditItem || showDebtCollectModal || showCashDrawerModal ||
+    scanBlocked || deliveryNoteOpen || deliveryFeeOpen || pickingCheckOpen || !!qtyEditItem || showDebtCollectModal || showCashDrawerModal ||
     showUnitModal || showRedeemModal || showBarcodeScan || showBillDiscount ||
     !!priceEditItem || showOrderHistoryModal || showCustomerStockModal || !!claimTargetItem;
 
   /** A click on empty space re-focuses the hidden scanner input unless one of these is open. */
   const focusClickBlocked =
-    scanBlocked || startOpen || deliveryNoteOpen || !!qtyEditItem || showDebtCollectModal || showCashDrawerModal ||
+    scanBlocked || startOpen || deliveryNoteOpen || deliveryFeeOpen || pickingCheckOpen || !!qtyEditItem || showDebtCollectModal || showCashDrawerModal ||
     showUnitModal || showRedeemModal || showBarcodeScan || showBillDiscount;
 
   /** Page shortcuts are off while any of these is open (the dialog handles its own keys). */

@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { useCartStore } from '@/lib/store/cart-store';
 import { useShiftStore } from '@/lib/store/shift-store';
 import { sellableProducts, useProductStore } from '@/lib/store/product-store';
+import { usePickingCheck } from './picking-check-store';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { useCustomerById } from '@/lib/customer-service';
 import { notePosOpened } from '@/lib/pos-data-policy';
@@ -166,10 +167,12 @@ export function usePosController(variant: PosVariant) {
 
   /** routeScan below; the scan box needs it before it is declared (set after every render) */
   const routeRef = useRef<(code: string, tries?: number) => void>(() => undefined);
+  const pickingCheckOpen = usePickingCheck((s) => !!s.session);
   const scanner = usePosScanner({
     variant,
     products,
-    blocked: dialogs.scanBlocked,
+    // เช็คของ open: the scan box's scans go to the check (routeScan), not to the cart
+    blocked: dialogs.scanBlocked || pickingCheckOpen,
     onProductAdded: () => filter.setSearchQuery(''),
     // the scan box took a scan while a dialog is open: routed like a scan anywhere else, never dropped silently
     onBlockedScan: (code) => routeRef.current(code),
@@ -275,6 +278,12 @@ export function usePosController(variant: PosVariant) {
    * - else the add-to-cart flow of the layout on screen.
    */
   const routeScan = (code: string, tries = 0) => {
+    // เช็คของ (F6) open: every scan is checked against the bill, never added to it (owner 2026-12-11)
+    const check = usePickingCheck.getState();
+    if (check.session) {
+      check.scan(code);
+      return;
+    }
     if (isPaymentOpen()) {
       const finishSale = currentSaleSuccessFinisher();
       if (!finishSale) {

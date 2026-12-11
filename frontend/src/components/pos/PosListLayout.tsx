@@ -15,7 +15,7 @@ import { getProductAvailableUnits, getDefaultSelectedUnit } from '@/lib/product-
 import { 
   Grid, Calculator, ChevronDown, Edit3, Trash2, 
   Clock, User, ShoppingBag, ScanLine, StickyNote, Coins, Image as ImageIcon, MessageCircle,
-  ShieldCheck, ShieldAlert, Package, ArrowLeft, LogIn, LogOut, ClipboardList, CreditCard, X
+  ShieldCheck, ShieldAlert, Package, ArrowLeft, LogIn, LogOut, ClipboardList, CreditCard, X, Truck
 } from 'lucide-react';
 import { printCartPickingSlip } from '@/lib/pos/picking';
 import { formatCurrency, formatNumber } from '@/lib/utils';
@@ -41,6 +41,8 @@ import { addToCart } from '@/lib/pos/pos-add';
 import { LineLevelNote, PosLevelControl } from '@/components/pos/PosLevelControl';
 import { shownUnitPrice } from '@/lib/pos/price-level';
 import { refocusAfterScan, registerScanBox, registerScanHandler } from '@/lib/pos/scan-burst';
+import { openCartPickingCheck } from '@/lib/pos/picking-check-store';
+import { useDeliveryFeeDialog } from '@/lib/pos/delivery-fee';
 
 interface PosListLayoutProps {
   viewMode: 'touch_screen' | 'list_view';
@@ -1009,6 +1011,31 @@ export function PosListLayout({
             <ClipboardList className="hidden xl:block w-4 h-4" />
             <span>ใบจัดของ</span>
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F8)</span>
+          </button>
+
+          {/* scan the goods against the bill (owner 2026-12-11, docs/quotations-and-picking-check.md) */}
+          <button
+            type="button"
+            data-testid="pos-picking-check-btn"
+            onClick={() => openCartPickingCheck()}
+            disabled={cart.items.length === 0}
+            className="flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
+            title="เช็คของ: ยิงสินค้าเทียบกับรายการในบิล (F6)"
+          >
+            <ScanLine className="hidden xl:block w-4 h-4" />
+            <span>เช็คของ</span>
+            <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F6)</span>
+          </button>
+          <button
+            type="button"
+            data-testid="pos-delivery-fee-btn"
+            onClick={() => useDeliveryFeeDialog.getState().setOpen(true)}
+            className="flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
+            title="ใส่ค่าส่งในบิล — สมาชิกใช้ค่าส่งของสมาชิกเป็นค่าเริ่มต้น (F7)"
+          >
+            <Truck className="hidden xl:block w-4 h-4" />
+            <span>ค่าส่ง</span>
+            <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F7)</span>
           </button>
 
           {/* the bill as a picture for the customer (docs/pos-bill-image.md) */}

@@ -25,6 +25,8 @@ import { PosDebtSelectModal } from './PosDebtSelectModal';
 import { ItemClaimModal } from './ItemClaimModal';
 import { CustomerClaimStockModal } from './CustomerClaimStockModal';
 import { addToCart } from '@/lib/pos/pos-add';
+import { DeliveryFeeDialog } from './DeliveryFeeDialog';
+import { PickingCheckDialog } from '@/components/picking-check/PickingCheckDialog';
 
 /** Every dialog of a POS sales screen (/pos). */
 export function PosDialogs({ pos }: { pos: PosController }) {
@@ -66,6 +68,8 @@ export function PosDialogs({ pos }: { pos: PosController }) {
       />
       <PosStartDialog />
       <DeliveryNoteDialog />
+      <DeliveryFeeDialog onClosed={() => scanner.focusScanner(20)} />
+      <PickingCheckDialog onClosed={() => scanner.focusScanner(20)} />
       <BillShareDialog />
       <LineLinkQrDialog />
       <BarcodeScanModal open={d.showBarcodeScan} onOpenChange={d.setShowBarcodeScan} />

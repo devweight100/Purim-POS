@@ -13,6 +13,8 @@ import { printCartPickingSlip } from './picking';
 import { openCartDeliveryNote } from './delivery-note-actions';
 import { refreshPosData } from './pos-refresh';
 import { usePosStart } from './pos-add';
+import { useDeliveryFeeDialog } from './delivery-fee';
+import { openCartPickingCheck } from './picking-check-store';
 
 const EMPTY_CART_WARNING = 'ยังไม่มีสินค้าในตะกร้า';
 
@@ -41,7 +43,7 @@ function keyIs(e: KeyboardEvent, code: string, key: string) {
  * Page shortcuts of the POS screens:
  * F2 quantity, F3 item discount (empty cart: left to the global document search), F4 price,
  * arrows select a row, Delete removes it, +/- change its quantity, F9 cash drawer,
- * F8 picking slip (ใบจัดของ) of the cart, Shift+F8 delivery note (บิลส่งของ) of the cart, F10 / Ctrl+P / Ctrl+Shift+P hold bill or held bills, F12 payment, Ctrl+H history,
+ * F6 picking check (เช็คของ) of the bill, F7 ค่าส่ง (delivery fee line), F8 picking slip (ใบจัดของ) of the cart, Shift+F8 delivery note (บิลส่งของ) of the cart, F10 / Ctrl+P / Ctrl+Shift+P hold bill or held bills, F12 payment, Ctrl+H history,
  * Ctrl+M member, Ctrl+E clear cart, F5 รีเฟรชข้อมูล (catalogue, customers, settings; cart / held bills / outbox kept;
  * also while a dialog is open, so F5 never reloads the POS page).
  *
@@ -141,6 +143,19 @@ export function usePosKeyboard({ dialogs, selection, scannerInputRef }: PosKeybo
         e.preventDefault();
         useCartStore.getState().updateQuantity(target.productId, subQty(target.quantity, 1), target.unitId);
       }
+    } else if (keyIs(e, 'F7', 'f7') && !e.ctrlKey && !e.altKey) {
+      // ค่าส่ง of the bill (member's fee by default; owner 2026-12-11)
+      e.preventDefault();
+      if (!e.repeat) useDeliveryFeeDialog.getState().setOpen(true);
+    } else if (keyIs(e, 'F6', 'f6') && !e.ctrlKey && !e.altKey) {
+      // เช็คของ: scan the goods against the bill (owner 2026-12-11)
+      e.preventDefault();
+      if (e.repeat) return;
+      if (items.length === 0) {
+        toast.warning(EMPTY_CART_WARNING);
+        return;
+      }
+      openCartPickingCheck();
     } else if (e.shiftKey && keyIs(e, 'F8', 'f8')) {
       // Shift+F8: บิลส่งของ of the cart (prices, not paid yet), docs/pos-member-picker.md
       e.preventDefault();

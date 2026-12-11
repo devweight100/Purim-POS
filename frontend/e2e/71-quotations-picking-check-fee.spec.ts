@@ -1,0 +1,313 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+import { ADMIN, CASHIER } from './env';
+import { api, apiLogin, cartItems, scan, uiLogin } from './helpers';
+import { horizontalOverflow, SIZES, spacingIssues } from './layout';
+
+/**
+ * Owner 2026-12-11 (docs/quotations-and-picking-check.md):
+ * - ค่าส่ง button (F7) on the POS: member's fee by default (editable), member without a fee sets it first, no member
+ *   types it; the fee line stays where it was put (item 5: it used to jump to the first line);
+ * - เช็คของ (F6 / button, and in the order window): scans count against the bill, a wrong product pops the alert with
+ *   "ใช้แทน" (choose the line; new product's price) and "ดูรูป" (choose the line), Esc closes; tick boxes;
+ * - ใบเสนอราคา -> บิลสั่งของ (separate menus, works like LINE orders);
+ * - red debtor bubble on the back-office menu.
+ */
+test.describe.configure({ mode: 'serial' });
+
+const TAG = Date.now().toString(36).slice(-5);
+const num = String(Date.now()).slice(-6);
+const P = [
+  { name: `ของเช็ค A ${TAG}`, barcode: `77100${num}1`, price: 20 },
+  { name: `ของเช็ค B ${TAG}`, barcode: `77100${num}2`, price: 30 },
+  { name: `ของแทน C ${TAG}`, barcode: `77100${num}3`, price: 45 },
+];
+const WITH_FEE = { name: `สมาชิกค่าส่ง ${TAG}`, phone: `091${num}1`.slice(0, 10), fee: 60 };
+const NO_FEE = { name: `สมาชิกยังไม่ตั้งค่าส่ง ${TAG}`, phone: `092${num}2`.slice(0, 10) };
+let A = '';
+const ids: Record<string, string> = {};
+
+test.beforeAll(async () => {
+  A = await apiLogin(ADMIN);
+  await apiLogin(CASHIER);
+  for (const [i, p] of P.entries()) {
+    const r = await api<{ id: string }>('POST', '/products', A, { name: p.name, barcodes: [p.barcode], unit: 'ชิ้น', basePrice: p.price, priceLevel1: p.price, costPrice: 1 });
+    await api('POST', '/inventory/adjust', A, { productId: r.id, type: 'ADD', amount: 50, reason: 'e2e เช็คของ' });
+    ids[`p${i}`] = r.id;
+  }
+  ids.withFee = (await api<{ id: string }>('POST', '/customers', A, { name: WITH_FEE.name, phone: WITH_FEE.phone, deliveryFee: WITH_FEE.fee })).id;
+  ids.noFee = (await api<{ id: string }>('POST', '/customers', A, { name: NO_FEE.name, phone: NO_FEE.phone })).id;
+  // one debtor for the menu bubble
+  const shift = (await api<{ shift: { id: string } }>('POST', '/shifts/open', A, { startingCash: 0, terminalId: `pw-qt-${TAG}` })).shift;
+  await api('POST', '/orders/checkout', A, {
+    clientOrderId: randomUUID(), shiftId: shift.id, customerId: ids.noFee,
+    items: [{ productId: ids.p0, quantity: 1, unitPrice: 20 }], payments: [{ method: 'CREDIT_DEBT', amount: 20 }],
+  });
+  await api('POST', `/shifts/${shift.id}/close`, A, { actualCash: 0 });
+});
+
+async function ensureShift(page: Page) {
+  const dlg = page.getByRole('dialog').filter({ hasText: 'ระบุเงินในลิ้นชัก' });
+  await dlg.or(page.getByRole('button', { name: 'ปิดกะ', exact: true })).first().waitFor();
+  if (await dlg.isVisible()) {
+    await dlg.getByLabel('ยอดเงินรวมในลิ้นชัก', { exact: true }).fill('500');
+    await dlg.getByRole('button', { name: 'ตกลง' }).click();
+    await expect(dlg).toBeHidden();
+  }
+}
+
+async function openPos(page: Page, mode: 'list_view' | 'touch_screen') {
+  await page.addInitScript((m) => localStorage.setItem('pos_screen_mode', m), mode);
+  await uiLogin(page, CASHIER.username, CASHIER.password);
+  await expect(page).toHaveURL(/\/pos/);
+  await ensureShift(page);
+  await page.evaluate(() => localStorage.removeItem('purim-pos-cart'));
+  await page.reload();
+  await ensureShift(page);
+}
+
+async function pickMember(page: Page, phone: string, name: string) {
+  await page.keyboard.press('Control+m');
+  const picker = page.getByTestId('pos-member-picker');
+  await picker.getByPlaceholder(/ค้นหาชื่อ/).pressSequentially(phone, { delay: 90 });
+  await expect(picker.getByText(name)).toBeVisible();
+  await picker.getByPlaceholder(/ค้นหาชื่อ/).press('Enter');
+  await expect(picker).toBeHidden();
+}
+
+const names = async (page: Page) => (await cartItems(page)).map((i) => i.name);
+const lineOf = async (page: Page, name: string) => (await cartItems(page) as unknown as Array<{ name: string; originalPrice: number; customPrice: number | null }>).find((i) => i.name === name);
+
+test('POS ค่าส่ง (F7 / button): typed for a walk-in bill, stays the last line when more goods are added', async ({ page }) => {
+  await openPos(page, 'list_view');
+  await scan(page, P[0].barcode);
+  await scan(page, P[1].barcode);
+  await expect.poll(() => names(page)).toEqual([P[0].name, P[1].name]);
+
+  await page.keyboard.press('F7');
+  const dlg = page.getByTestId('delivery-fee-dialog');
+  await expect(dlg).toBeVisible();
+  await expect(page.getByTestId('delivery-fee-hint')).toContainText('ลูกค้าทั่วไป');
+  await expect(dlg.locator('#pos-delivery-fee')).toBeFocused();
+  await dlg.locator('#pos-delivery-fee').fill('45');
+  await page.keyboard.press('Enter');
+  await expect(dlg).toBeHidden();
+  await expect.poll(() => names(page)).toEqual([P[0].name, P[1].name, 'ค่าส่ง']);
+
+  // more goods after the fee: the fee line keeps its place (owner item 5)
+  await scan(page, P[2].barcode);
+  await scan(page, P[0].barcode);
+  await expect.poll(() => names(page)).toEqual([P[0].name, P[1].name, 'ค่าส่ง', P[2].name]);
+  expect((await lineOf(page, 'ค่าส่ง'))?.originalPrice).toBe(45);
+
+  // the button opens the same window with the bill's fee; 0 / เอาค่าส่งออก removes it
+  await page.getByTestId('pos-delivery-fee-btn').click();
+  await expect(dlg.locator('#pos-delivery-fee')).toHaveValue('45');
+  await dlg.getByRole('button', { name: 'เอาค่าส่งออก' }).click();
+  await expect.poll(() => names(page)).toEqual([P[0].name, P[1].name, P[2].name]);
+});
+
+test('POS ค่าส่ง: member fee is the default (editable); a member without a fee sets it first', async ({ page }) => {
+  await openPos(page, 'list_view');
+  await scan(page, P[0].barcode);
+  await pickMember(page, WITH_FEE.phone, WITH_FEE.name);
+  await page.keyboard.press('F7');
+  const dlg = page.getByTestId('delivery-fee-dialog');
+  await expect(page.getByTestId('delivery-fee-hint')).toContainText(`ค่าส่งของ ${WITH_FEE.name}`);
+  await expect(dlg.locator('#pos-delivery-fee')).toHaveValue(String(WITH_FEE.fee));
+  await dlg.locator('#pos-delivery-fee').fill('75');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await lineOf(page, 'ค่าส่ง'))?.originalPrice).toBe(75);
+  // this bill only: the member keeps 60
+  const m1 = await api<{ profile?: { deliveryFee?: number | null } }>('GET', `/customers/${ids.withFee}`, A);
+  expect(Number(m1.profile?.deliveryFee)).toBe(WITH_FEE.fee);
+
+  await page.keyboard.press('Control+e');
+  await scan(page, P[1].barcode);
+  await pickMember(page, NO_FEE.phone, NO_FEE.name);
+  await page.keyboard.press('F7');
+  await expect(dlg.getByRole('heading', { name: 'ตั้งค่าส่งของสมาชิก' })).toBeVisible();
+  await expect(dlg.locator('#pos-delivery-fee')).toHaveValue('');
+  await dlg.locator('#pos-delivery-fee').fill('35');
+  await page.getByTestId('delivery-fee-save').click();
+  await expect(dlg).toBeHidden();
+  await expect.poll(async () => (await lineOf(page, 'ค่าส่ง'))?.originalPrice).toBe(35);
+  await expect.poll(async () => Number((await api<{ profile?: { deliveryFee?: number | null } }>('GET', `/customers/${ids.noFee}`, A)).profile?.deliveryFee)).toBe(35);
+});
+
+test('POS เช็คของ (F6): scanner scans count, wrong product -> ใช้แทน (new price) / ดูรูป, tick, Esc', async ({ page }) => {
+  await openPos(page, 'list_view');
+  await scan(page, P[0].barcode);
+  await scan(page, P[0].barcode);
+  await scan(page, P[1].barcode);
+  await expect.poll(() => names(page)).toEqual([P[0].name, P[1].name]);
+
+  await page.keyboard.press('F6');
+  const dlg = page.getByTestId('picking-check-dialog');
+  await expect(dlg).toBeVisible();
+  await expect(page.getByTestId('picking-check-scan')).toBeFocused();
+  await expect(page.getByTestId('picking-check-progress')).toHaveText('ครบ 0/2 รายการ');
+
+  // a real scanner types into the focused check box (fast keys + Enter): counted here, never added to the cart
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.type(P[0].barcode, { delay: 5 });
+    await page.keyboard.press('Enter');
+  }
+  await expect(page.getByTestId('picking-check-scan')).toHaveValue('');
+  await expect(page.getByTestId('picking-check-progress')).toHaveText('ครบ 1/2 รายการ');
+  expect((await cartItems(page)).map((i) => i.quantity)).toEqual([2, 1]);
+
+  // typed by hand + Enter
+  await page.getByTestId('picking-check-scan').fill(P[2].barcode);
+  await page.getByTestId('picking-check-scan').press('Enter');
+  const alert = page.getByTestId('picking-check-mismatch');
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText(P[2].name);
+  await page.keyboard.press('1');
+  await expect(page.getByTestId('picking-check-choose-line')).toHaveCount(2);
+  await page.keyboard.press('2'); // line 2 = ของเช็ค B
+  await expect(alert).toBeHidden();
+  await expect.poll(() => names(page)).toEqual([P[0].name, P[2].name]);
+  expect((await lineOf(page, P[2].name))?.originalPrice).toBe(P[2].price);
+  await expect(page.getByTestId('picking-check-progress')).toHaveText('ครบ 2/2 รายการ');
+
+  // ดูรูป: choose a line, its photo window; Esc back to the check
+  await page.getByTestId('picking-check-scan').fill(P[1].barcode);
+  await page.getByTestId('picking-check-scan').press('Enter');
+  await expect(alert).toBeVisible();
+  await alert.getByTestId('picking-check-opt-photo').click();
+  await page.getByTestId('picking-check-choose-line').first().click();
+  const photo = page.getByTestId('picking-check-photo');
+  await expect(photo).toContainText(P[0].name);
+  await page.keyboard.press('Escape');
+  await expect(photo).toBeHidden();
+  await expect(dlg).toBeVisible();
+
+  // the alert's Esc only closes the alert
+  await page.getByTestId('picking-check-scan').fill(P[1].barcode);
+  await page.getByTestId('picking-check-scan').press('Enter');
+  await expect(alert).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(alert).toBeHidden();
+  await expect(dlg).toBeVisible();
+
+  // tick by hand
+  await page.getByTestId('picking-check-tick').first().click();
+  await expect(page.getByTestId('picking-check-line').first()).toHaveAttribute('data-done', 'true');
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    await page.waitForTimeout(200);
+    expect(await horizontalOverflow(page), `${size.width}x${size.height}`).toEqual([]);
+  }
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+  // after the check, scans go to the cart again
+  await scan(page, P[1].barcode);
+  await expect.poll(() => names(page)).toEqual([P[0].name, P[2].name, P[1].name]);
+});
+
+for (const mode of ['list_view', 'touch_screen'] as const) {
+  test(`${mode}: เช็คของ + ค่าส่ง buttons, no sideways scroll at the 3 sizes`, async ({ page }) => {
+    await openPos(page, mode);
+    await scan(page, P[0].barcode);
+    await expect(page.getByTestId('pos-picking-check-btn')).toBeEnabled();
+    await expect(page.getByTestId('pos-delivery-fee-btn')).toBeVisible();
+    for (const size of SIZES) {
+      await page.setViewportSize(size);
+      await page.waitForTimeout(250);
+      expect(await horizontalOverflow(page), `${mode} ${size.width}x${size.height}`).toEqual([]);
+      // the new buttons' own areas (the cart rows' small icon buttons are older and not part of this change)
+      expect(await spacingIssues(page, mode === 'list_view' ? '[data-testid="pos-list-action-bar"]' : '#pos-cart > div'), `${mode} ${size.width}x${size.height}`).toEqual([]);
+    }
+    await page.getByTestId('pos-picking-check-btn').click();
+    await expect(page.getByTestId('picking-check-dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('picking-check-dialog')).toBeHidden();
+  });
+}
+
+test('ใบเสนอราคา -> บิลสั่งของ -> เช็คของ in the order window; debtor bubble on the menu', async ({ page }) => {
+  await uiLogin(page, ADMIN.username, ADMIN.password, { start: 'stay' });
+  await page.goto('/quotations');
+  await page.getByTestId('new-quotation').click();
+  const ed = page.getByTestId('quotation-editor');
+  await expect(ed).toBeVisible();
+  await ed.locator('#doc-contact-name').fill(`ลูกค้าเสนอราคา ${TAG}`);
+  await page.keyboard.press('F2');
+  const picker = page.getByRole('dialog').filter({ hasText: 'เพิ่มสินค้าในออเดอร์' });
+  await picker.getByLabel('ค้นหาสินค้า').fill(P[0].name);
+  await picker.getByRole('button', { name: /ชิ้น/ }).first().click();
+  await page.keyboard.press('F2');
+  await picker.getByLabel('ค้นหาสินค้า').fill(P[1].name);
+  await picker.getByRole('button', { name: /ชิ้น/ }).first().click();
+  await expect(ed.getByTestId('doc-line')).toHaveCount(2);
+  await ed.getByLabel(`จำนวน ${P[0].name}`).fill('3');
+  await ed.getByLabel(`ราคา ${P[1].name}`).fill('28');
+  await expect(ed.getByTestId('doc-totals')).toContainText('88.00');
+  await page.keyboard.press('Control+s');
+  await expect(page.getByTestId('quotation-status')).toContainText('รออนุมัติ');
+  const qt = await ed.getByRole('heading').first().textContent();
+  expect(qt).toMatch(/ใบเสนอราคา QT/);
+
+  await page.getByTestId('quotation-print-open').click();
+  await expect(page.getByTestId('quotation-a4-page')).toHaveCount(1);
+  await expect(page.getByTestId('quotation-a4-page')).toContainText('ใบเสนอราคา');
+  await page.keyboard.press('Escape');
+
+  await page.getByTestId('quotation-convert').click();
+  await page.getByTestId('confirm-dialog').getByRole('button', { name: 'เปลี่ยนเป็นบิลสั่งของ' }).click();
+  await expect(page).toHaveURL(/\/customer-orders\?id=/);
+  const order = page.getByRole('dialog').filter({ has: page.getByTestId('step-actions') });
+  await expect(order).toContainText(/SO/);
+  await expect(order).toContainText('จากใบเสนอราคา QT');
+  await expect(order).not.toContainText('LINE:');
+
+  // a fresh page (no product catalogue in memory yet): the check loads it for its scans
+  await page.reload();
+  await expect(order).toContainText(/SO/);
+  await page.getByTestId('order-picking-check').click();
+  const dlg = page.getByTestId('picking-check-dialog');
+  await expect(dlg).toBeVisible();
+  await page.getByTestId('picking-check-scan').fill(P[1].barcode);
+  await page.getByTestId('picking-check-scan').press('Enter');
+  await expect(page.getByTestId('picking-check-progress')).toHaveText('ครบ 1/2 รายการ');
+  // substitute in an order: saved on the order at the new product's price
+  await page.getByTestId('picking-check-scan').fill(P[2].barcode);
+  await page.getByTestId('picking-check-scan').press('Enter');
+  await page.getByTestId('picking-check-opt-substitute').click();
+  await page.getByTestId('picking-check-choose-line').first().click();
+  await expect(page.getByTestId('picking-check-mismatch')).toBeHidden();
+  await expect(page.getByTestId('picking-check-progress')).toHaveText('ครบ 1/2 รายการ');
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+  await expect(order).toContainText(P[2].name);
+  const id = new URL(page.url()).searchParams.get('id')!;
+  const saved = await api<{ items: { name: string; quantity: number; unitPrice: number }[] }>('GET', `/online-shop/orders/${id}`, A);
+  expect(saved.items.map((i) => [i.name, i.quantity, i.unitPrice])).toEqual([[P[2].name, 3, P[2].price], [P[1].name, 1, 28]]);
+
+  // the quotation is CONVERTED and read only
+  await page.keyboard.press('Escape');
+  await page.goto('/quotations');
+  await page.getByRole('button', { name: 'เปลี่ยนเป็นบิลแล้ว' }).click();
+  await expect(page.getByTestId('quotation-row').first()).toContainText('เปลี่ยนเป็นบิลสั่งของแล้ว');
+
+  // LINE orders page does not list back-office orders
+  const line = await api<{ data: { orderNo: string }[] }>('GET', '/online-shop/orders?status=all&source=LINE&limit=100', A);
+  expect(line.data.some((o) => o.orderNo.startsWith('SO'))).toBe(false);
+
+  // debtor bubble = customers who owe money
+  const sum = await api<{ customerCount: number }>('GET', '/debts/credit-summary', A);
+  expect(sum.customerCount).toBeGreaterThan(0);
+  // /customers is in the งานขาย group: the group is open, the bubble sits on ลูกหนี้
+  await page.goto('/customers');
+  await expect(page.getByTestId('debts-badge').first()).toHaveText(String(sum.customerCount));
+  for (const path of ['/quotations', '/customer-orders']) {
+    await page.goto(path);
+    await page.waitForLoadState('networkidle');
+    for (const size of SIZES) {
+      await page.setViewportSize(size);
+      await page.waitForTimeout(200);
+      expect(await horizontalOverflow(page), `${path} ${size.width}x${size.height}`).toEqual([]);
+    }
+  }
+});

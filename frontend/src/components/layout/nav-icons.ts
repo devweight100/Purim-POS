@@ -11,6 +11,7 @@ import {
   ClockCounterClockwise, Coins, DeviceMobile, GearSix, HandCoins, Monitor, Money, Package, Receipt, SealCheck,
   SealWarning, ShieldWarning, ShoppingBag, ShoppingCart, Sparkle, SquaresFour, Stack, Storefront, Tag,
   TreeStructure, TrendUp, Truck, UserGear, Users, UsersThree, Wallet, Warehouse,
+  FileText, ListChecks,
 } from '@phosphor-icons/react/dist/ssr';
 
 export type PhosphorIcon = Icon;
@@ -77,6 +78,8 @@ export const NAV_GROUPS: NavGroupDef[] = [
     title: 'งานขาย & ลูกค้า',
     items: [
       { href: '/online-orders', label: 'ออเดอร์ออนไลน์' },
+      { href: '/customer-orders', label: 'บิลสั่งของ (คีย์หลังบ้าน)' },
+      { href: '/quotations', label: 'ใบเสนอราคา' },
       { href: '/online-shop-cards', label: 'การ์ดสินค้าร้านออนไลน์' },
       { href: '/orders', label: 'ประวัติการขาย (บิล)' },
       { href: '/customers', label: 'ลูกค้าสมาชิก' },
@@ -134,6 +137,8 @@ export const ROUTE_ICON: Record<string, PhosphorIcon> = {
   '/categories': TreeStructure,
   '/claim-inventory': SealWarning,
   '/online-orders': ShoppingBag,
+  '/customer-orders': ListChecks,
+  '/quotations': FileText,
   '/online-shop-home': Storefront,
   '/online-shop-cards': Storefront,
   '/orders': Receipt,

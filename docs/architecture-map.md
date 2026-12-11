@@ -116,6 +116,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 | `exports` | `/api/exports` | Server-gated Excel/CSV data exports requiring a fresh single-use manager PIN token (`x-export-approval`), logged to `AuditLog` |
 | `documents` | `/api/documents` | Global document search (`F3`) across receipts, shifts, POs, claims, returns, debt payments, online orders |
 | `online-shop` | `/api/online-shop`, `/api/public/shop`, `/api/public/line/webhook` | LINE LIFF customer storefront (photo grid: `GET /public/shop/products?view=all\|favorites\|frequent`, `GET /public/shop/favorites`, `POST /public/shop/favorites/:productId[/remove]`, `GET /public/shop/frequent` (SQL over online orders + COMPLETED POS bills), `GET /public/shop/products/:id/images`, `GET /public/shop/images/:id?size=full`; docs/online-shop-catalog-redesign.md; home page `GET /public/shop/products/:id`, `products?sort=new`, `banners/:id/image`, `logo`, `config` with banners / keywords / logoUrl, owner `/online-shop/home*` in `shop-home.service.ts`; docs/online-shop-home.md), member linking (`LineLinkRequest`), staff claim-lock for picking, 1-to-1 POS checkout handoff, LINE Messaging API push notifications & staff group reminders |
+| `quotations` | `/api/quotations` | ใบเสนอราคา (`Quotation`, `QuotationItem`, `QT…`): list / create / edit (OPEN only) / cancel / convert to a บิลสั่งของ (`OnlineOrder` source `BACKOFFICE`, `SO…`) via `OnlineShopService.createBackofficeOrder`; `POST /online-shop/backoffice-orders` makes one directly (docs/quotations-and-picking-check.md) |
 | `settings` | `/api/settings` | `StoreSettings` (store profile, VAT, price-level names, loyalty rates, `lowStockThreshold`, receipt options, POS flow flags) |
 | `server-control` & `version` | `/api/server-control`, `/api/version` | Terminal heartbeats (`/monitor`), database backup (`pg_dump`), client version check |
 
@@ -123,7 +124,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ## 4. Database Schema Overview (`backend/prisma/schema.prisma`)
 
-- **46 applied migrations** in `backend/prisma/migrations/` (latest: `20261224000000_online_shop_home` — `online_shop_banners` + `online_shop_config.popular_keywords`; `20261223000000_pos_change_screen_seconds`; `20261222000000_online_shop_card_layout` — `online_shop_config.card_layout` JSONB; before it `20261220000000_customer_favorite_products` — online shop ♥ per member; `20261217000000_claim_stock_adjustments`, `20261216000000_order_item_line_discount_kind`).
+- **Applied migrations** in `backend/prisma/migrations/` (latest: `20261227000000_quotations_backoffice_orders` — `quotations`, `quotation_items`, `online_orders.source` / `quotation_id`, nullable `line_user_id`; `20261226000000_order_item_line_no` — `order_items.line_no` bill line order (docs/order-item-line-order.md); `20261224000000_online_shop_home` — `online_shop_banners` + `online_shop_config.popular_keywords`; `20261223000000_pos_change_screen_seconds`; `20261222000000_online_shop_card_layout` — `online_shop_config.card_layout` JSONB; before it `20261220000000_customer_favorite_products` — online shop ♥ per member; `20261217000000_claim_stock_adjustments`, `20261216000000_order_item_line_discount_kind`).
 - **Standing DB Rule**: Never edit an existing migration. New migrations must be **additive and safe for live rows** (`NULL` or safe `DEFAULT`). Run `npx prisma generate` and verify `prisma migrate diff` is empty against a freshly migrated DB. `backend/scripts/prepare-database.js` runs `prisma migrate deploy` automatically during server updates.
 - **Core Model Groups (56 models)**:
   1. **Auth & Audit**: `User`, `ApprovalRequest`, `AuditLog`, `DocumentCounter`
@@ -157,7 +158,9 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
      - `/categories`
      - `/claim-inventory` — สต๊อกของเสีย: products / suppliers / claim records / ประวัติปรับสต๊อก tabs, `components/claims/ClaimStockAdjustDialog.tsx` (keyboard adjust), `ClaimStockSupplierDialog.tsx` (change a row's supplier), `ClaimStockAdjustHistory.tsx`, `lib/claim-stock-service.ts` (docs/claim-stock-supplier-and-adjust.md)
    - **งานขาย & ลูกค้า**:
-     - `/online-orders` — full-screen step workflow for LINE orders (claim, picking slip, handoff to POS)
+     - `/online-orders` — full-screen step workflow for LINE orders (claim, picking slip, เช็คของ, handoff to POS); `OrdersBoard source="LINE"`
+     - `/customer-orders` — **บิลสั่งของ (คีย์หลังบ้าน)**: the same board / window for back-office orders (`source=BACKOFFICE`, `SO…`), "สร้างบิลสั่งของ" (docs/quotations-and-picking-check.md)
+     - `/quotations` — **ใบเสนอราคา**: list, editor (`OrderDocEditor`), A4 print, เปลี่ยนเป็นบิลสั่งของ, ยกเลิก
      - `/online-shop-home` — **หน้าแรกร้านออนไลน์**: banners (picture cropped 2:1 in the browser, link to a category / search / product, order, hide) and popular search words; reached by a tab on `/online-shop-cards` (no own menu item, the sidebar must fit 1366x768); `MANAGE_SETTINGS`; `/api/online-shop/home*` (docs/online-shop-home.md)
      - `/online-shop-cards` — **การ์ดสินค้าร้านออนไลน์**: owner chooses what the LINE shop's product cards show and how big (photo size/fit, name/SKU/price sizes, hide badge/♥, cards per row; units and quantity are in the order sheet) with a live phone preview; `MANAGE_SETTINGS`; `GET/PUT /api/online-shop/card-layout` (docs/online-shop-card-layout.md)
      - `/orders` — server-paged sales bill history (**visual priority**: `ลูกค้า` → `ยอดสุทธิ` → `วันที่/เวลา`, with `เลขที่บิล` de-emphasized), A4 Receipt/Tax Invoice & 80mm slip reprint, returns & void
@@ -220,10 +223,11 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ---
 
-## 8. Recent Rounds Snapshot (Up to `2026-12-05`)
+## 8. Recent Rounds Snapshot (Up to `2026-12-11`)
 
-- **Latest Git tag on `origin`**: `v1.5.20` → **Next release tag**: `v1.5.21` (**`desktop/` change pending: keyboard focus keeper, 2026-12-05 — every POS PC needs the new client**; server update includes additive migrations `20261222000000_online_shop_card_layout`, `20261223000000_pos_change_screen_seconds`).
+- **Latest Git tag on `origin`**: `v1.5.24` → **Next release tag**: `v1.5.25` (**`desktop/` change: program icon = rainbow P, 2026-12-11 — every PC needs the new client to see it**; server update includes additive migrations `20261226000000_order_item_line_no`, `20261227000000_quotations_backoffice_orders`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-05`)**:
+  - `2026-12-11`: ใบเสนอราคา (`/quotations`) → บิลสั่งของ (`/customer-orders`, OnlineOrder source BACKOFFICE); เช็คของตามใบจัดของ (POS F6 / order window: scan, substitute at the new price, photos, ticks; `PickingCheckDialog`); POS ค่าส่ง F7 (member fee default, set it first when missing); bill lines keep their order (cart rollup + `order_items.line_no`); red debtor bubble on the menu; program icon = rainbow P everywhere (web, desktop, installers) (`docs/quotations-and-picking-check.md`, `docs/order-item-line-order.md`, `docs/app-icon.md`).
   - `2026-12-10`: up to 8 photos per product, 3 frames with ‹ › in the product form (`shared/src/product-images.ts`, `ProductImagesSection`, server `@ArrayMaxSize(8)`; `docs/product-photos.md`).
   - `2026-12-10`: "ผูก LINE" QR at the counter (`LineLinkQrDialog`, `/shop/join`, `issueLinkToken`, `POST /online-shop/customers/:id/line-qr`, public `/join`): links a member's LINE at once, also while the shop is closed; POS "ส่ง LINE" opens it for an unlinked member (`docs/line-link-qr.md`).
   - `2026-12-10`: bill picture payment dialog (`BillShareDialog`, `shared/src/bill-share.ts`): cash on delivery / transfer with the account's PromptPay QR (amount locked), fixed QR or number; also for closed bills (POS history, back-office bills page; paid = stamped, credit = remaining debt; `docs/pos-bill-image.md` §5).

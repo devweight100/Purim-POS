@@ -1,4 +1,28 @@
-# Web app icon from the shop logo (2026-12-09)
+# Program icon = the rainbow "P" everywhere (2026-12-11)
+
+> "เปลี่ยนไอคอนโปรแกรมเป็นรูปที่ส่งให้" — "ทุกที่รวมไอคอนเว็บ"
+
+The owner sent the rainbow "P" (already `frontend/public/brand/purim-logo.png`, 512 px transparent). It is now the
+icon of every place the program shows one; the logo in ตั้งค่า > ข้อมูลร้าน no longer changes the icon (it stays on
+slips and documents).
+
+| Where | File |
+|---|---|
+| Web tab, phone home-screen shortcut, installed app (`/app-icon/<32\|180\|192\|512>`) | `app/app-icon/[size]/route.ts` renders `public/brand/purim-logo.png` (header `X-Icon-Source: brand`) |
+| `/favicon.ico` (16–256 px) | `frontend/public/favicon.ico` |
+| `icon.svg` (online shop tab, fallback when `sharp` is missing) | `frontend/public/icon.svg` (the P as an embedded PNG) |
+| PWA files | `frontend/public/icon-192.png`, `icon-512.png` (on white, 12 % margin) |
+| Desktop app (window, taskbar, installer, uninstaller) | `desktop/build/icon.ico`; `desktop/package.json` `win.icon`, NSIS icons; `main.js` `BrowserWindow.icon` |
+| Server control panel / server installer | `Installer/Server/control/server.ico`; `server-installer.nsi` `MUI_ICON` / `MUI_UNICON` |
+
+- The desktop app and the server installer get the icon from the next release: **each PC must install the new
+  desktop client** to see it on the taskbar / desktop shortcut.
+- A shortcut already on a phone's home screen keeps its old icon: delete it and add it again.
+- Tests: vitest `app-icon.test.ts`; e2e `66-app-icon` ("the rainbow P at every size, also with a shop logo set").
+
+The sections below are the earlier rounds; the 2026-12-09 "icon = shop logo" rule is replaced by the above.
+
+## (replaced 2026-12-11) Web app icon from the shop logo (2026-12-09)
 
 > "เอาโลโก้ที่ให้ไปใส่ที่ไอคอนของเว็บด้วย เวลาทำทางลัดบนมือถือจะได้เป็นรูปโลโก้"
 

@@ -15,7 +15,7 @@ Progress file for this round (keep committed). Owner issues:
 ## 1. Desktop shortcut audit
 
 Page shortcuts (frontend): POS `use-pos-keyboard.ts` / `PosListLayout.tsx`: F2 quantity, F3 item discount
-(empty cart: global document search F3), F4 price, F8 picking slip, F9 cash drawer, F10 / Ctrl+P / Ctrl+Shift+P
+(empty cart: global document search F3), F4 price, F6 เช็คของ / F7 ค่าส่ง (2026-12-11, docs/quotations-and-picking-check.md), F8 picking slip, F9 cash drawer, F10 / Ctrl+P / Ctrl+Shift+P
 held bills, F12 payment, Ctrl+H history, Ctrl+M member, Ctrl+E clear cart, arrows / Delete / + / -;
 start-of-bill dialog Alt+1..5 (price level); back office Ctrl+B (sidebar), Ctrl+Enter (product form, PO);
 dialogs: Enter / Escape / numpad keys. New: F5 รีเฟรชข้อมูล (POS).

@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { Check, Plus, Trash2, X, Store, Truck, ShoppingCart, ClipboardList, Hand, LockOpen, Undo2, PackageCheck, MoreHorizontal, Pencil, PlayCircle, Send, CheckCheck, Ban, CircleCheck } from 'lucide-react';
+import { Check, Plus, Trash2, X, Store, Truck, ShoppingCart, ClipboardList, Hand, LockOpen, Undo2, PackageCheck, MoreHorizontal, Pencil, PlayCircle, Send, CheckCheck, Ban, CircleCheck, ScanLine } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { formatCurrency, formatListDateTime, cn } from '@/lib/utils';
 import { useCartStore } from '@/lib/store/cart-store';
@@ -20,8 +20,11 @@ import { askConfirm } from '@/lib/ask-dialog';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { claimLabel, claimOrder, fetchPosPayload, isClaimConflict, markPicked, pickedLabel, printOnlinePickingSlip, releaseOrder, type OnlineClaim, type OnlinePicked } from '@/lib/online-order-actions';
 import { isPickingAction, onlineOrderStep, type StepAction, type StepInfo } from '@/lib/online-order-steps';
+import { PickingCheckDialog } from '@/components/picking-check/PickingCheckDialog';
+import { orderCheckLines, orderUnitId } from '@/lib/pos/picking-check-order';
+import { usePickingCheck } from '@/lib/pos/picking-check-store';
 
-interface DetailItem {
+export interface DetailItem {
   id?: string;
   productId: string;
   sku: string;
@@ -64,6 +67,10 @@ interface Detail {
   claim: OnlineClaim | null;
   picked: OnlinePicked | null;
   pickingPrintCount: number;
+  /** LINE = from the LINE shop; BACKOFFICE = บิลสั่งของ keyed in the back office (owner 2026-12-11) */
+  source?: 'LINE' | 'BACKOFFICE';
+  /** the ใบเสนอราคา this บิลสั่งของ was made from */
+  quotation?: { id: string; quotationNo: string } | null;
 }
 
 const OPEN: OnlineOrderStatus[] = ['NEW', 'ACCEPTED', 'PREPARING', 'READY', 'DELIVERING'];
@@ -256,6 +263,7 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
   }, [d?.id, d?.status, stepAction, paid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const heldByOther = !!d?.claim && d.claim.userId !== me?.id;
+  const backoffice = d?.source === 'BACKOFFICE';
   const lockReason = heldByOther ? `${claimLabel(d?.claim)} — งานจัดของทำไม่ได้จนกว่าจะปล่อยงาน${manager ? ' (หรือเลือก "ปลดล็อก/โอนมาที่ฉัน" ในเมนูอื่นๆ)' : ''} รับเงินได้ตามปกติ` : undefined;
   // unpaid open order: actions shown; picking actions on someone else's order stay visible but disabled (with the
   // reason); payment and the hand-over steps (กำลังส่ง / เสร็จ) are open to every cashier
@@ -321,6 +329,39 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
     customerId: customer?.id ?? null,
     usePriceLevel: false,
   });
+
+  // เช็คของตามใบจัดของ (owner 2026-12-11): scan the goods against this order; a substitute replaces the line with the
+  // scanned product at the order's price level ("ใช้ราคาตัวใหม่") and saves the order
+  const openCheck = () => {
+    if (needSave('เช็คของ')) return;
+    const lines = orderCheckLines(items);
+    if (!lines.length) return void toast.warning('ออเดอร์นี้ไม่มีสินค้าให้เช็ค');
+    usePickingCheck.getState().open({
+      title: `เช็คของ — ${d.orderNo}`,
+      lines,
+      substitute: async (line, product, unit) => {
+        // the order as saved now (other lines keep their agreed prices; the new line has no price = the level price)
+        const cur = await apiFetch<Detail>(`/online-shop/orders/${d.id}`);
+        const items = cur.items.map((it) =>
+          `${it.productId}|${it.unitId ?? ''}` === line.key
+            ? { productId: product.id, unitId: orderUnitId(product, unit), quantity: it.quantity }
+            : { productId: it.productId, unitId: it.unitId, quantity: it.quantity, unitPrice: it.unitPrice },
+        );
+        const x = await apiFetch<Detail>(`/online-shop/orders/${d.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            items,
+            ...(cur.fulfillment === 'DELIVERY' ? { deliveryFee: cur.deliveryFee } : {}),
+            customerId: cur.customer?.id ?? null,
+            usePriceLevel: false,
+          }),
+        });
+        apply(x);
+        onChanged();
+        return orderCheckLines(x.items);
+      },
+    });
+  };
 
   const run = async (fn: () => Promise<Detail>, ok: string) => {
     setBusy(true);
@@ -465,7 +506,8 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
             </span>
           </div>
           <DialogDescription className="mt-0.5 truncate text-sub text-muted-foreground">
-            {d.contactName} · {d.contactPhone} · สั่งเมื่อ {when(d.createdAt)} · LINE: {d.lineName || '-'}
+            {d.contactName} · {d.contactPhone} · สั่งเมื่อ {when(d.createdAt)}
+            {backoffice ? ` · บิลสั่งของ (คีย์หลังบ้าน)${d.quotation ? ` จากใบเสนอราคา ${d.quotation.quotationNo}` : ''}` : ` · LINE: ${d.lineName || '-'}`}
             {d.testProfile ? ' (โปรไฟล์ทดสอบ)' : ''}
           </DialogDescription>
         </div>
@@ -715,7 +757,7 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
 
           {d.rejectReason && <p className="rounded-lg bg-rose-50 p-2 text-rose-800">เหตุผลที่ยกเลิก: {d.rejectReason}</p>}
           {d.picked && !isOpen && <p data-testid="picked-note" className="rounded-lg bg-emerald-50 p-2 font-semibold text-emerald-900">✓ {pickedLabel(d.picked)}</p>}
-          <p className="text-xs text-slate-500">LINE: {d.lineNotice || 'ยังไม่มีการแจ้ง'}</p>
+          {!backoffice && <p className="text-xs text-slate-500">LINE: {d.lineNotice || 'ยังไม่มีการแจ้ง'}</p>}
           {d.staffAlerts && d.staffAlerts.log.length > 0 && (
             <details className="text-xs text-slate-500" data-testid="staff-alert-log">
               <summary className="cursor-pointer">
@@ -753,6 +795,11 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
               <ClipboardList className="w-4 h-4" /> พิมพ์ใบจัดของ{d.pickingPrintCount > 0 ? ' (ซ้ำ)' : ''}
             </Button>
           )}
+          {isOpen && d.status !== 'NEW' && (
+            <Button data-testid="order-picking-check" disabled={busy || heldByOther || !editable} title={lockReason || 'ยิงสินค้าเทียบกับใบจัดของ'} variant="outline" onClick={openCheck} className="gap-1">
+              <ScanLine className="w-4 h-4" /> เช็คของ
+            </Button>
+          )}
           {editable && dirty && (
             <Button disabled={busy} variant="outline" onClick={() => void save()} className="border-amber-500 text-amber-900">
               {d.status === 'NEW' ? 'บันทึก (ยังไม่รับ)' : 'บันทึกการแก้ไข'}
@@ -761,12 +808,16 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
         </div>
       </footer>
 
+      <PickingCheckDialog
+        onClosed={() => setTimeout(() => primaryRef.current?.focus(), 50)}
+        onAllChecked={stepAction === 'picked' && !heldByOther ? () => void picked() : undefined}
+      />
       <ReasonDialog
         open={rejectOpen}
         onOpenChange={setRejectOpen}
         onConfirm={(reason) => reject(reason)}
         title={`ยกเลิกออเดอร์ ${d.orderNo}`}
-        label="เหตุผล (ลูกค้าจะเห็นข้อความนี้ใน LINE)"
+        label={backoffice ? 'เหตุผลที่ยกเลิก' : 'เหตุผล (ลูกค้าจะเห็นข้อความนี้ใน LINE)'}
         inputId="reject-reason"
         placeholder="เช่น สินค้าหมด / ส่งไม่ถึงพื้นที่"
         cancelLabel="ไม่ยกเลิก"
@@ -806,7 +857,7 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
 
 
 /** Add a product line (POS catalogue in memory; price = the unit's retail price, editable after). */
-function ProductPicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (it: DetailItem) => void }) {
+export function ProductPicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (it: DetailItem) => void }) {
   const products = useProductStore((s) => s.products);
   usePosDataDemand({ products: true }, open);
   const [q, setQ] = useState('');
@@ -849,7 +900,7 @@ function ProductPicker({ open, onClose, onPick }: { open: boolean; onClose: () =
 interface CustomerHit { id: string; name: string; phone: string | null; priceLevel?: number; deliveryFee?: number | null }
 
 /** Pick a member (server search) or create one from the order's contact. */
-function CustomerPicker({ open, onClose, onPick, defaultName, defaultPhone }: { open: boolean; onClose: () => void; onPick: (c: NonNullable<Detail['customer']>) => void; defaultName: string; defaultPhone: string }) {
+export function CustomerPicker({ open, onClose, onPick, defaultName, defaultPhone }: { open: boolean; onClose: () => void; onPick: (c: NonNullable<Detail['customer']>) => void; defaultName: string; defaultPhone: string }) {
   const [q, setQ] = useState(defaultPhone);
   const [hits, setHits] = useState<CustomerHit[]>([]);
   const [busy, setBusy] = useState(false);

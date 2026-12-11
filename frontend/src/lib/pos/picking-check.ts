@@ -1,0 +1,91 @@
+import { convertThaiToEnBarcode } from '@/lib/thai-barcode-converter';
+import { getProductPackagingUnits } from '@/lib/cart-pricing';
+import { resolveScannedUnit } from '@/lib/pos/pos-scan';
+import type { Product, ProductUnit } from '@/lib/types';
+
+/**
+ * เช็คของตามใบจัดของ (owner 2026-12-11, docs/quotations-and-picking-check.md): the pure rules of the check window.
+ * A line is "ครบ" when the scanned base units reach its quantity x pack size, or when it is ticked by hand.
+ */
+export interface CheckLine {
+  /** productId|unitId: stays the same while the bill is checked */
+  key: string;
+  productId: string;
+  unitId: string | null;
+  name: string;
+  sku: string;
+  unitName: string;
+  /** base units per unit of the line */
+  factor: number;
+  /** quantity of the line, in its unit */
+  quantity: number;
+  /** base units scanned so far */
+  counted: number;
+  /** ticked by hand (goods without a barcode) */
+  ticked: boolean;
+}
+
+export const lineKey = (productId: string, unitId: string | null | undefined) => `${productId}|${unitId ?? ''}`;
+
+export function needed(line: CheckLine): number {
+  return Math.round(line.quantity * (line.factor || 1) * 1000) / 1000;
+}
+
+export function isDone(line: CheckLine): boolean {
+  return line.ticked || line.counted >= needed(line);
+}
+
+export function isOver(line: CheckLine): boolean {
+  return line.counted > needed(line);
+}
+
+/** Lines of a new bill, keeping the counts / ticks of lines that were already there (same product and unit). */
+export function carryCounts(next: Omit<CheckLine, 'counted' | 'ticked'>[], prev: CheckLine[]): CheckLine[] {
+  return next.map((l) => {
+    const old = prev.find((p) => p.key === l.key);
+    return { ...l, counted: old?.counted ?? 0, ticked: old?.ticked ?? false };
+  });
+}
+
+/** The product a scanned code is (SKU, unit / extra / pack barcode; Thai-keyboard text converted), with the unit it stands for. */
+export function findScannedProduct(products: Product[], raw: string): { product: Product; unit: ProductUnit } | null {
+  const code = convertThaiToEnBarcode(raw).toLowerCase().trim();
+  if (!code) return null;
+  const same = (v: string | null | undefined) => (v ?? '').toLowerCase().trim() === code;
+  const product = products.find(
+    (p) =>
+      same(p.sku) ||
+      p.units?.some((u) => same(u.barcode)) ||
+      p.barcodes?.some((b) => same(b.barcode)) ||
+      getProductPackagingUnits(p.id).some((u) => same(u.barcode)),
+  );
+  if (!product) return null;
+  return { product, unit: resolveScannedUnit(product, code) };
+}
+
+export type ScanResult =
+  | { kind: 'counted'; key: string; done: boolean; over: boolean }
+  | { kind: 'not-in-bill' };
+
+/**
+ * One scan of `product` (one `unitFactor` base units). Counts on the first line of that product still short of its
+ * quantity, else on its first line (which then shows "เกิน"). A product that is not on the bill: not-in-bill.
+ */
+export function applyScan(lines: CheckLine[], productId: string, unitFactor: number): { lines: CheckLine[]; result: ScanResult } {
+  const ofProduct = lines.filter((l) => l.productId === productId);
+  if (ofProduct.length === 0) return { lines, result: { kind: 'not-in-bill' } };
+  const target = ofProduct.find((l) => !isDone(l)) ?? ofProduct[0];
+  const add = unitFactor > 0 ? unitFactor : 1;
+  const next = lines.map((l) => (l === target ? { ...l, counted: Math.round((l.counted + add) * 1000) / 1000 } : l));
+  const updated = next.find((l) => l.key === target.key)!;
+  return { lines: next, result: { kind: 'counted', key: target.key, done: isDone(updated), over: isOver(updated) } };
+}
+
+/** Photos of a product for the "ดูรูป" option: catalogue photo URLs (full size), else the cover. */
+export function productPhotos(p: Product | undefined | null): string[] {
+  if (!p) return [];
+  const list = (p.images ?? []).map((i) => i.url || i.dataUrl || i.thumbUrl || '').filter(Boolean) as string[];
+  if (list.length) return list;
+  const cover = p.imageUrl || p.image;
+  return cover ? [cover] : [];
+}

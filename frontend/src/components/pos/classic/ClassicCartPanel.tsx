@@ -4,8 +4,10 @@ import { startCartBillShare } from '@/lib/pos/bill-image-actions';
 import { toast } from 'sonner';
 import {
   ShoppingCart, Trash2, Minus, Plus, Tag, PauseCircle, CreditCard, Percent, Coins, Image as ImageIcon, MessageCircle,
-  ShieldAlert, ShieldCheck, Package, ClipboardList,
+  ShieldAlert, ShieldCheck, Package, ClipboardList, ScanLine, Truck,
 } from 'lucide-react';
+import { openCartPickingCheck } from '@/lib/pos/picking-check-store';
+import { useDeliveryFeeDialog } from '@/lib/pos/delivery-fee';
 import { printCartPickingSlip } from '@/lib/pos/picking';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -43,7 +45,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
             {cart.getItemCount()} ชิ้น
           </Badge>
         </div>
-        <div className="flex items-center gap-btn">
+        <div className="flex flex-wrap items-center justify-end gap-btn">
           <Button
             variant="outline"
             size="sm"
@@ -54,6 +56,29 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
           >
             <ClipboardList className="w-4 h-4 mr-1" />
             ใบจัดของ
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="pos-picking-check-btn"
+            className="h-8 border-slate-300 text-slate-700 font-bold text-xs"
+            disabled={cart.items.length === 0}
+            onClick={() => openCartPickingCheck()}
+            title="เช็คของ: ยิงสินค้าเทียบกับรายการในบิล (F6)"
+          >
+            <ScanLine className="w-4 h-4 mr-1" />
+            เช็คของ
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="pos-delivery-fee-btn"
+            className="h-8 border-slate-300 text-slate-700 font-bold text-xs"
+            onClick={() => useDeliveryFeeDialog.getState().setOpen(true)}
+            title="ใส่ค่าส่งในบิล — สมาชิกใช้ค่าส่งของสมาชิกเป็นค่าเริ่มต้น (F7)"
+          >
+            <Truck className="w-4 h-4 mr-1" />
+            ค่าส่ง
           </Button>
           <Button variant="ghost" size="sm" className="text-slate-500 hover:text-red-600" onClick={cart.clearCart}>
             <Trash2 className="w-4 h-4 mr-1.5" />
