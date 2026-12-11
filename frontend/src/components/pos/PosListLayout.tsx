@@ -640,10 +640,11 @@ export function PosListLayout({
 
         {/* Right Discount & Payment Action Buttons (3 cols) */}
         <div className="lg:col-span-3 flex flex-col gap-2.5">
-          {/* Bill Discount Bar */}
+          {/* Bill Discount Bar + delivery fee (owner 2026-12-11: both are bill-level amounts) */}
+          <div className="flex gap-2.5">
           <div 
             onClick={onOpenBillDiscount}
-            className="flex items-center justify-between bg-white text-slate-800 rounded-xl px-4 h-13 shadow-sm border border-slate-300 cursor-pointer hover:bg-slate-50 hover:border-slate-400 transition-all"
+            className="flex-1 min-w-0 flex items-center justify-between gap-2 bg-white text-slate-800 rounded-xl px-4 h-13 shadow-sm border border-slate-300 cursor-pointer hover:bg-slate-50 hover:border-slate-400 transition-all"
           >
             <div className="flex items-center gap-1.5 text-base font-extrabold text-slate-800">
               <span>ลด ฿</span>
@@ -652,6 +653,18 @@ export function PosListLayout({
             <span className="text-base sm:text-lg font-black text-red-600 font-mono">
               {cart.getBillDiscountAmount() > 0 ? formatNumber(cart.getBillDiscountAmount()) : '0.00'}
             </span>
+          </div>
+          <button
+            type="button"
+            data-testid="pos-delivery-fee-btn"
+            onClick={() => useDeliveryFeeDialog.getState().setOpen(true)}
+            className="shrink-0 flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 text-slate-800 font-extrabold text-sm sm:text-base h-13 px-3 rounded-xl shadow-sm border border-slate-300 hover:border-slate-400 transition-all whitespace-nowrap"
+            title="ใส่ค่าส่งในบิล — สมาชิกใช้ค่าส่งของสมาชิกเป็นค่าเริ่มต้น (F7)"
+          >
+            <Truck className="hidden xl:block w-4 h-4" />
+            <span>ค่าส่ง</span>
+            <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F7)</span>
+          </button>
           </div>
 
           {/* Payment Buttons */}
@@ -1025,17 +1038,6 @@ export function PosListLayout({
             <ScanLine className="hidden xl:block w-4 h-4" />
             <span>เช็คของ</span>
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F6)</span>
-          </button>
-          <button
-            type="button"
-            data-testid="pos-delivery-fee-btn"
-            onClick={() => useDeliveryFeeDialog.getState().setOpen(true)}
-            className="flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
-            title="ใส่ค่าส่งในบิล — สมาชิกใช้ค่าส่งของสมาชิกเป็นค่าเริ่มต้น (F7)"
-          >
-            <Truck className="hidden xl:block w-4 h-4" />
-            <span>ค่าส่ง</span>
-            <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F7)</span>
           </button>
 
           {/* the bill as a picture for the customer (docs/pos-bill-image.md) */}
