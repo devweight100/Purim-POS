@@ -171,6 +171,8 @@ export async function replaceProduct(
     ['orderItems', Prisma.sql`UPDATE order_items SET product_id = ${R} WHERE product_id = ${id}`],
     ['returnItems', Prisma.sql`UPDATE order_return_items SET product_id = ${R} WHERE product_id = ${id}`],
     ['onlineOrderItems', Prisma.sql`UPDATE online_order_items SET product_id = ${R} WHERE product_id = ${id}`],
+    // quotation lines keep their own name / code columns; the line moves so it can still become an order
+    ['quotationItems', Prisma.sql`UPDATE quotation_items SET product_id = ${R} WHERE product_id = ${id}`],
     ['purchaseOrderItems', Prisma.sql`UPDATE purchase_order_items SET product_id = ${R} WHERE product_id = ${id}`],
     ['supplierReturnItems', Prisma.sql`UPDATE supplier_return_note_items SET product_id = ${R} WHERE product_id = ${id}`],
     ['claims', Prisma.sql`UPDATE customer_claims SET product_id = ${R} WHERE product_id = ${id}`],

@@ -12,6 +12,6 @@ import { PosBillLineService } from './pos-bill-line.service';
   imports: [ProductsModule],
   controllers: [OnlineShopPublicController, OnlineShopAdminController, LineWebhookController],
   providers: [OnlineShopService, LineService, LineStaffService, ShopHomeService, PosBillLineService],
-  exports: [LineStaffService],
+  exports: [LineStaffService, OnlineShopService],
 })
 export class OnlineShopModule {}

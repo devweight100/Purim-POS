@@ -28,6 +28,7 @@ import { VersionModule } from './version/version.module';
 import { FinanceModule } from './finance/finance.module';
 import { ApprovalsModule } from './approvals/approvals.module';
 import { OnlineShopModule } from './online-shop/online-shop.module';
+import { QuotationsModule } from './quotations/quotations.module';
 import { ExportsModule } from './exports/exports.module';
 import { publicExposureMiddleware } from './online-shop/public-exposure';
 
@@ -58,6 +59,7 @@ import { publicExposureMiddleware } from './online-shop/public-exposure';
     FinanceModule,
     ApprovalsModule,
     OnlineShopModule,
+    QuotationsModule,
     ExportsModule,
   ],
   controllers: [AppController],

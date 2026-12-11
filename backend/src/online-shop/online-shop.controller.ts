@@ -247,8 +247,23 @@ export class OnlineShopAdminController {
 
   @RequirePermissions('POS_SELL')
   @Get('counts')
-  counts() {
-    return this.shop.counts();
+  counts(@Query() q: any) {
+    return this.shop.counts(q);
+  }
+
+  /** POS "ค่าส่ง" button (F7): the system service product the fee line is sold as (created on first use) */
+  @RequirePermissions('POS_SELL')
+  @Get('delivery-product')
+  async deliveryProduct() {
+    const p = await this.shop.ensureDeliveryProduct();
+    return { id: p.id, sku: p.sku, name: p.name, unit: p.unit || 'ครั้ง' };
+  }
+
+  /** บิลสั่งของ keyed in the back office (docs/quotations-and-picking-check.md); returns the order's detail */
+  @RequirePermissions('POS_SELL')
+  @Post('backoffice-orders')
+  async createBackoffice(@Body() body: any, @Request() req: any) {
+    return this.shop.addBackofficeOrder(body, req.user);
   }
 
   @RequirePermissions('POS_SELL')

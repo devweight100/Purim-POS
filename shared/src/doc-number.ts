@@ -32,6 +32,10 @@ export const DOC_PREFIX = {
   ONLINE_ORDER: 'WB',
   /** defective (claim) stock adjustment (claim_stock_adjustments.adjust_number) */
   DEFECT_ADJUST: 'DA',
+  /** quotation / ใบเสนอราคา (quotations.quotation_no) */
+  QUOTATION: 'QT',
+  /** back-office customer order / บิลสั่งของ (online_orders.order_no with source BACKOFFICE) */
+  BACKOFFICE_ORDER: 'SO',
 } as const;
 
 export type DocType = keyof typeof DOC_PREFIX;

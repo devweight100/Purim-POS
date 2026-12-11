@@ -37,6 +37,12 @@ import { nextDocNumber } from '../common/doc-number';
 import { ShopHomeService } from './shop-home.service';
 
 export const DELIVERY_SKU = 'SYS-DELIVERY-FEE';
+
+/** lines of a staff-made order / quotation (the LINE shop's cart keeps ONLINE_LIMITS.maxLines) */
+export const STAFF_MAX_LINES = 300;
+
+/** Order source filter (LINE shop / back office); anything else = no filter. */
+export const orderSourceOf = (v: unknown): 'LINE' | 'BACKOFFICE' | null => (v === 'LINE' || v === 'BACKOFFICE' ? v : null);
 // pg_advisory_xact_lock(742091, 7): online order numbers / edits (literal: a bound parameter makes the call ambiguous)
 const PAYABLE: OnlineOrderStatus[] = [...ONLINE_PAYABLE_STATUSES];
 
@@ -466,9 +472,10 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   // ───────────────────────── customer orders ─────────────────────────
 
   /** Price every requested line on the server (client prices are never used). */
-  private async priceLines(db: Prisma.TransactionClient | PrismaService, raw: unknown, level: PriceLevel, opts: { requireStock: boolean }) {
+  private async priceLines(db: Prisma.TransactionClient | PrismaService, raw: unknown, level: PriceLevel, opts: { requireStock: boolean; maxLines?: number }) {
     if (!Array.isArray(raw) || raw.length === 0) throw new BadRequestException('ตะกร้าว่าง');
-    if (raw.length > ONLINE_LIMITS.maxLines) throw new BadRequestException(`สั่งได้ไม่เกิน ${ONLINE_LIMITS.maxLines} รายการต่อครั้ง`);
+    const maxLines = opts.maxLines ?? ONLINE_LIMITS.maxLines;
+    if (raw.length > maxLines) throw new BadRequestException(`สั่งได้ไม่เกิน ${maxLines} รายการต่อครั้ง`);
     const wanted = raw.map((l: any) => {
       const qty = Number(l?.quantity);
       if (typeof l?.productId !== 'string' || !Number.isInteger(qty) || qty < 1 || qty > ONLINE_LIMITS.maxQtyPerLine) throw new BadRequestException('จำนวนสินค้าไม่ถูกต้อง');
@@ -672,7 +679,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   private async notify(orderId: string, kind: OnlineOrderStatus) {
     try {
       const o = await this.prisma.onlineOrder.findUnique({ where: { id: orderId }, include: { items: true } });
-      if (!o) return;
+      // back-office orders (บิลสั่งของ) have no LINE account: nothing to tell
+      if (!o || !o.lineUserId) return;
       if (kind === 'DONE' && o.status !== 'DONE') return; // the payment transaction did not commit
       if (kind === 'READY' && o.status !== 'READY') return; // changed again in between (edited -> re-pick)
       const c = await this.line.config();
@@ -711,7 +719,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
         msgs.push({ type: 'text', text: `ออเดอร์ ${o.orderNo} เรียบร้อยแล้ว ขอบคุณที่อุดหนุน ${store} ครับ/ค่ะ` });
       }
       if (!msgs.length) return;
-      const result = await this.line.push(o.lineUserId, msgs);
+      const result = await this.line.push(o.lineUserId as string, msgs);
       await this.prisma.onlineOrder.update({ where: { id: o.id }, data: { lineNotice: `${ONLINE_STATUS_LABELS[kind]}: ${result}` } });
     } catch (e: any) {
       this.log.warn(`LINE notice failed: ${e?.message || e}`);
@@ -720,11 +728,14 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
 
   // ───────────────────────── staff ─────────────────────────
 
-  async counts() {
+  /** `source` LINE / BACKOFFICE narrows the counts to that menu; without it every order (POS: payable to collect). */
+  async counts(q: any = {}) {
+    const src = orderSourceOf(q?.source);
+    const where: Prisma.OnlineOrderWhereInput = src ? { source: src } : {};
     const [byStatus, links, payable] = await Promise.all([
-      this.prisma.onlineOrder.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.prisma.onlineOrder.groupBy({ by: ['status'], where, _count: { _all: true } }),
       this.prisma.lineLinkRequest.count({ where: { status: 'PENDING' } }),
-      this.prisma.onlineOrder.count({ where: { status: { in: PAYABLE }, paidAt: null, deliveryFee: { not: null } } }),
+      this.prisma.onlineOrder.count({ where: { ...where, status: { in: PAYABLE }, paidAt: null, deliveryFee: { not: null } } }),
     ]);
     const statuses = Object.fromEntries(byStatus.map((r) => [r.status, r._count._all]));
     return { new: statuses.NEW || 0, statuses, linkRequests: links, payable };
@@ -733,7 +744,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   async list(q: any) {
     const page = Math.max(1, Math.floor(Number(q?.page) || 1));
     const limit = Math.max(1, Math.min(100, Math.floor(Number(q?.limit) || 30)));
-    const where: Prisma.OnlineOrderWhereInput = {};
+    const src = orderSourceOf(q?.source);
+    const where: Prisma.OnlineOrderWhereInput = src ? { source: src } : {};
     const status = String(q?.status || 'open');
     if (status === 'open') where.status = { in: ['NEW', ...PAYABLE] };
     else if (status === 'payable') Object.assign(where, { status: { in: PAYABLE }, paidAt: null, deliveryFee: { not: null } });
@@ -749,7 +761,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     ]);
     return {
       data: rows.map((r) => ({
-        id: r.id, orderNo: r.orderNo, status: r.status, fulfillment: r.fulfillment, contactName: r.contactName, contactPhone: r.contactPhone,
+        id: r.id, orderNo: r.orderNo, source: r.source, status: r.status, fulfillment: r.fulfillment, contactName: r.contactName, contactPhone: r.contactPhone,
         customer: r.customer, itemCount: r._count.items, subtotal: money(r.subtotal), deliveryFee: r.deliveryFee === null ? null : money(r.deliveryFee),
         totalAmount: money(r.totalAmount), paid: !!r.paidAt, posOrderId: r.posOrderId, createdAt: r.createdAt,
         claim: claimOf(r), picked: pickedOf(r), pickingPrintCount: r.pickingPrintCount,
@@ -761,27 +773,27 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   async detail(id: string) {
     const o = await this.prisma.onlineOrder.findUnique({
       where: { id },
-      include: { items: { orderBy: { sortOrder: 'asc' }, include: { product: { select: { sku: true, isActive: true } } } }, customer: { select: { id: true, name: true, phone: true, profile: true } }, claimedBy: { select: { id: true, fullName: true, username: true } }, pickedBy: { select: { id: true, fullName: true, username: true } } },
+      include: { items: { orderBy: { sortOrder: 'asc' }, include: { product: { select: { sku: true, isActive: true, imageUrl: true, _count: { select: { images: true } } } } } }, customer: { select: { id: true, name: true, phone: true, profile: true } }, claimedBy: { select: { id: true, fullName: true, username: true } }, pickedBy: { select: { id: true, fullName: true, username: true } }, quotation: { select: { id: true, quotationNo: true } } },
     });
     if (!o) throw new NotFoundException('ไม่พบออเดอร์ออนไลน์');
-    const visitor = await this.prisma.shopVisitor.findUnique({ where: { lineUserId: o.lineUserId }, select: { displayName: true, customerId: true } });
+    const visitor = o.lineUserId ? await this.prisma.shopVisitor.findUnique({ where: { lineUserId: o.lineUserId }, select: { displayName: true, customerId: true } }) : null;
     const pos = o.posOrderId ? await this.prisma.order.findUnique({ where: { id: o.posOrderId }, select: { id: true, orderNumber: true, totalAmount: true, status: true } }) : null;
     const c = await this.line.config();
     const p: any = o.customer?.profile || {};
     const memberFee = parseDeliveryFee(p.deliveryFee);
     return {
-      id: o.id, orderNo: o.orderNo, status: o.status, fulfillment: o.fulfillment, priceLevel: o.priceLevel, levelName: levelNames(c.levelNames)[normalizeLevel(o.priceLevel)],
+      id: o.id, orderNo: o.orderNo, source: o.source, quotation: o.quotation, status: o.status, fulfillment: o.fulfillment, priceLevel: o.priceLevel, levelName: levelNames(c.levelNames)[normalizeLevel(o.priceLevel)],
       contactName: o.contactName, contactPhone: o.contactPhone, address: o.address, note: o.note,
       subtotal: money(o.subtotal), deliveryFee: o.deliveryFee === null ? null : money(o.deliveryFee), totalAmount: money(o.totalAmount),
       rejectReason: o.rejectReason, paidAt: o.paidAt, acceptedAt: o.acceptedAt, doneAt: o.doneAt, cancelledAt: o.cancelledAt, createdAt: o.createdAt,
-      lineNotice: o.lineNotice, lineName: visitor?.displayName || null, testProfile: o.lineUserId.startsWith('dev-'),
+      lineNotice: o.lineNotice, lineName: visitor?.displayName || null, testProfile: !!o.lineUserId?.startsWith('dev-'),
       customer: o.customer ? { id: o.customer.id, name: o.customer.name, phone: o.customer.phone, priceLevel: normalizeLevel(p.priceLevel), deliveryFee: memberFee.ok ? memberFee.value : null } : null,
       visitorLinkedTo: visitor?.customerId || null,
       posOrder: pos ? { id: pos.id, orderNumber: pos.orderNumber, totalAmount: money(pos.totalAmount), status: pos.status } : null,
       nextStatuses: nextStatuses(o.status as OnlineOrderStatus, o.fulfillment as Fulfillment),
       staffAlerts: { count: o.staffAlertCount, nextAt: o.staffAlertNextAt, log: await this.staffAlerts.logs(o.id) },
       claim: claimOf(o), picked: pickedOf(o), posTerminalId: o.posTerminalId, posOpenedAt: o.posOpenedAt, pickingPrintCount: o.pickingPrintCount, pickingPrintedAt: o.pickingPrintedAt,
-      items: o.items.map((i) => ({ id: i.id, productId: i.productId, sku: i.product.sku, name: i.productName, unitId: i.unitId, unitName: i.unitName, factor: i.factor, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), total: money(i.total), active: i.product.isActive })),
+      items: o.items.map((i) => ({ id: i.id, productId: i.productId, sku: i.product.sku, name: i.productName, unitId: i.unitId, unitName: i.unitName, factor: i.factor, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), total: money(i.total), active: i.product.isActive, hasPhoto: !!i.product.imageUrl || i.product._count.images > 0 })),
     };
   }
 
@@ -829,15 +841,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     if (fulfillment === 'PICKUP') fee = 0;
     let lines: { productId: string; productName: string; unitId: string | null; unitName: string; factor: number; quantity: number; unitPrice: number }[] | null = null;
     if (body?.items !== undefined) {
-      const priced = await this.priceLines(tx, body.items, level, { requireStock: false });
-      const typed = new Map<string, number>();
-      for (const it of Array.isArray(body.items) ? body.items : []) {
-        if (it?.unitPrice === undefined || it.unitPrice === null || it.unitPrice === '') continue;
-        const pr = Number(it.unitPrice);
-        if (!Number.isFinite(pr) || pr < 0 || pr > 1_000_000 || Math.abs(pr * 100 - Math.round(pr * 100)) > 1e-6) throw new BadRequestException('ราคาต่อหน่วยไม่ถูกต้อง');
-        typed.set(`${it.productId}|${it.unitId || ''}`, pr);
-      }
-      lines = priced.map((l) => ({ ...l, unitPrice: typed.get(`${l.productId}|${l.unitId ?? ''}`) ?? l.unitPrice }));
+      lines = await this.staffLines(tx, body.items, level);
       await tx.onlineOrderItem.deleteMany({ where: { onlineOrderId: o.id } });
       await tx.onlineOrderItem.createMany({ data: lines.map((l, i) => ({ ...l, onlineOrderId: o.id, total: onlineLineTotal(l), sortOrder: i })) });
     }
@@ -849,6 +853,80 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     if (body?.note !== undefined) data.note = text(body.note, ONLINE_LIMITS.noteMax) || null;
     await tx.onlineOrder.update({ where: { id: o.id }, data });
     return totals;
+  }
+
+  /**
+   * Lines priced by staff (order edits, quotations, back-office orders): product + unit + whole quantity; the price
+   * typed by staff, or the unit's current price at `level` when omitted. Not for sale: service lines, inactive
+   * products (same rules as the shop). Stock is not checked (staff may sell to order).
+   */
+  async staffLines(db: Prisma.TransactionClient | PrismaService, raw: unknown, level: PriceLevel) {
+    const priced = await this.priceLines(db, raw, level, { requireStock: false, maxLines: STAFF_MAX_LINES });
+    const typed = new Map<string, number>();
+    for (const it of Array.isArray(raw) ? raw : []) {
+      if (it?.unitPrice === undefined || it.unitPrice === null || it.unitPrice === '') continue;
+      const pr = Number(it.unitPrice);
+      if (!Number.isFinite(pr) || pr < 0 || pr > 1_000_000 || Math.abs(pr * 100 - Math.round(pr * 100)) > 1e-6) throw new BadRequestException('ราคาต่อหน่วยไม่ถูกต้อง');
+      typed.set(`${it.productId}|${it.unitId || ''}`, pr);
+    }
+    return priced.map((l) => ({ ...l, unitPrice: typed.get(`${l.productId}|${l.unitId ?? ''}`) ?? l.unitPrice }));
+  }
+
+  /**
+   * บิลสั่งของ keyed in the back office (owner 2026-12-11; directly or from a quotation): an order with source
+   * BACKOFFICE, no LINE account, accepted at once (staff agreed the prices with the customer), then the same steps
+   * as a LINE order: picking slip, picking check, จัดของเสร็จ, payment in the POS. No LINE messages.
+   */
+  async createBackofficeOrder(tx: Prisma.TransactionClient, body: any, user: StaffUser, opts: { quotationId?: string } = {}) {
+    const input = await this.backofficeInput(tx, body);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(742091, 7)`;
+    const lines = await this.staffLines(tx, body?.items, input.level);
+    if (!lines.length) throw new BadRequestException('ออเดอร์ต้องมีสินค้า');
+    const totals = onlineOrderTotals(lines, input.fee);
+    const orderNo = await nextDocNumber(tx, 'BACKOFFICE_ORDER');
+    const now = new Date();
+    return tx.onlineOrder.create({
+      data: {
+        orderNo, source: 'BACKOFFICE', lineUserId: null, customerId: input.customerId, priceLevel: input.level, fulfillment: input.fulfillment,
+        contactName: input.contactName, contactPhone: input.contactPhone, address: input.address, note: input.note,
+        subtotal: totals.subtotal, deliveryFee: totals.deliveryFee, totalAmount: totals.total,
+        status: 'ACCEPTED', acceptedAt: now, acceptedById: user?.id || null, quotationId: opts.quotationId ?? null,
+        items: { create: lines.map((l, i) => ({ ...l, total: onlineLineTotal(l), sortOrder: i })) },
+      },
+      select: { id: true, orderNo: true },
+    });
+  }
+
+  async addBackofficeOrder(body: any, user: StaffUser) {
+    const o = await this.prisma.$transaction((tx) => this.createBackofficeOrder(tx, body, user), { timeout: 15000 });
+    return this.detail(o.id);
+  }
+
+  /** Customer / contact / delivery part of a back-office order or quotation (shared with quotations.service.ts). */
+  async backofficeInput(db: Prisma.TransactionClient | PrismaService, body: any) {
+    let customerId: string | null = null;
+    let level: PriceLevel = normalizeLevel(body?.priceLevel);
+    let customer: { name: string; phone: string | null; address: string | null } | null = null;
+    if (body?.customerId) {
+      const cu = await db.customer.findUnique({ where: { id: String(body.customerId) }, select: { id: true, name: true, phone: true, address: true, profile: true } });
+      if (!cu) throw new BadRequestException('ไม่พบลูกค้า');
+      customerId = cu.id;
+      level = normalizeLevel((cu.profile as any)?.priceLevel);
+      customer = cu;
+    }
+    const contactName = text(body?.contactName, ONLINE_LIMITS.nameMax) || customer?.name || '';
+    if (!contactName) throw new BadRequestException('กรุณาระบุชื่อลูกค้า');
+    const rawPhone = text(body?.contactPhone, 30) || customer?.phone || '';
+    const contactPhone = rawPhone ? normalizeThaiPhone(rawPhone) || rawPhone.replace(/[^0-9+\-\s]/g, '').slice(0, 20) : '';
+    const fulfillment: Fulfillment = body?.fulfillment === 'DELIVERY' ? 'DELIVERY' : 'PICKUP';
+    const address = text(body?.address, ONLINE_LIMITS.addressMax) || (fulfillment === 'DELIVERY' ? customer?.address || '' : '');
+    let fee = 0;
+    if (fulfillment === 'DELIVERY') {
+      const f = parseDeliveryFee(body?.deliveryFee ?? 0);
+      if (!f.ok) throw new BadRequestException(f.error);
+      fee = f.value ?? 0;
+    }
+    return { customerId, level, contactName, contactPhone, fulfillment, address: address || null, note: text(body?.note, ONLINE_LIMITS.noteMax) || null, fee };
   }
 
   /** Order to change: status allowed, not paid, and claimed by the caller (claimed now when nobody holds it). */
@@ -1123,7 +1201,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     }
     return {
       id: o.id, orderNo: o.orderNo, customer: o.customer, contactName: o.contactName, totalAmount: money(o.totalAmount),
-      note: `ออเดอร์ออนไลน์ ${o.orderNo}${o.fulfillment === 'DELIVERY' ? ' (ส่งของ)' : ' (รับที่ร้าน)'}`, lines,
+      note: `${o.source === 'BACKOFFICE' ? 'บิลสั่งของ' : 'ออเดอร์ออนไลน์'} ${o.orderNo}${o.fulfillment === 'DELIVERY' ? ' (ส่งของ)' : ' (รับที่ร้าน)'}`, lines,
       fulfillment: o.fulfillment, picked: pickedOf(o), claim: claimOf(o),
     };
   }

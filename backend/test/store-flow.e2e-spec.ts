@@ -5643,4 +5643,102 @@ d('store flow (e2e)', () => {
     });
   });
 
+  describe('bill lines, POS ค่าส่ง, quotations -> back-office orders (owner 2026-12-11, docs/quotations-and-picking-check.md)', () => {
+    const qs: Record<string, any> = {};
+    it('a bill reads back its lines in the order they were sold (ค่าส่ง made last stays last)', async () => {
+      const mk = async (name: string, price: number) => (await api('post', '/products', A, { name, basePrice: price, priceLevel1: price, costPrice: 1, unit: 'ชิ้น' }).expect(201)).body;
+      qs.a = await mk('QT สินค้า A', 30);
+      qs.b = await mk('QT สินค้า B', 45);
+      qs.c = await mk('QT สินค้า C', 12);
+      // the POS "ค่าส่ง" button gets the system service product (created on first use)
+      qs.fee = (await api('get', '/online-shop/delivery-product', C).expect(200)).body;
+      expect(qs.fee).toMatchObject({ sku: 'SYS-DELIVERY-FEE', name: 'ค่าส่ง' });
+      const db = new PrismaClient();
+      try {
+        let open = await db.shift.findFirst({ where: { status: 'OPEN', user: { username: 'cashier1' } } });
+        if (!open) open = (await api('post', '/shifts/open', C, { startingCash: 500, terminalId: 'e2e-qt' }).expect(201)).body.shift;
+        // many bills: storage order of rows is not the bill order; the reads must follow line_no
+        for (let n = 0; n < 3; n++) {
+          const items = [
+            { productId: qs.c.id, quantity: 1, unitPrice: 12 }, { productId: qs.a.id, quantity: 2, unitPrice: 30 },
+            { productId: qs.b.id, quantity: 1, unitPrice: 45 }, { productId: qs.fee.id, quantity: 1, unitPrice: 50 },
+          ];
+          const total = 12 + 60 + 45 + 50;
+          const r = await api('post', '/orders/checkout', C, { clientOrderId: randomUUID(), shiftId: open!.id, items, payments: [{ method: 'CASH', amount: total }] }).expect(201);
+          const names = (rows: any[]) => rows.map((i: any) => i.productId);
+          expect(names(r.body.items)).toEqual(items.map((i) => i.productId));
+          expect((await db.orderItem.findMany({ where: { orderId: r.body.id }, orderBy: { lineNo: 'asc' } })).map((i) => i.lineNo)).toEqual([0, 1, 2, 3]);
+          // a later change of the first lines (as an UPDATE would) moves rows in storage; the bill keeps its order
+          await db.$executeRaw`UPDATE order_items SET unit_cost = unit_cost WHERE order_id = ${r.body.id} AND line_no < 3`;
+          expect(names((await api('get', `/orders/${r.body.id}`, A).expect(200)).body.items)).toEqual(items.map((i) => i.productId));
+        }
+      } finally {
+        await db.$disconnect();
+      }
+    });
+
+    it('quotation: priced at the customer level or typed, edited, converted once to a back-office order (no LINE)', async () => {
+      qs.member = (await api('post', '/customers', A, { name: 'QT ลูกค้าส่ง', phone: '0811122233', priceLevel: 1, deliveryFee: 70 }).expect(201)).body;
+      await api('post', '/quotations', C, { contactName: '', items: [{ productId: qs.a.id, quantity: 1 }] }).expect(400); // no name, no member
+      const q = (await api('post', '/quotations', C, {
+        customerId: qs.member.id, fulfillment: 'DELIVERY', deliveryFee: 70, validUntil: '2026-12-31', note: 'ราคารวมติดตั้ง',
+        items: [{ productId: qs.a.id, quantity: 3 }, { productId: qs.b.id, quantity: 2, unitPrice: 40 }],
+      }).expect(201)).body;
+      expect(q.quotationNo).toMatch(/^QT\d{4}-\d{4}$/);
+      expect(q).toMatchObject({ status: 'OPEN', contactName: 'QT ลูกค้าส่ง', contactPhone: '0811122233', subtotal: 170, deliveryFee: 70, totalAmount: 240 });
+      expect(q.items.map((i: any) => [i.name, i.quantity, i.unitPrice, i.total])).toEqual([['QT สินค้า A', 3, 30, 90], ['QT สินค้า B', 2, 40, 80]]);
+      // edit: one more line
+      const e = (await api('patch', `/quotations/${q.id}`, C, {
+        customerId: qs.member.id, fulfillment: 'DELIVERY', deliveryFee: 70, validUntil: '2026-12-31',
+        items: [{ productId: qs.a.id, quantity: 3, unitPrice: 30 }, { productId: qs.b.id, quantity: 2, unitPrice: 40 }, { productId: qs.c.id, quantity: 5 }],
+      }).expect(200)).body;
+      expect(e.totalAmount).toBe(170 + 60 + 70);
+      const list = (await api('get', '/quotations?status=OPEN&search=QT%20ลูกค้าส่ง', C).expect(200)).body;
+      expect(list.data.map((r: any) => r.id)).toContain(q.id);
+      // convert -> SO order, accepted, at the quoted prices, LINE untouched
+      const c = (await api('post', `/quotations/${q.id}/convert`, C).expect(201)).body;
+      expect(c.quotation).toMatchObject({ status: 'CONVERTED', order: { orderNo: c.order.orderNo } });
+      expect(c.order).toMatchObject({ source: 'BACKOFFICE', status: 'ACCEPTED', totalAmount: 300, deliveryFee: 70, quotation: { id: q.id, quotationNo: q.quotationNo } });
+      expect(c.order.orderNo).toMatch(/^SO\d{4}-\d{4}$/);
+      expect(c.order.items.map((i: any) => [i.name, i.quantity, i.unitPrice])).toEqual([['QT สินค้า A', 3, 30], ['QT สินค้า B', 2, 40], ['QT สินค้า C', 5, 12]]);
+      expect(c.order.lineNotice).toBeNull();
+      qs.order = c.order;
+      // once only; read only after
+      await api('post', `/quotations/${q.id}/convert`, C).expect(400);
+      await api('patch', `/quotations/${q.id}`, C, { contactName: 'x', items: [{ productId: qs.a.id, quantity: 1 }] }).expect(400);
+      await api('post', `/quotations/${q.id}/cancel`, C).expect(400);
+    });
+
+    it('back-office orders have their own list / counts; the POS gets them like LINE orders (picking, check, payment)', async () => {
+      const bo = (await api('get', '/online-shop/orders?status=all&source=BACKOFFICE&limit=100', C).expect(200)).body.data;
+      expect(bo.map((r: any) => r.id)).toContain(qs.order.id);
+      expect(bo.every((r: any) => r.source === 'BACKOFFICE')).toBe(true);
+      const line = (await api('get', '/online-shop/orders?status=all&source=LINE&limit=100', C).expect(200)).body.data;
+      expect(line.map((r: any) => r.id)).not.toContain(qs.order.id);
+      expect((await api('get', '/online-shop/counts?source=BACKOFFICE', C).expect(200)).body.statuses.ACCEPTED).toBeGreaterThanOrEqual(1);
+      // picking slip + picked + the POS bill: the same steps as a LINE order
+      const slip = (await api('post', `/online-shop/orders/${qs.order.id}/picking-slip`, C).expect(201)).body;
+      expect(slip.items.map((i: any) => i.name)).toEqual(['QT สินค้า A', 'QT สินค้า B', 'QT สินค้า C']);
+      // picking check substitute: the line becomes the scanned product at its own price
+      const sub = (await api('patch', `/online-shop/orders/${qs.order.id}`, C, {
+        items: [{ productId: qs.a.id, unitId: null, quantity: 3, unitPrice: 30 }, { productId: qs.b.id, unitId: null, quantity: 2, unitPrice: 40 }, { productId: qs.a.id, unitId: null, quantity: 5 }],
+      }).expect(200)).body;
+      expect(sub.items.map((i: any) => [i.name, i.quantity, i.unitPrice])).toEqual([['QT สินค้า A', 8, 30], ['QT สินค้า B', 2, 40]]);
+      const pos = (await api('post', `/online-shop/orders/${qs.order.id}/pos`, C, {}).expect(201)).body;
+      expect(pos.note).toContain('บิลสั่งของ');
+      expect(pos.lines[pos.lines.length - 1]).toMatchObject({ name: 'ค่าส่ง', unitPrice: 70 });
+      // directly keyed order (no quotation)
+      const direct = (await api('post', '/online-shop/backoffice-orders', C, { contactName: 'ลูกค้าหน้าร้าน', fulfillment: 'PICKUP', items: [{ productId: qs.c.id, quantity: 2 }] }).expect(201)).body;
+      expect(direct).toMatchObject({ source: 'BACKOFFICE', status: 'ACCEPTED', totalAmount: 24, deliveryFee: 0, quotation: null });
+      await api('post', '/online-shop/backoffice-orders', C, { contactName: 'x', items: [] }).expect(400);
+    });
+
+    it('a cancelled quotation cannot be converted', async () => {
+      const q = (await api('post', '/quotations', C, { contactName: 'ยกเลิกทดสอบ', items: [{ productId: qs.c.id, quantity: 1 }] }).expect(201)).body;
+      expect(q).toMatchObject({ fulfillment: 'PICKUP', deliveryFee: 0, totalAmount: 12 });
+      await api('post', `/quotations/${q.id}/cancel`, C).expect(201);
+      await api('post', `/quotations/${q.id}/convert`, C).expect(400);
+    });
+  });
+
 });

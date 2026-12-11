@@ -100,9 +100,9 @@ enum CashMovementType {
 }
 
 enum MoneyAccountType {
-  CASH_DRAWER   // cash drawer of one POS terminal
-  CASH_SAFE     // store / office cash (where drawers are emptied at shift close)
-  BANK          // bank account (linked to BankAccount used for QR / transfer)
+  CASH_DRAWER // cash drawer of one POS terminal
+  CASH_SAFE // store / office cash (where drawers are emptied at shift close)
+  BANK // bank account (linked to BankAccount used for QR / transfer)
   CARD_CLEARING // card sales waiting for the card company to pay out
 }
 
@@ -116,25 +116,26 @@ enum MoneyDirection {
 // ──────────────────────────────────────────────
 
 model User {
-  id          String    @id @default(uuid())
-  username    String    @unique
-  password    String
-  fullName    String    @map("full_name")
-  role        UserRole  @default(CASHIER)
-  pinCode     String?   @map("pin_code")     // 4-6 digit hashed PIN for fast cashier shift unlock
-  permissions Json?                          // Granular permission keys: ["POS_SELL", "POS_DISCOUNT", "POS_VOID", "VIEW_REPORTS", etc.]
-  isActive    Boolean   @default(true) @map("is_active")
-  tokenVersion Int @default(0) @map("token_version") // bumped on password/PIN change or deactivation: older JWTs are rejected
-  mustChangePassword Boolean @default(false) @map("must_change_password") // forced after login with a default/temporary credential
-  lastLoginAt DateTime? @map("last_login_at")
-  createdAt   DateTime  @default(now()) @map("created_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
+  id                 String    @id @default(uuid())
+  username           String    @unique
+  password           String
+  fullName           String    @map("full_name")
+  role               UserRole  @default(CASHIER)
+  pinCode            String?   @map("pin_code") // 4-6 digit hashed PIN for fast cashier shift unlock
+  permissions        Json? // Granular permission keys: ["POS_SELL", "POS_DISCOUNT", "POS_VOID", "VIEW_REPORTS", etc.]
+  isActive           Boolean   @default(true) @map("is_active")
+  tokenVersion       Int       @default(0) @map("token_version") // bumped on password/PIN change or deactivation: older JWTs are rejected
+  mustChangePassword Boolean   @default(false) @map("must_change_password") // forced after login with a default/temporary credential
+  lastLoginAt        DateTime? @map("last_login_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  orders      Order[]
+  orders              Order[]
   claimedOnlineOrders OnlineOrder[] @relation("OnlineOrderClaimedBy")
   pickedOnlineOrders  OnlineOrder[] @relation("OnlineOrderPickedBy")
-  shifts      Shift[]
-  auditLogs   AuditLog[]
+  quotationsCreated   Quotation[]   @relation("QuotationCreatedBy")
+  shifts              Shift[]
+  auditLogs           AuditLog[]
 
   @@map("users")
 }
@@ -164,10 +165,10 @@ model Shift {
   createdAt       DateTime    @default(now()) @map("created_at")
   updatedAt       DateTime    @updatedAt @map("updated_at")
 
-  user            User        @relation(fields: [userId], references: [id])
-  orders          Order[]
-  cashMovements   CashMovement[]
-  debtPayments    DebtPayment[]
+  user          User           @relation(fields: [userId], references: [id])
+  orders        Order[]
+  cashMovements CashMovement[]
+  debtPayments  DebtPayment[]
 
   @@index([userId])
   @@index([openedAt])
@@ -184,7 +185,7 @@ model CashMovement {
   reason    String
   createdAt DateTime         @default(now()) @map("created_at")
 
-  shift     Shift            @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  shift Shift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
 
   @@index([shiftId])
   @@index([createdAt])
@@ -196,61 +197,62 @@ model CashMovement {
 // ──────────────────────────────────────────────
 
 model Category {
-  id        String    @id @default(uuid())
-  name      String    @unique
-  color     String    @default("#6366f1")
-  icon      String?   
-  sortOrder Int       @default(0) @map("sort_order")
-  isActive  Boolean   @default(true) @map("is_active")
-  createdAt DateTime  @default(now()) @map("created_at")
+  id        String   @id @default(uuid())
+  name      String   @unique
+  color     String   @default("#6366f1")
+  icon      String?
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
 
-  products  Product[]
+  products Product[]
 
   @@map("categories")
 }
 
 model Product {
-  id          String   @id @default(uuid())
-  name        String
+  id               String   @id @default(uuid())
+  name             String
   /// ชื่อผู้ผลิต: the manufacturer's name of the product (optional, secondary to `name` = ชื่อร้าน); supplier documents may print it
-  manufacturerName String? @map("manufacturer_name") @db.VarChar(200)
-  description String?  
-  sku         String   @unique
-  categoryId  String?  @map("category_id")
-  basePrice   Decimal  @map("base_price") @db.Decimal(10, 2)
-  costPrice   Decimal  @default(0) @map("cost_price") @db.Decimal(10, 2)
-  priceLevel1 Decimal? @map("price_level_1") @db.Decimal(10, 2)
-  priceLevel2 Decimal? @map("price_level_2") @db.Decimal(10, 2)
-  priceLevel3 Decimal? @map("price_level_3") @db.Decimal(10, 2)
-  priceLevel4 Decimal? @map("price_level_4") @db.Decimal(10, 2)
-  priceLevel5 Decimal? @map("price_level_5") @db.Decimal(10, 2)
+  manufacturerName String?  @map("manufacturer_name") @db.VarChar(200)
+  description      String?
+  sku              String   @unique
+  categoryId       String?  @map("category_id")
+  basePrice        Decimal  @map("base_price") @db.Decimal(10, 2)
+  costPrice        Decimal  @default(0) @map("cost_price") @db.Decimal(10, 2)
+  priceLevel1      Decimal? @map("price_level_1") @db.Decimal(10, 2)
+  priceLevel2      Decimal? @map("price_level_2") @db.Decimal(10, 2)
+  priceLevel3      Decimal? @map("price_level_3") @db.Decimal(10, 2)
+  priceLevel4      Decimal? @map("price_level_4") @db.Decimal(10, 2)
+  priceLevel5      Decimal? @map("price_level_5") @db.Decimal(10, 2)
   /// Per-product low-stock threshold in base units; NULL falls back to StoreSettings.lowStockThreshold
-  minStockAlert Decimal? @map("min_stock_alert") @db.Decimal(12, 2)
-  unit        String?  @default("ชิ้น")
-  imageUrl    String?  @map("image_url")
-  isBundle    Boolean  @default(false) @map("is_bundle")
+  minStockAlert    Decimal? @map("min_stock_alert") @db.Decimal(12, 2)
+  unit             String?  @default("ชิ้น")
+  imageUrl         String?  @map("image_url")
+  isBundle         Boolean  @default(false) @map("is_bundle")
   /// service line (e.g. the online shop's "ค่าส่ง"): sold like a product but never touches stock
-  isService   Boolean  @default(false) @map("is_service")
-  isActive    Boolean  @default(true) @map("is_active")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  isService        Boolean  @default(false) @map("is_service")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
 
-  category        Category?         @relation(fields: [categoryId], references: [id])
-  barcodes        ProductBarcode[]
-  packagingUnits  ProductPackagingUnit[]
-  images          ProductImage[]
-  wholesalePrices ProductWholesalePrice[]
-  stockBatches    StockBatch[]
-  orderItems      OrderItem[]
-  onlineOrderItems OnlineOrderItem[]
-  favoritedBy     CustomerFavoriteProduct[]
-  suppliers       ProductSupplier[]
-  claims          CustomerClaim[]
-  claimInventory  ClaimInventory[]
+  category              Category?                 @relation(fields: [categoryId], references: [id])
+  barcodes              ProductBarcode[]
+  packagingUnits        ProductPackagingUnit[]
+  images                ProductImage[]
+  wholesalePrices       ProductWholesalePrice[]
+  stockBatches          StockBatch[]
+  orderItems            OrderItem[]
+  onlineOrderItems      OnlineOrderItem[]
+  quotationItems        QuotationItem[]
+  favoritedBy           CustomerFavoriteProduct[]
+  suppliers             ProductSupplier[]
+  claims                CustomerClaim[]
+  claimInventory        ClaimInventory[]
   claimStockAdjustments ClaimStockAdjustment[]
-  purchaseOrderItems PurchaseOrderItem[]
-  bundleItems     ProductBundleItem[] @relation("BundleParent")
-  partOfBundles   ProductBundleItem[] @relation("BundleChild")
+  purchaseOrderItems    PurchaseOrderItem[]
+  bundleItems           ProductBundleItem[]       @relation("BundleParent")
+  partOfBundles         ProductBundleItem[]       @relation("BundleChild")
 
   @@index([categoryId])
   @@index([name])
@@ -268,8 +270,8 @@ model ProductBundleItem {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @default(now()) @updatedAt @map("updated_at")
 
-  bundleProduct   Product  @relation("BundleParent", fields: [bundleProductId], references: [id], onDelete: Cascade)
-  childProduct    Product  @relation("BundleChild", fields: [childProductId], references: [id], onDelete: Cascade)
+  bundleProduct Product @relation("BundleParent", fields: [bundleProductId], references: [id], onDelete: Cascade)
+  childProduct  Product @relation("BundleChild", fields: [childProductId], references: [id], onDelete: Cascade)
 
   @@unique([bundleProductId, childProductId])
   @@index([bundleProductId])
@@ -281,10 +283,10 @@ model ProductBarcode {
   id        String   @id @default(uuid())
   productId String   @map("product_id")
   barcode   String   @unique
-  label     String?  
+  label     String?
   createdAt DateTime @default(now()) @map("created_at")
 
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId])
   @@index([barcode(ops: raw("gin_trgm_ops"))], type: Gin, map: "product_barcodes_barcode_trgm_idx")
@@ -306,7 +308,7 @@ model ProductPackagingUnit {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId])
   @@index([barcode])
@@ -315,18 +317,18 @@ model ProductPackagingUnit {
 }
 
 model ProductImage {
-  id        String   @id @default(uuid())
-  productId String   @map("product_id")
-  dataUrl    String   @map("data_url") @db.Text
+  id           String   @id @default(uuid())
+  productId    String   @map("product_id")
+  dataUrl      String   @map("data_url") @db.Text
   /// small JPEG made by the browser when the photo is saved (null for older rows: the full image is served)
-  thumbDataUrl String? @map("thumb_data_url") @db.Text
-  name      String?
-  isCover   Boolean  @default(false) @map("is_cover")
-  sortOrder Int      @default(0) @map("sort_order")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  thumbDataUrl String?  @map("thumb_data_url") @db.Text
+  name         String?
+  isCover      Boolean  @default(false) @map("is_cover")
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId])
   @@map("product_images")
@@ -352,10 +354,10 @@ model ProductReplacement {
 }
 
 model ProductChange {
-  id        BigInt                 @id @default(autoincrement())
-  productId String                 @map("product_id")
-  xid       Unsupported("xid8")    @default(dbgenerated("pg_current_xact_id()"))
-  changedAt DateTime               @default(now()) @map("changed_at")
+  id        BigInt              @id @default(autoincrement())
+  productId String              @map("product_id")
+  xid       Unsupported("xid8") @default(dbgenerated("pg_current_xact_id()"))
+  changedAt DateTime            @default(now()) @map("changed_at")
 
   @@index([xid])
   @@index([changedAt])
@@ -365,10 +367,10 @@ model ProductChange {
 /// Change log of the customer list delta sync (GET /customers/sync); rows written by triggers on customers and
 /// customer_debts (see migration 20261126000000_customer_sync).
 model CustomerChange {
-  id         BigInt                 @id @default(autoincrement())
-  customerId String                 @map("customer_id")
-  xid        Unsupported("xid8")    @default(dbgenerated("pg_current_xact_id()"))
-  changedAt  DateTime               @default(now()) @map("changed_at")
+  id         BigInt              @id @default(autoincrement())
+  customerId String              @map("customer_id")
+  xid        Unsupported("xid8") @default(dbgenerated("pg_current_xact_id()"))
+  changedAt  DateTime            @default(now()) @map("changed_at")
 
   @@index([xid])
   @@index([changedAt])
@@ -384,7 +386,7 @@ model ProductWholesalePrice {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId])
   @@map("product_wholesale_prices")
@@ -395,19 +397,19 @@ model ProductWholesalePrice {
 // ──────────────────────────────────────────────
 
 model StockBatch {
-  id                String         @id @default(uuid())
-  productId         String         @map("product_id")
-  quantityReceived  Decimal        @map("quantity_received") @db.Decimal(12, 2)
-  quantityRemaining Decimal        @map("quantity_remaining") @db.Decimal(12, 2)
-  unitCost          Decimal        @map("unit_cost") @db.Decimal(14, 4)
-  receivedAt        DateTime       @default(now()) @map("received_at")
-  supplierId        String?        @map("supplier_id")
-  purchaseOrderId   String?        @map("purchase_order_id")
+  id                String   @id @default(uuid())
+  productId         String   @map("product_id")
+  quantityReceived  Decimal  @map("quantity_received") @db.Decimal(12, 2)
+  quantityRemaining Decimal  @map("quantity_remaining") @db.Decimal(12, 2)
+  unitCost          Decimal  @map("unit_cost") @db.Decimal(14, 4)
+  receivedAt        DateTime @default(now()) @map("received_at")
+  supplierId        String?  @map("supplier_id")
+  purchaseOrderId   String?  @map("purchase_order_id")
   note              String?
 
-  product           Product        @relation(fields: [productId], references: [id])
-  supplier          Supplier?      @relation(fields: [supplierId], references: [id])
-  purchaseOrder     PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  product       Product        @relation(fields: [productId], references: [id])
+  supplier      Supplier?      @relation(fields: [supplierId], references: [id])
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
 
   @@index([productId, quantityRemaining])
   @@index([receivedAt])
@@ -415,21 +417,21 @@ model StockBatch {
 }
 
 model ProductSupplier {
-  id          String   @id @default(uuid())
-  productId   String   @map("product_id")
-  supplierId  String   @map("supplier_id")
+  id                  String   @id @default(uuid())
+  productId           String   @map("product_id")
+  supplierId          String   @map("supplier_id")
   /// รหัสสินค้าของผู้ขาย: the code printed on this supplier's invoices
-  supplierSku String?  @map("supplier_sku") @db.VarChar(100)
+  supplierSku         String?  @map("supplier_sku") @db.VarChar(100)
   /// ชื่อสินค้าของผู้ขาย: the name printed on this supplier's invoices
-  supplierProductName String? @map("supplier_product_name") @db.VarChar(200)
+  supplierProductName String?  @map("supplier_product_name") @db.VarChar(200)
   /// บาร์โค้ดของผู้จำหน่ายรายนี้: also registered in product_barcodes so POS scans find the product
-  barcodes    String[] @default([]) @map("barcodes")
-  unitCost    Decimal? @map("unit_cost") @db.Decimal(10, 2)
-  isPreferred Boolean  @default(false) @map("is_preferred")
-  createdAt   DateTime @default(now()) @map("created_at")
+  barcodes            String[] @default([]) @map("barcodes")
+  unitCost            Decimal? @map("unit_cost") @db.Decimal(10, 2)
+  isPreferred         Boolean  @default(false) @map("is_preferred")
+  createdAt           DateTime @default(now()) @map("created_at")
 
-  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
 
   @@unique([productId, supplierId])
   @@index([supplierId])
@@ -454,12 +456,12 @@ model Supplier {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
 
-  stockBatches    StockBatch[]
-  purchaseOrders  PurchaseOrder[]
-  products        ProductSupplier[]
-  returnNotes     SupplierReturnNote[]
-  customerClaims  CustomerClaim[]
-  paymentVouchers PaymentVoucher[]
+  stockBatches          StockBatch[]
+  purchaseOrders        PurchaseOrder[]
+  products              ProductSupplier[]
+  returnNotes           SupplierReturnNote[]
+  customerClaims        CustomerClaim[]
+  paymentVouchers       PaymentVoucher[]
   claimStockAdjustments ClaimStockAdjustment[]
 
   @@map("suppliers")
@@ -478,8 +480,8 @@ model PurchaseOrder {
   billDiscountValue Decimal       @default(0) @map("bill_discount_value") @db.Decimal(12, 2)
   discountAmount    Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2) // line + bill discounts
   subtotalAmount    Decimal       @default(0) @map("subtotal_amount") @db.Decimal(12, 2) // before VAT, after discounts
-  vatAmount         Decimal       @default(0) @map("vat_amount") @db.Decimal(12, 2)      // purchase (input) VAT
-  totalAmount       Decimal       @default(0) @map("total_amount") @db.Decimal(12, 2)    // owed to the supplier (incl. VAT)
+  vatAmount         Decimal       @default(0) @map("vat_amount") @db.Decimal(12, 2) // purchase (input) VAT
+  totalAmount       Decimal       @default(0) @map("total_amount") @db.Decimal(12, 2) // owed to the supplier (incl. VAT)
   paidAmount        Decimal       @default(0) @map("paid_amount") @db.Decimal(12, 2)
   remainingPayable  Decimal       @default(0) @map("remaining_payable") @db.Decimal(12, 2)
   notes             String?
@@ -488,11 +490,11 @@ model PurchaseOrder {
   createdAt         DateTime      @default(now()) @map("created_at")
   updatedAt         DateTime      @updatedAt @map("updated_at")
 
-  supplier          Supplier              @relation(fields: [supplierId], references: [id])
-  items             PurchaseOrderItem[]
-  itemTotals        PurchaseOrderItemTotal?
-  stockBatches      StockBatch[]
-  voucherItems      PaymentVoucherItem[]
+  supplier     Supplier                @relation(fields: [supplierId], references: [id])
+  items        PurchaseOrderItem[]
+  itemTotals   PurchaseOrderItemTotal?
+  stockBatches StockBatch[]
+  voucherItems PaymentVoucherItem[]
 
   @@index([supplierId])
   @@index([paymentStatus])
@@ -546,31 +548,31 @@ model PurchaseOrderItemTotal {
 }
 
 model PurchaseOrderItem {
-  id              String        @id @default(uuid())
-  purchaseOrderId String        @map("purchase_order_id")
-  productId       String        @map("product_id")
-  quantity        Decimal       @db.Decimal(12, 2)
-  unitCost        Decimal       @map("unit_cost") @db.Decimal(10, 2)
-  receivedQty     Decimal       @default(0) @map("received_qty") @db.Decimal(12, 2)
-  discountType    String        @default("baht") @map("discount_type")
-  discountValue   Decimal       @default(0) @map("discount_value") @db.Decimal(12, 2)
-  discountAmount  Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2) // line + share of bill discount
-  vatType         String        @default("NONE") @map("vat_type") // NONE | INCLUDED | EXCLUDED
-  vatRate         Decimal       @default(0) @map("vat_rate") @db.Decimal(5, 2)
-  netAmount       Decimal       @default(0) @map("net_amount") @db.Decimal(12, 2)
-  vatAmount       Decimal       @default(0) @map("vat_amount") @db.Decimal(12, 2)
-  total           Decimal       @default(0) @map("total") @db.Decimal(12, 2) // owed for this line (incl. VAT)
-  snapshotName String? @map("snapshot_name") // name / code when the line was written, set when its product was replaced
-  snapshotSku  String? @map("snapshot_sku")
+  id              String  @id @default(uuid())
+  purchaseOrderId String  @map("purchase_order_id")
+  productId       String  @map("product_id")
+  quantity        Decimal @db.Decimal(12, 2)
+  unitCost        Decimal @map("unit_cost") @db.Decimal(10, 2)
+  receivedQty     Decimal @default(0) @map("received_qty") @db.Decimal(12, 2)
+  discountType    String  @default("baht") @map("discount_type")
+  discountValue   Decimal @default(0) @map("discount_value") @db.Decimal(12, 2)
+  discountAmount  Decimal @default(0) @map("discount_amount") @db.Decimal(12, 2) // line + share of bill discount
+  vatType         String  @default("NONE") @map("vat_type") // NONE | INCLUDED | EXCLUDED
+  vatRate         Decimal @default(0) @map("vat_rate") @db.Decimal(5, 2)
+  netAmount       Decimal @default(0) @map("net_amount") @db.Decimal(12, 2)
+  vatAmount       Decimal @default(0) @map("vat_amount") @db.Decimal(12, 2)
+  total           Decimal @default(0) @map("total") @db.Decimal(12, 2) // owed for this line (incl. VAT)
+  snapshotName    String? @map("snapshot_name") // name / code when the line was written, set when its product was replaced
+  snapshotSku     String? @map("snapshot_sku")
   // Unit the line is ordered in (docs/po-grid-entry.md): quantity, unit_cost and received_qty are in this unit;
   // unit_factor base units per unit (snapshot: a later change of the product's packs does not change the PO).
   // NULL unit_name / factor 1 = the product's base unit (every line written before 2026-11-27).
-  unitId          String?       @map("unit_id") // product_packaging_units.id when ordered (no FK: packs are rewritten on product save)
-  unitName        String?       @map("unit_name")
-  unitFactor      Int           @default(1) @map("unit_factor")
+  unitId          String? @map("unit_id") // product_packaging_units.id when ordered (no FK: packs are rewritten on product save)
+  unitName        String? @map("unit_name")
+  unitFactor      Int     @default(1) @map("unit_factor")
 
-  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
-  product         Product       @relation(fields: [productId], references: [id])
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  product       Product       @relation(fields: [productId], references: [id])
 
   @@index([purchaseOrderId])
   @@index([productId]) // supplier of the newest PO with a product (claim supplier rule)
@@ -582,28 +584,28 @@ model PurchaseOrderItem {
 // ──────────────────────────────────────────────
 
 model PaymentVoucher {
-  id               String               @id @default(uuid())
-  voucherNumber    String               @unique @map("voucher_number") // PV<YYMM>-<NNNN> (docs/document-numbers.md); older PV-YYMMnnnnn
-  supplierId       String               @map("supplier_id")
-  paymentDate      DateTime             @default(now()) @map("payment_date")
-  totalBillsAmount Decimal              @map("total_bills_amount") @db.Decimal(12, 2)
-  debitDeducted    Decimal              @default(0) @map("debit_deducted") @db.Decimal(12, 2)
-  discountAmount   Decimal              @default(0) @map("discount_amount") @db.Decimal(12, 2)
-  netPaidAmount    Decimal              @map("net_paid_amount") @db.Decimal(12, 2)
-  paymentMethod    PaymentMethod        @map("payment_method")
-  bankAccountLabel String?              @map("bank_account_label")
-  referenceNo      String?              @map("reference_no")
+  id               String        @id @default(uuid())
+  voucherNumber    String        @unique @map("voucher_number") // PV<YYMM>-<NNNN> (docs/document-numbers.md); older PV-YYMMnnnnn
+  supplierId       String        @map("supplier_id")
+  paymentDate      DateTime      @default(now()) @map("payment_date")
+  totalBillsAmount Decimal       @map("total_bills_amount") @db.Decimal(12, 2)
+  debitDeducted    Decimal       @default(0) @map("debit_deducted") @db.Decimal(12, 2)
+  discountAmount   Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  netPaidAmount    Decimal       @map("net_paid_amount") @db.Decimal(12, 2)
+  paymentMethod    PaymentMethod @map("payment_method")
+  bankAccountLabel String?       @map("bank_account_label")
+  referenceNo      String?       @map("reference_no")
   note             String?
-  cashierName      String               @map("cashier_name")
-  status           VoucherStatus        @default(ACTIVE)
-  cancelledAt      DateTime?            @map("cancelled_at")
-  cancelReason     String?              @map("cancel_reason")
-  createdAt        DateTime             @default(now()) @map("created_at")
-  updatedAt        DateTime             @updatedAt @map("updated_at")
+  cashierName      String        @map("cashier_name")
+  status           VoucherStatus @default(ACTIVE)
+  cancelledAt      DateTime?     @map("cancelled_at")
+  cancelReason     String?       @map("cancel_reason")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
 
-  supplier         Supplier             @relation(fields: [supplierId], references: [id])
-  items            PaymentVoucherItem[]
-  debitNotes       PaymentVoucherDebit[]
+  supplier   Supplier              @relation(fields: [supplierId], references: [id])
+  items      PaymentVoucherItem[]
+  debitNotes PaymentVoucherDebit[]
 
   @@index([supplierId])
   @@index([paymentDate])
@@ -612,13 +614,13 @@ model PaymentVoucher {
 }
 
 model PaymentVoucherItem {
-  id              String         @id @default(uuid())
-  voucherId       String         @map("voucher_id")
-  purchaseOrderId String         @map("purchase_order_id")
-  amountPaid      Decimal        @map("amount_paid") @db.Decimal(12, 2)
+  id              String  @id @default(uuid())
+  voucherId       String  @map("voucher_id")
+  purchaseOrderId String  @map("purchase_order_id")
+  amountPaid      Decimal @map("amount_paid") @db.Decimal(12, 2)
 
-  voucher         PaymentVoucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
-  purchaseOrder   PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id])
+  voucher       PaymentVoucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  purchaseOrder PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id])
 
   @@index([voucherId])
   @@index([purchaseOrderId])
@@ -626,13 +628,13 @@ model PaymentVoucherItem {
 }
 
 model PaymentVoucherDebit {
-  id             String             @id @default(uuid())
-  voucherId      String             @map("voucher_id")
-  returnNoteId   String             @map("return_note_id")
-  amountDeducted Decimal            @map("amount_deducted") @db.Decimal(12, 2)
+  id             String  @id @default(uuid())
+  voucherId      String  @map("voucher_id")
+  returnNoteId   String  @map("return_note_id")
+  amountDeducted Decimal @map("amount_deducted") @db.Decimal(12, 2)
 
-  voucher        PaymentVoucher     @relation(fields: [voucherId], references: [id], onDelete: Cascade)
-  returnNote     SupplierReturnNote @relation(fields: [returnNoteId], references: [id])
+  voucher    PaymentVoucher     @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  returnNote SupplierReturnNote @relation(fields: [returnNoteId], references: [id])
 
   @@index([voucherId])
   @@index([returnNoteId])
@@ -644,25 +646,25 @@ model PaymentVoucherDebit {
 // ──────────────────────────────────────────────
 
 model SupplierReturnNote {
-  id                    String                @id @default(uuid()) // DN-YYYY-0001
-  returnNumber          String                @unique @map("return_number")
-  supplierId            String                @map("supplier_id")
-  totalQuantity         Decimal               @default(0) @map("total_quantity") @db.Decimal(12, 2)
-  totalAmount           Decimal               @map("total_amount") @db.Decimal(12, 2)
-  remainingCreditAmount Decimal               @map("remaining_credit_amount") @db.Decimal(12, 2)
-  status                ReturnNoteStatus      @default(PENDING)
+  id                    String           @id @default(uuid()) // DN-YYYY-0001
+  returnNumber          String           @unique @map("return_number")
+  supplierId            String           @map("supplier_id")
+  totalQuantity         Decimal          @default(0) @map("total_quantity") @db.Decimal(12, 2)
+  totalAmount           Decimal          @map("total_amount") @db.Decimal(12, 2)
+  remainingCreditAmount Decimal          @map("remaining_credit_amount") @db.Decimal(12, 2)
+  status                ReturnNoteStatus @default(PENDING)
   note                  String?
   /// product names printed on this note (same rule as purchase_orders.doc_name_mode)
-  docNameMode           String                @default("SHOP") @map("doc_name_mode") @db.VarChar(10)
-  createdAt             DateTime              @default(now()) @map("created_at")
-  updatedAt             DateTime              @updatedAt @map("updated_at")
+  docNameMode           String           @default("SHOP") @map("doc_name_mode") @db.VarChar(10)
+  createdAt             DateTime         @default(now()) @map("created_at")
+  updatedAt             DateTime         @updatedAt @map("updated_at")
 
-  supplier              Supplier              @relation(fields: [supplierId], references: [id])
-  voucherDebits         PaymentVoucherDebit[]
-  items                 SupplierReturnNoteItem[]
-  deductions            SupplierReturnNoteDeduction[]
-  claims                CustomerClaim[]
-  metadata              Json?
+  supplier      Supplier                      @relation(fields: [supplierId], references: [id])
+  voucherDebits PaymentVoucherDebit[]
+  items         SupplierReturnNoteItem[]
+  deductions    SupplierReturnNoteDeduction[]
+  claims        CustomerClaim[]
+  metadata      Json?
 
   @@index([supplierId])
   @@index([status])
@@ -685,7 +687,7 @@ model SupplierReturnNoteItem {
   metadata    Json?
   createdAt   DateTime @default(now()) @map("created_at")
 
-  note        SupplierReturnNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  note SupplierReturnNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
 
   @@index([noteId])
   @@index([productId])
@@ -737,22 +739,23 @@ model ReplacementWarranty {
 // ──────────────────────────────────────────────
 
 model Customer {
-  id        String          @id @default(uuid())
+  id        String   @id @default(uuid())
   name      String
-  phone     String?         @unique
+  phone     String?  @unique
   email     String?
   address   String?
-  points    Int             @default(0)
+  points    Int      @default(0)
   profile   Json?
   note      String?
-  createdAt DateTime        @default(now()) @map("created_at")
-  updatedAt DateTime        @updatedAt @map("updated_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
-  orders    Order[]
-  debts     CustomerDebt[]
-  claims    CustomerClaim[]
-  onlineOrders OnlineOrder[]
-  shopVisitors ShopVisitor[]
+  orders           Order[]
+  debts            CustomerDebt[]
+  claims           CustomerClaim[]
+  onlineOrders     OnlineOrder[]
+  quotations       Quotation[]
+  shopVisitors     ShopVisitor[]
   favoriteProducts CustomerFavoriteProduct[]
 
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "customers_name_trgm_idx")
@@ -761,21 +764,21 @@ model Customer {
 }
 
 model CustomerDebt {
-  id              String        @id @default(uuid())
-  customerId      String        @map("customer_id")
-  orderId         String        @unique @map("order_id")
-  totalDebt       Decimal       @map("total_debt") @db.Decimal(12, 2)
-  paidAmount      Decimal       @default(0) @map("paid_amount") @db.Decimal(12, 2)
-  remainingAmount Decimal       @map("remaining_amount") @db.Decimal(12, 2)
-  dueDate         DateTime?     @map("due_date")
-  status          DebtStatus    @default(PENDING)
+  id              String     @id @default(uuid())
+  customerId      String     @map("customer_id")
+  orderId         String     @unique @map("order_id")
+  totalDebt       Decimal    @map("total_debt") @db.Decimal(12, 2)
+  paidAmount      Decimal    @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  remainingAmount Decimal    @map("remaining_amount") @db.Decimal(12, 2)
+  dueDate         DateTime?  @map("due_date")
+  status          DebtStatus @default(PENDING)
   note            String?
-  createdAt       DateTime      @default(now()) @map("created_at")
-  updatedAt       DateTime      @updatedAt @map("updated_at")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
 
-  customer        Customer      @relation(fields: [customerId], references: [id])
-  order           Order         @relation(fields: [orderId], references: [id])
-  payments        DebtPayment[]
+  customer Customer      @relation(fields: [customerId], references: [id])
+  order    Order         @relation(fields: [orderId], references: [id])
+  payments DebtPayment[]
 
   @@index([customerId])
   @@index([status])
@@ -801,8 +804,8 @@ model DebtPayment {
   shiftId       String?       @map("shift_id")
   createdAt     DateTime      @default(now()) @map("created_at")
 
-  debt          CustomerDebt  @relation(fields: [debtId], references: [id], onDelete: Cascade)
-  shift         Shift?        @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  debt  CustomerDebt @relation(fields: [debtId], references: [id], onDelete: Cascade)
+  shift Shift?       @relation(fields: [shiftId], references: [id], onDelete: SetNull)
 
   @@index([debtId])
   @@index([paymentDate])
@@ -815,37 +818,37 @@ model DebtPayment {
 // ──────────────────────────────────────────────
 
 model Order {
-  id             String        @id @default(uuid())
-  clientOrderId  String?       @unique @map("client_order_id") // UUID Idempotency Key for offline sync
-  orderNumber    String        @unique @map("order_number")    // IN<YYMM>-<NNNN>; older ORD-YYMMnnnnn
-  userId         String        @map("user_id")
-  customerId     String?       @map("customer_id")
-  shiftId        String?       @map("shift_id")
-  status         OrderStatus   @default(COMPLETED)
-  subtotal       Decimal       @db.Decimal(12, 2)
-  discountAmount Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2)
-  totalAmount    Decimal       @map("total_amount") @db.Decimal(12, 2)
-  totalCogs      Decimal       @default(0) @map("total_cogs") @db.Decimal(12, 2)
-  vatRate        Decimal       @default(0) @map("vat_rate") @db.Decimal(5, 2)    // % used for this bill (0 = no VAT)
-  vatAmount      Decimal       @default(0) @map("vat_amount") @db.Decimal(12, 2) // VAT included in totalAmount
-  returnedAmount Decimal       @default(0) @map("returned_amount") @db.Decimal(12, 2) // refunded through partial returns
-  approvalId     String?       @map("approval_id") // manager approval used for discounts / below-cost prices
-  priceLevel     Int?          @map("price_level") // price level of the bill (member / walk-in level, docs/pos-price-level.md); null = before levels were stored
-  pointsUsed     Int           @default(0) @map("points_used")
-  pointsEarned   Int           @default(0) @map("points_earned")
+  id             String      @id @default(uuid())
+  clientOrderId  String?     @unique @map("client_order_id") // UUID Idempotency Key for offline sync
+  orderNumber    String      @unique @map("order_number") // IN<YYMM>-<NNNN>; older ORD-YYMMnnnnn
+  userId         String      @map("user_id")
+  customerId     String?     @map("customer_id")
+  shiftId        String?     @map("shift_id")
+  status         OrderStatus @default(COMPLETED)
+  subtotal       Decimal     @db.Decimal(12, 2)
+  discountAmount Decimal     @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  totalAmount    Decimal     @map("total_amount") @db.Decimal(12, 2)
+  totalCogs      Decimal     @default(0) @map("total_cogs") @db.Decimal(12, 2)
+  vatRate        Decimal     @default(0) @map("vat_rate") @db.Decimal(5, 2) // % used for this bill (0 = no VAT)
+  vatAmount      Decimal     @default(0) @map("vat_amount") @db.Decimal(12, 2) // VAT included in totalAmount
+  returnedAmount Decimal     @default(0) @map("returned_amount") @db.Decimal(12, 2) // refunded through partial returns
+  approvalId     String?     @map("approval_id") // manager approval used for discounts / below-cost prices
+  priceLevel     Int?        @map("price_level") // price level of the bill (member / walk-in level, docs/pos-price-level.md); null = before levels were stored
+  pointsUsed     Int         @default(0) @map("points_used")
+  pointsEarned   Int         @default(0) @map("points_earned")
   note           String?
-  voidReason     String?       @map("void_reason")
-  createdAt      DateTime      @default(now()) @map("created_at")
-  updatedAt      DateTime      @default(now()) @updatedAt @map("updated_at")
+  voidReason     String?     @map("void_reason")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at")
 
-  user           User          @relation(fields: [userId], references: [id])
-  customer       Customer?     @relation(fields: [customerId], references: [id])
-  shift          Shift?        @relation(fields: [shiftId], references: [id])
-  items          OrderItem[]
-  payments       Payment[]
-  debt           CustomerDebt?
-  claims         CustomerClaim[]
-  returns        OrderReturn[]
+  user     User            @relation(fields: [userId], references: [id])
+  customer Customer?       @relation(fields: [customerId], references: [id])
+  shift    Shift?          @relation(fields: [shiftId], references: [id])
+  items    OrderItem[]
+  payments Payment[]
+  debt     CustomerDebt?
+  claims   CustomerClaim[]
+  returns  OrderReturn[]
 
   @@index([createdAt, status])
   @@index([userId])
@@ -856,31 +859,31 @@ model Order {
 }
 
 model OrderItem {
-  id        String  @id @default(uuid())
-  orderId   String  @map("order_id")
-  productId String  @map("product_id")
-  quantity  Decimal @db.Decimal(12, 2)
-  baseQuantity Decimal? @map("base_quantity") @db.Decimal(12, 2)
-  unitName String? @map("unit_name")
-  discountAmount Decimal @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  id                String   @id @default(uuid())
+  orderId           String   @map("order_id")
+  productId         String   @map("product_id")
+  quantity          Decimal  @db.Decimal(12, 2)
+  baseQuantity      Decimal? @map("base_quantity") @db.Decimal(12, 2)
+  unitName          String?  @map("unit_name")
+  discountAmount    Decimal  @default(0) @map("discount_amount") @db.Decimal(12, 2)
   // the cashier's line discount as typed (docs/pos-line-discount-per-unit.md): 'baht' = baht off EACH charged unit,
   // 'percent' = percent of the line; kept only when it gives back discountAmount exactly. NULL = bills before
   // 2026-12-03, old offline payloads, or an inconsistent value (receipts then show only the total).
   lineDiscountType  String?  @map("line_discount_type")
   lineDiscountValue Decimal? @map("line_discount_value") @db.Decimal(12, 2)
-  unitPrice Decimal @map("unit_price") @db.Decimal(10, 2)
-  unitCost  Decimal @default(0) @map("unit_cost") @db.Decimal(10, 2)
-  total     Decimal @db.Decimal(12, 2)
-  bundleData Json?  @map("bundle_data")
-  snapshotName String? @map("snapshot_name") // name / code when the line was written, set when its product was replaced
-  snapshotSku  String? @map("snapshot_sku")
+  unitPrice         Decimal  @map("unit_price") @db.Decimal(10, 2)
+  unitCost          Decimal  @default(0) @map("unit_cost") @db.Decimal(10, 2)
+  total             Decimal  @db.Decimal(12, 2)
+  bundleData        Json?    @map("bundle_data")
+  snapshotName      String?  @map("snapshot_name") // name / code when the line was written, set when its product was replaced
+  snapshotSku       String?  @map("snapshot_sku")
   /// position of the line on the bill (0 = first), set at checkout; NULL = bills before 2026-12-11.
   /// Reads order by it (ORDER_ITEMS_IN_BILL_ORDER): without it PostgreSQL returned the lines in storage order,
   /// which put e.g. the last "ค่าส่ง" line first on some bills.
-  lineNo       Int?    @map("line_no")
+  lineNo            Int?     @map("line_no")
 
-  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product   Product @relation(fields: [productId], references: [id])
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
 
   @@index([orderId])
   @@index([productId])
@@ -888,15 +891,15 @@ model OrderItem {
 }
 
 model Payment {
-  id          String        @id @default(uuid())
-  orderId     String        @map("order_id")
-  method      PaymentMethod
-  amount      Decimal       @db.Decimal(12, 2)
-  referenceNo String?       @map("reference_no")
-  bankAccountId String?     @map("bank_account_id") // bank that received a QR / transfer payment
-  createdAt   DateTime      @default(now()) @map("created_at")
+  id            String        @id @default(uuid())
+  orderId       String        @map("order_id")
+  method        PaymentMethod
+  amount        Decimal       @db.Decimal(12, 2)
+  referenceNo   String?       @map("reference_no")
+  bankAccountId String?       @map("bank_account_id") // bank that received a QR / transfer payment
+  createdAt     DateTime      @default(now()) @map("created_at")
 
-  order       Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
   @@map("payments")
@@ -940,15 +943,15 @@ model CustomerClaim {
   replacementProductId    String?  @map("replacement_product_id")
   replacementBaseQuantity Decimal? @map("replacement_base_quantity") @db.Decimal(12, 2)
   metadata                Json?
-  snapshotName String? @map("snapshot_name") // name / code when the line was written, set when its product was replaced
-  snapshotSku  String? @map("snapshot_sku")
+  snapshotName            String?  @map("snapshot_name") // name / code when the line was written, set when its product was replaced
+  snapshotSku             String?  @map("snapshot_sku")
 
-  order              Order?      @relation(fields: [orderId], references: [id])
-  customer           Customer?   @relation(fields: [customerId], references: [id])
-  product            Product     @relation(fields: [productId], references: [id])
-  supplier           Supplier?          @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  returnNote         SupplierReturnNote? @relation(fields: [returnNoteId], references: [id], onDelete: SetNull)
-  facts              ClaimFact?
+  order      Order?              @relation(fields: [orderId], references: [id])
+  customer   Customer?           @relation(fields: [customerId], references: [id])
+  product    Product             @relation(fields: [productId], references: [id])
+  supplier   Supplier?           @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  returnNote SupplierReturnNote? @relation(fields: [returnNoteId], references: [id], onDelete: SetNull)
+  facts      ClaimFact?
 
   @@index([status])
   @@index([productId])
@@ -993,13 +996,13 @@ model ClaimStockAdjustment {
 }
 
 model ClaimInventory {
-  id        String   @id @default(uuid())
-  productId String   @map("product_id")
-  quantity  Decimal  @default(0) @db.Decimal(12, 2)
-  unitCost  Decimal  @default(0) @map("unit_cost") @db.Decimal(10, 2)
-  condition String?  // เช่น ของเสียรอส่งเคลม, ซ่อมเสร็จแล้วรอส่งมอบ
-  location  String?  // ชั้นวางคลังเคลม
-  note      String?
+  id            String   @id @default(uuid())
+  productId     String   @map("product_id")
+  quantity      Decimal  @default(0) @db.Decimal(12, 2)
+  unitCost      Decimal  @default(0) @map("unit_cost") @db.Decimal(10, 2)
+  condition     String? // เช่น ของเสียรอส่งเคลม, ซ่อมเสร็จแล้วรอส่งมอบ
+  location      String? // ชั้นวางคลังเคลม
+  note          String?
   claimId       String?  @map("claim_id")
   customerId    String?  @map("customer_id")
   customerName  String?  @map("customer_name")
@@ -1008,12 +1011,12 @@ model ClaimInventory {
   supplierName  String?  @map("supplier_name")
   status        String?
   metadata      Json?
-  snapshotName String? @map("snapshot_name") // name / code when the line was written, set when its product was replaced
-  snapshotSku  String? @map("snapshot_sku")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  snapshotName  String?  @map("snapshot_name") // name / code when the line was written, set when its product was replaced
+  snapshotSku   String?  @map("snapshot_sku")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
-  product   Product  @relation(fields: [productId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
 
   @@index([productId])
   @@map("claim_inventory")
@@ -1024,62 +1027,62 @@ model ClaimInventory {
 // ──────────────────────────────────────────────
 
 model BankAccount {
-  id            String   @id @default(uuid())
-  bankName      String   @map("bank_name")
-  accountName   String   @map("account_name")
-  accountNumber String   @unique @map("account_number")
+  id            String           @id @default(uuid())
+  bankName      String           @map("bank_name")
+  accountName   String           @map("account_name")
+  accountNumber String           @unique @map("account_number")
   branch        String?
-  qrCodeUrl     String?  @map("qr_code_url")
+  qrCodeUrl     String?          @map("qr_code_url")
   /// PromptPay ID for a generated QR with the amount locked (both set or both null; digits only,
   /// mobile as 10 digits starting with 0). Without it the POS shows the uploaded QR image.
   promptpayType PromptPayIdType? @map("promptpay_type")
-  promptpayId   String?  @map("promptpay_id")
+  promptpayId   String?          @map("promptpay_id")
   /// Bank of the account (shared/src/thai-banks.ts: KBANK, SCB ... PROMPTPAY, OTHER); null = older account, the
   /// screens infer it from bank_name. Drives the built-in badge.
-  bankCode      String?  @map("bank_code")
+  bankCode      String?          @map("bank_code")
   /// Owner's own logo image (data:image/png|jpeg|webp;base64, max 150 KB, checked by type and bytes; never SVG).
   /// Shown instead of the badge.
-  logoUrl       String?  @map("logo_url")
-  isDefault     Boolean  @default(false) @map("is_default")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  logoUrl       String?          @map("logo_url")
+  isDefault     Boolean          @default(false) @map("is_default")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
   moneyAccount  MoneyAccount?
 
   @@map("bank_accounts")
 }
 
 model StoreSettings {
-  loyaltyConfig Json? @map("loyalty_config")
-  id            String   @id @default(uuid())
-  storeName     String   @default("ร้านปุริม POS") @map("store_name")
-  branchName    String?  @map("branch_name")
-  storePhone    String?  @map("store_phone")
-  storeAddress  String?  @map("store_address")
-  storeEmail    String?  @map("store_email")
-  logoUrl       String?  @map("logo_url")
-  qrImageUrl    String?  @map("qr_image_url")
-  qrLabel       String?  @map("qr_label")
-  taxId         String?  @map("tax_id")
-  receiptHeader String?  @map("receipt_header")
-  receiptFooter String?  @map("receipt_footer")
-  backupOffsiteDir String? @map("backup_offsite_dir") // folder on another disk / synced cloud folder for backup copies
-  receiptOptions   Json?   @map("receipt_options") // what slips / A4 documents show: { slip: {...}, a4: {...} } (shared/src/receipt-options.ts)
-  approvalRules    Json?   @map("approval_rules") // { maxDiscountPercent: {CASHIER: 10, ...}, belowCostNeedsApproval, belowPriceFloorNeedsApproval }
-  vatRate       Decimal  @default(7) @map("vat_rate") @db.Decimal(5, 2)
-  vatEnabled    Boolean  @default(false) @map("vat_enabled") // store charges VAT on sales (off = no VAT anywhere on bills)
-  pointsPerBaht Decimal  @default(0.01) @map("points_per_baht") @db.Decimal(10, 4)
-  pointValue    Decimal  @default(1) @map("point_value") @db.Decimal(10, 2)
-  lowStockThreshold Decimal @default(5) @map("low_stock_threshold") @db.Decimal(12, 2) // one "low stock" level for every page/report
-  allowDecimalQty   Boolean @default(false) @map("allow_decimal_qty") // quantities may have up to 2 decimals (sell by metre / kg)
-  cashMovementApprovalLimit Decimal @default(1000) @map("cash_movement_approval_limit") @db.Decimal(12, 2) // drawer cash in/out above this needs a manager PIN (0 = always)
-  dashboardDueDays Int @default(7) @map("dashboard_due_days") // dashboard: expenses / supplier bills due within N days
-  supplierDocNameMode String @default("SHOP") @map("supplier_doc_name_mode") @db.VarChar(10) // default product names on new supplier documents (SHOP | SUPPLIER)
-  posAskCustomerAtStart   Boolean @default(false) @map("pos_ask_customer_at_start") // POS: start-of-bill customer / price level dialog
-  walkInLevelNeedsDiscount Boolean @default(false) @map("walk_in_level_needs_discount") // POS: walk-in bill at ราคา 2-5 needs POS_DISCOUNT / manager
-  posPickMemberAfterSale  Boolean @default(false) @map("pos_pick_member_after_sale") // POS: open the member picker after every completed sale (docs/pos-member-picker.md)
-  posChangeScreenSeconds  Int     @default(5) @map("pos_change_screen_seconds") // POS: seconds the success / change screen stays (0 = until Enter / Esc / next scan; shared/src/pos-change-screen.ts)
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  loyaltyConfig             Json?    @map("loyalty_config")
+  id                        String   @id @default(uuid())
+  storeName                 String   @default("ร้านปุริม POS") @map("store_name")
+  branchName                String?  @map("branch_name")
+  storePhone                String?  @map("store_phone")
+  storeAddress              String?  @map("store_address")
+  storeEmail                String?  @map("store_email")
+  logoUrl                   String?  @map("logo_url")
+  qrImageUrl                String?  @map("qr_image_url")
+  qrLabel                   String?  @map("qr_label")
+  taxId                     String?  @map("tax_id")
+  receiptHeader             String?  @map("receipt_header")
+  receiptFooter             String?  @map("receipt_footer")
+  backupOffsiteDir          String?  @map("backup_offsite_dir") // folder on another disk / synced cloud folder for backup copies
+  receiptOptions            Json?    @map("receipt_options") // what slips / A4 documents show: { slip: {...}, a4: {...} } (shared/src/receipt-options.ts)
+  approvalRules             Json?    @map("approval_rules") // { maxDiscountPercent: {CASHIER: 10, ...}, belowCostNeedsApproval, belowPriceFloorNeedsApproval }
+  vatRate                   Decimal  @default(7) @map("vat_rate") @db.Decimal(5, 2)
+  vatEnabled                Boolean  @default(false) @map("vat_enabled") // store charges VAT on sales (off = no VAT anywhere on bills)
+  pointsPerBaht             Decimal  @default(0.01) @map("points_per_baht") @db.Decimal(10, 4)
+  pointValue                Decimal  @default(1) @map("point_value") @db.Decimal(10, 2)
+  lowStockThreshold         Decimal  @default(5) @map("low_stock_threshold") @db.Decimal(12, 2) // one "low stock" level for every page/report
+  allowDecimalQty           Boolean  @default(false) @map("allow_decimal_qty") // quantities may have up to 2 decimals (sell by metre / kg)
+  cashMovementApprovalLimit Decimal  @default(1000) @map("cash_movement_approval_limit") @db.Decimal(12, 2) // drawer cash in/out above this needs a manager PIN (0 = always)
+  dashboardDueDays          Int      @default(7) @map("dashboard_due_days") // dashboard: expenses / supplier bills due within N days
+  supplierDocNameMode       String   @default("SHOP") @map("supplier_doc_name_mode") @db.VarChar(10) // default product names on new supplier documents (SHOP | SUPPLIER)
+  posAskCustomerAtStart     Boolean  @default(false) @map("pos_ask_customer_at_start") // POS: start-of-bill customer / price level dialog
+  walkInLevelNeedsDiscount  Boolean  @default(false) @map("walk_in_level_needs_discount") // POS: walk-in bill at ราคา 2-5 needs POS_DISCOUNT / manager
+  posPickMemberAfterSale    Boolean  @default(false) @map("pos_pick_member_after_sale") // POS: open the member picker after every completed sale (docs/pos-member-picker.md)
+  posChangeScreenSeconds    Int      @default(5) @map("pos_change_screen_seconds") // POS: seconds the success / change screen stays (0 = until Enter / Esc / next scan; shared/src/pos-change-screen.ts)
+  createdAt                 DateTime @default(now()) @map("created_at")
+  updatedAt                 DateTime @updatedAt @map("updated_at")
 
   @@map("store_settings")
 }
@@ -1093,7 +1096,7 @@ model AuditLog {
   details   Json?
   createdAt DateTime @default(now()) @map("created_at")
 
-  user      User?    @relation(fields: [userId], references: [id])
+  user User? @relation(fields: [userId], references: [id])
 
   @@index([entity, entityId])
   @@index([userId])
@@ -1130,24 +1133,24 @@ model MoneyAccount {
 
 /// Append-only money ledger. Mistakes are fixed with a reversal row, never by editing.
 model MoneyTransaction {
-  id              String         @id @default(uuid())
-  accountId       String         @map("account_id")
-  direction       MoneyDirection
-  amount          Decimal        @db.Decimal(12, 2) // always > 0
+  id               String         @id @default(uuid())
+  accountId        String         @map("account_id")
+  direction        MoneyDirection
+  amount           Decimal        @db.Decimal(12, 2) // always > 0
   // SALE | SALE_REFUND | DEBT_RECEIPT | SUPPLIER_PAYMENT | CLAIM_REFUND | EXPENSE | TRANSFER
   // | OPENING | ADJUSTMENT | OWNER_CAPITAL | OWNER_DRAW | DRAWER_IN | DRAWER_OUT | SHIFT_OVER_SHORT | REVERSAL
-  type            String
-  categoryId      String?        @map("category_id")
-  refType         String?        @map("ref_type") // ORDER | DEBT_PAYMENT | VOUCHER | EXPENSE | SHIFT | CASH_MOVEMENT | CLAIM
-  refId           String?        @map("ref_id")
-  transferGroupId String?        @map("transfer_group_id")
-  reversalOfId    String?        @unique @map("reversal_of_id")
-  note            String?
-  occurredAt      DateTime       @default(now()) @map("occurred_at")
-  userId          String?        @map("user_id")
-  reconciledAt     DateTime?     @map("reconciled_at") // matched with a bank statement
-  reconciliationId String?       @map("reconciliation_id")
-  createdAt       DateTime       @default(now()) @map("created_at")
+  type             String
+  categoryId       String?        @map("category_id")
+  refType          String?        @map("ref_type") // ORDER | DEBT_PAYMENT | VOUCHER | EXPENSE | SHIFT | CASH_MOVEMENT | CLAIM
+  refId            String?        @map("ref_id")
+  transferGroupId  String?        @map("transfer_group_id")
+  reversalOfId     String?        @unique @map("reversal_of_id")
+  note             String?
+  occurredAt       DateTime       @default(now()) @map("occurred_at")
+  userId           String?        @map("user_id")
+  reconciledAt     DateTime?      @map("reconciled_at") // matched with a bank statement
+  reconciliationId String?        @map("reconciliation_id")
+  createdAt        DateTime       @default(now()) @map("created_at")
 
   account        MoneyAccount        @relation(fields: [accountId], references: [id])
   category       ExpenseCategory?    @relation(fields: [categoryId], references: [id])
@@ -1205,7 +1208,7 @@ model RecurringExpense {
   categoryId  String    @map("category_id")
   accountId   String?   @map("account_id") // default account to pay from
   amount      Decimal   @db.Decimal(12, 2) // expected amount (can differ when paid)
-  frequency   String    // MONTHLY | WEEKLY | YEARLY
+  frequency   String // MONTHLY | WEEKLY | YEARLY
   dayOfMonth  Int?      @map("day_of_month") // 1-31 (MONTHLY / YEARLY)
   monthOfYear Int?      @map("month_of_year") // 1-12 (YEARLY)
   dayOfWeek   Int?      @map("day_of_week") // 0=Sun..6 (WEEKLY)
@@ -1340,27 +1343,27 @@ enum LineLinkStatus {
 
 /// Single row (id = 1): LINE / LIFF settings of the online shop. The Messaging API token is never sent to browsers.
 model OnlineShopConfig {
-  id               Int      @id @default(1)
-  enabled          Boolean  @default(false)
-  liffId           String?  @map("liff_id")
-  loginChannelId   String?  @map("login_channel_id")
-  messagingToken   String?  @map("messaging_token")
-  publicBaseUrl    String?  @map("public_base_url")
-  allowPickup      Boolean  @default(true) @map("allow_pickup")
-  allowDelivery    Boolean  @default(true) @map("allow_delivery")
-  notice           String?
-  levelNames       Json?    @map("level_names") // { "1": "ราคาปลีก", "2": "ราคาส่ง", ... }
+  id              Int      @id @default(1)
+  enabled         Boolean  @default(false)
+  liffId          String?  @map("liff_id")
+  loginChannelId  String?  @map("login_channel_id")
+  messagingToken  String?  @map("messaging_token")
+  publicBaseUrl   String?  @map("public_base_url")
+  allowPickup     Boolean  @default(true) @map("allow_pickup")
+  allowDelivery   Boolean  @default(true) @map("allow_delivery")
+  notice          String?
+  levelNames      Json?    @map("level_names") // { "1": "ราคาปลีก", "2": "ราคาส่ง", ... }
   /// Messaging API channel secret (webhook X-Line-Signature check). Write-only like the token
-  channelSecret    String?  @map("channel_secret")
+  channelSecret   String?  @map("channel_secret")
   /// LINE group of the staff that gets new-order alerts + reminders (docs/round-b.md item 10)
-  staffGroupId     String?  @map("staff_group_id")
+  staffGroupId    String?  @map("staff_group_id")
   /// back-office address put in the staff alert (LAN), e.g. http://192.168.1.10:3000
-  backOfficeUrl    String?  @map("back_office_url")
+  backOfficeUrl   String?  @map("back_office_url")
   /// product card layout of the shop page (shared/src/shop-card-layout.ts); null = the default card
-  cardLayout       Json?    @map("card_layout")
+  cardLayout      Json?    @map("card_layout")
   /// popular search words shown under the shop's search box (shared/src/shop-home.ts); null = none
-  popularKeywords  Json?    @map("popular_keywords")
-  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at")
+  popularKeywords Json?    @map("popular_keywords")
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@map("online_shop_config")
 }
@@ -1395,15 +1398,15 @@ model LineGroup {
 
 /// One LINE send to the staff group about an online order (new-order alert, reminder).
 model OnlineOrderLineLog {
-  id            String      @id @default(uuid())
-  onlineOrderId String      @map("online_order_id")
+  id            String   @id @default(uuid())
+  onlineOrderId String   @map("online_order_id")
   kind          String // NEW | REMINDER
   target        String?
   ok            Boolean
   result        String
-  createdAt     DateTime    @default(now()) @map("created_at")
+  createdAt     DateTime @default(now()) @map("created_at")
 
-  onlineOrder   OnlineOrder @relation(fields: [onlineOrderId], references: [id], onDelete: Cascade)
+  onlineOrder OnlineOrder @relation(fields: [onlineOrderId], references: [id], onDelete: Cascade)
 
   @@index([onlineOrderId, createdAt])
   @@map("online_order_line_logs")
@@ -1422,7 +1425,7 @@ model ShopVisitor {
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at")
 
-  customer     Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@index([customerId])
   @@map("shop_visitors")
@@ -1437,8 +1440,8 @@ model CustomerFavoriteProduct {
   productId  String   @map("product_id")
   createdAt  DateTime @default(now()) @map("created_at")
 
-  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@unique([customerId, productId])
   @@index([productId])
@@ -1479,52 +1482,58 @@ model LineLinkRequest {
 }
 
 model OnlineOrder {
-  id             String            @id @default(uuid())
-  orderNo        String            @unique @map("order_no") // WB<YYMM>-<NNNN>; older WEB-YYMMDD-NNN
-  status         OnlineOrderStatus @default(NEW)
-  lineUserId     String            @map("line_user_id")
-  customerId     String?           @map("customer_id")
-  priceLevel     Int               @default(1) @map("price_level")
-  fulfillment    OnlineFulfillment
-  contactName    String            @map("contact_name")
-  contactPhone   String            @map("contact_phone")
-  address        String?
-  note           String?
-  subtotal       Decimal           @db.Decimal(12, 2)
+  id                String            @id @default(uuid())
+  orderNo           String            @unique @map("order_no") // WB<YYMM>-<NNNN>; older WEB-YYMMDD-NNN
+  status            OnlineOrderStatus @default(NEW)
+  /// LINE account that ordered; NULL = an order keyed in the back office (source BACKOFFICE, docs/quotations-and-picking-check.md)
+  lineUserId        String?           @map("line_user_id")
+  /// LINE = ordered in the LINE shop; BACKOFFICE = บิลสั่งของ keyed by staff (from a quotation or directly)
+  source            String            @default("LINE")
+  /// the quotation this order was made from (back-office orders only)
+  quotationId       String?           @unique @map("quotation_id")
+  customerId        String?           @map("customer_id")
+  priceLevel        Int               @default(1) @map("price_level")
+  fulfillment       OnlineFulfillment
+  contactName       String            @map("contact_name")
+  contactPhone      String            @map("contact_phone")
+  address           String?
+  note              String?
+  subtotal          Decimal           @db.Decimal(12, 2)
   /// null = "ร้านจะแจ้งค่าส่ง" (delivery, fee not known yet); 0 for pickup
-  deliveryFee    Decimal?          @map("delivery_fee") @db.Decimal(12, 2)
-  totalAmount    Decimal           @map("total_amount") @db.Decimal(12, 2)
-  rejectReason   String?           @map("reject_reason")
-  posOrderId     String?           @unique @map("pos_order_id") // POS bill that took the payment
-  paidAt         DateTime?         @map("paid_at")
-  acceptedAt     DateTime?         @map("accepted_at")
-  acceptedById   String?           @map("accepted_by_id")
-  doneAt         DateTime?         @map("done_at")
-  cancelledAt    DateTime?         @map("cancelled_at")
-  lineNotice     String?           @map("line_notice") // last LINE push result shown to staff
+  deliveryFee       Decimal?          @map("delivery_fee") @db.Decimal(12, 2)
+  totalAmount       Decimal           @map("total_amount") @db.Decimal(12, 2)
+  rejectReason      String?           @map("reject_reason")
+  posOrderId        String?           @unique @map("pos_order_id") // POS bill that took the payment
+  paidAt            DateTime?         @map("paid_at")
+  acceptedAt        DateTime?         @map("accepted_at")
+  acceptedById      String?           @map("accepted_by_id")
+  doneAt            DateTime?         @map("done_at")
+  cancelledAt       DateTime?         @map("cancelled_at")
+  lineNotice        String?           @map("line_notice") // last LINE push result shown to staff
   /// staff member preparing the order (claim lock, docs/online-shop.md "Claim lock"); null = nobody yet
-  claimedById    String?           @map("claimed_by_id")
-  claimedAt      DateTime?         @map("claimed_at")
+  claimedById       String?           @map("claimed_by_id")
+  claimedAt         DateTime?         @map("claimed_at")
   /// terminal that opened the order as a POS bill (one terminal at a time; checkout refuses the others)
-  posTerminalId  String?           @map("pos_terminal_id")
-  posOpenedAt    DateTime?         @map("pos_opened_at")
+  posTerminalId     String?           @map("pos_terminal_id")
+  posOpenedAt       DateTime?         @map("pos_opened_at")
   /// picking slip (ใบจัดของ) prints: the 2nd and later are marked "พิมพ์ซ้ำ"
-  pickingPrintCount Int            @default(0) @map("picking_print_count")
-  pickingPrintedAt  DateTime?      @map("picking_printed_at")
+  pickingPrintCount Int               @default(0) @map("picking_print_count")
+  pickingPrintedAt  DateTime?         @map("picking_printed_at")
   /// "จัดของเสร็จ": who picked the goods and when (kept for audit / display; the claim ends there)
-  pickedById     String?           @map("picked_by_id")
-  pickedAt       DateTime?         @map("picked_at")
+  pickedById        String?           @map("picked_by_id")
+  pickedAt          DateTime?         @map("picked_at")
   /// staff-group alert schedule (DB-based, survives restarts): next send time (null = done), sends so far
-  staffAlertNextAt DateTime?       @map("staff_alert_next_at")
-  staffAlertCount  Int             @default(0) @map("staff_alert_count")
-  createdAt      DateTime          @default(now()) @map("created_at")
-  updatedAt      DateTime          @default(now()) @updatedAt @map("updated_at")
+  staffAlertNextAt  DateTime?         @map("staff_alert_next_at")
+  staffAlertCount   Int               @default(0) @map("staff_alert_count")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @default(now()) @updatedAt @map("updated_at")
 
-  customer       Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  claimedBy      User?             @relation("OnlineOrderClaimedBy", fields: [claimedById], references: [id], onDelete: SetNull)
-  pickedBy       User?             @relation("OnlineOrderPickedBy", fields: [pickedById], references: [id], onDelete: SetNull)
-  items          OnlineOrderItem[]
-  lineLogs       OnlineOrderLineLog[]
+  customer  Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  claimedBy User?                @relation("OnlineOrderClaimedBy", fields: [claimedById], references: [id], onDelete: SetNull)
+  pickedBy  User?                @relation("OnlineOrderPickedBy", fields: [pickedById], references: [id], onDelete: SetNull)
+  quotation Quotation?           @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  items     OnlineOrderItem[]
+  lineLogs  OnlineOrderLineLog[]
 
   @@index([status, createdAt])
   @@index([staffAlertNextAt])
@@ -1532,26 +1541,85 @@ model OnlineOrder {
   @@index([customerId])
   @@index([claimedById])
   @@index([pickedById])
+  @@index([source, status, createdAt])
   @@map("online_orders")
 }
 
-model OnlineOrderItem {
-  id            String      @id @default(uuid())
-  onlineOrderId String      @map("online_order_id")
-  productId     String      @map("product_id")
-  productName   String      @map("product_name")
-  unitId        String?     @map("unit_id") // packaging unit id; null = base unit
-  unitName      String      @map("unit_name")
-  factor        Int         @default(1)
-  quantity      Decimal     @db.Decimal(12, 2)
-  unitPrice     Decimal     @map("unit_price") @db.Decimal(10, 2)
-  total         Decimal     @db.Decimal(12, 2)
-  sortOrder     Int         @default(0) @map("sort_order")
-  snapshotName String? @map("snapshot_name") // name / code when the line was written, set when its product was replaced
-  snapshotSku  String? @map("snapshot_sku")
+/// ใบเสนอราคา (QT<YYMM>-<NNNN>), made in the back office; "เปลี่ยนเป็นบิลสั่งของ" turns it into a back-office
+/// order (OnlineOrder source BACKOFFICE). docs/quotations-and-picking-check.md
+model Quotation {
+  id           String            @id @default(uuid())
+  quotationNo  String            @unique @map("quotation_no")
+  /// OPEN | CONVERTED | CANCELLED
+  status       String            @default("OPEN")
+  customerId   String?           @map("customer_id")
+  priceLevel   Int               @default(1) @map("price_level")
+  fulfillment  OnlineFulfillment @default(PICKUP)
+  contactName  String            @map("contact_name")
+  contactPhone String            @default("") @map("contact_phone")
+  address      String?
+  note         String?
+  /// last day the prices hold (Bangkok date, shown on the document); NULL = not stated
+  validUntil   DateTime?         @map("valid_until")
+  subtotal     Decimal           @db.Decimal(12, 2)
+  deliveryFee  Decimal           @default(0) @map("delivery_fee") @db.Decimal(12, 2)
+  totalAmount  Decimal           @map("total_amount") @db.Decimal(12, 2)
+  createdById  String?           @map("created_by_id")
+  convertedAt  DateTime?         @map("converted_at")
+  cancelledAt  DateTime?         @map("cancelled_at")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @default(now()) @updatedAt @map("updated_at")
 
-  onlineOrder   OnlineOrder @relation(fields: [onlineOrderId], references: [id], onDelete: Cascade)
-  product       Product     @relation(fields: [productId], references: [id])
+  customer  Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  createdBy User?           @relation("QuotationCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  items     QuotationItem[]
+  order     OnlineOrder?
+
+  @@index([status, createdAt])
+  @@index([customerId])
+  @@map("quotations")
+}
+
+model QuotationItem {
+  id          String  @id @default(uuid())
+  quotationId String  @map("quotation_id")
+  /// NULL = the product was deleted later (the line keeps its name)
+  productId   String? @map("product_id")
+  productName String  @map("product_name")
+  sku         String  @default("")
+  unitId      String? @map("unit_id") // packaging unit id; null = base unit
+  unitName    String  @map("unit_name")
+  factor      Int     @default(1)
+  quantity    Decimal @db.Decimal(12, 2)
+  unitPrice   Decimal @map("unit_price") @db.Decimal(10, 2)
+  total       Decimal @db.Decimal(12, 2)
+  sortOrder   Int     @default(0) @map("sort_order")
+
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  product   Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([quotationId])
+  @@index([productId])
+  @@map("quotation_items")
+}
+
+model OnlineOrderItem {
+  id            String  @id @default(uuid())
+  onlineOrderId String  @map("online_order_id")
+  productId     String  @map("product_id")
+  productName   String  @map("product_name")
+  unitId        String? @map("unit_id") // packaging unit id; null = base unit
+  unitName      String  @map("unit_name")
+  factor        Int     @default(1)
+  quantity      Decimal @db.Decimal(12, 2)
+  unitPrice     Decimal @map("unit_price") @db.Decimal(10, 2)
+  total         Decimal @db.Decimal(12, 2)
+  sortOrder     Int     @default(0) @map("sort_order")
+  snapshotName  String? @map("snapshot_name") // name / code when the line was written, set when its product was replaced
+  snapshotSku   String? @map("snapshot_sku")
+
+  onlineOrder OnlineOrder @relation(fields: [onlineOrderId], references: [id], onDelete: Cascade)
+  product     Product     @relation(fields: [productId], references: [id])
 
   @@index([onlineOrderId])
   @@index([productId])

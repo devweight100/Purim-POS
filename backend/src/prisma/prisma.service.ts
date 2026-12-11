@@ -37,6 +37,8 @@ const TABLE_ENTITY: Record<string, RealtimeEntity> = {
   online_shop_config: 'settings',
   online_orders: 'onlineOrder',
   online_order_items: 'onlineOrder',
+  quotations: 'onlineOrder',
+  quotation_items: 'onlineOrder',
   line_link_requests: 'onlineOrder',
 };
 
