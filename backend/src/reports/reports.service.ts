@@ -24,6 +24,7 @@ import {
   REPORT_MAX_ROWS,
   salesTabSql,
 } from './report-sql';
+import { ORDER_ITEMS_IN_BILL_ORDER } from '../orders/order-item-order';
 
 export { DEFAULT_LOW_STOCK_THRESHOLD };
 export const REPORT_TABS = ['sales', 'bestsellers', 'inventory', 'payments', 'customers', 'purchases'] as const;
@@ -292,7 +293,7 @@ export class ReportsService {
         ...(hasDateFilter ? {} : { take: 50000 }),
         orderBy: { createdAt: 'desc' },
         include: {
-          items: { include: { product: true } },
+          items: { include: { product: true }, orderBy: ORDER_ITEMS_IN_BILL_ORDER },
           payments: true,
           customer: { select: { id: true, name: true, phone: true } },
           user: { select: { id: true, fullName: true } },
@@ -340,7 +341,7 @@ export class ReportsService {
 
   /** Orders as the legacy /reports/analytics download returns them. */
   private static readonly REPORT_ORDER_INCLUDE = {
-    items: { include: { product: true } },
+    items: { include: { product: true }, orderBy: ORDER_ITEMS_IN_BILL_ORDER },
     payments: true,
     customer: { select: { id: true, name: true, phone: true } },
     user: { select: { id: true, fullName: true } },

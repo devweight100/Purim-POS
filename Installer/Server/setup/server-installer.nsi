@@ -2,6 +2,9 @@
 ; release.yml, or Installer/build-installers.sh on Linux). Output goes to Installer/dist (not committed).
 Unicode true
 ManifestDPIAware true
+; the shop's rainbow "P" (docs/app-icon.md); MUI_ICON must come before MUI2.nsh pages are inserted
+!define MUI_ICON "${__FILEDIR__}/../control/server.ico"
+!define MUI_UNICON "${__FILEDIR__}/../control/server.ico"
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"

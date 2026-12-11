@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PO_ITEMS, withDocNames } from '../purchase-orders/purchase-orders.service';
+import { ORDER_ITEMS_IN_BILL_ORDER } from '../orders/order-item-order';
 
 /** dd/MM/yyyy HH:mm, Buddhist year, Bangkok time (same format as the printed documents) */
 export function formatThaiDateTime(value: Date | string): string {
@@ -62,6 +63,7 @@ export class DocumentsService {
           debt: true,
           items: {
             include: { product: true },
+            orderBy: ORDER_ITEMS_IN_BILL_ORDER,
           },
           payments: true,
         },

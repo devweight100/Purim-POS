@@ -874,6 +874,10 @@ model OrderItem {
   bundleData Json?  @map("bundle_data")
   snapshotName String? @map("snapshot_name") // name / code when the line was written, set when its product was replaced
   snapshotSku  String? @map("snapshot_sku")
+  /// position of the line on the bill (0 = first), set at checkout; NULL = bills before 2026-12-11.
+  /// Reads order by it (ORDER_ITEMS_IN_BILL_ORDER): without it PostgreSQL returned the lines in storage order,
+  /// which put e.g. the last "ค่าส่ง" line first on some bills.
+  lineNo       Int?    @map("line_no")
 
   order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product   Product @relation(fields: [productId], references: [id])

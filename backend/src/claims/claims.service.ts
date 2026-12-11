@@ -9,6 +9,7 @@ import { addQty, assertQtyAllowed, decimalQtyAllowed, fromHund, hasMax2Decimals,
 import { round2 } from '../../../shared/src/money';
 import { nextDocNumber } from '../common/doc-number';
 import { resolveProductSupplier, resolveSuppliers } from './claim-supplier';
+import { ORDER_ITEMS_IN_BILL_ORDER } from '../orders/order-item-order';
 
 export interface ClaimActor {
   id: string;
@@ -347,7 +348,7 @@ export class ClaimsService {
       include: {
         product: true,
         customer: true,
-        order: { include: { items: true } },
+        order: { include: { items: { orderBy: ORDER_ITEMS_IN_BILL_ORDER } } },
       },
     });
     if (!claim) throw new NotFoundException('ไม่พบข้อมูลการเคลมนี้');
@@ -413,7 +414,7 @@ export class ClaimsService {
           where: {
             OR: [{ id: orderId }, { orderNumber: orderId }],
           },
-          include: { items: true },
+          include: { items: { orderBy: ORDER_ITEMS_IN_BILL_ORDER } },
         });
         orderId = linkedOrder ? linkedOrder.id : null;
       }

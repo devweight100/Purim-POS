@@ -277,6 +277,34 @@ describe('smart roll-up and wholesale tiers', () => {
   it('empty input', () => {
     expect(calculateSmartRollupAndPricing([])).toEqual([]);
   });
+
+  it('every line keeps its place: a ค่าส่ง line with its own price made last stays last (owner 2026-12-11)', () => {
+    useProductStore.setState({ products: [water] });
+    const before = [
+      line({ productId: 'a', name: 'A', unitId: 'u-a-base', quantity: 1 }),
+      line({ productId: 'b', name: 'B', unitId: 'u-b-base', quantity: 2, discountType: 'baht', discountValue: 1 }),
+      line({ productId: 'w', name: 'w', unitId: 'u-w-base', unitName: 'ขวด', quantity: 8, originalPrice: 7 }),
+      line({ productId: 'fee', name: 'ค่าส่ง', unitId: 'u-fee-base', quantity: 1, originalPrice: 0, customPrice: 50 }),
+    ];
+    const names = (items: CartItem[]) => items.map((i) => `${i.name} ${i.unitName} ${i.quantity}`);
+    expect(names(calculateSmartRollupAndPricing(before))).toEqual(['A ชิ้น 1', 'B ชิ้น 2', 'w แพ็ค 1', 'w ขวด 2', 'ค่าส่ง ชิ้น 1']);
+    // agreed-price lines (online order) too, and a product added after the fee goes after it
+    const agreed = [line({ productId: 'fee', name: 'ค่าส่ง', unitId: 'u-fee-base', originalPrice: 40, fixedPrice: true }), line({ productId: 'a', name: 'A', unitId: 'u-a-base' })];
+    expect(names(calculateSmartRollupAndPricing([line({ productId: 'a', name: 'A', unitId: 'u-a-base' }), ...agreed.slice(0, 1)]))).toEqual(['A ชิ้น 1', 'ค่าส่ง ชิ้น 1']);
+  });
+
+  it('adding products to the cart keeps a ค่าส่ง line where it was', () => {
+    const a = product({ id: 'pa', name: 'สินค้า A', price: 10 });
+    const b = product({ id: 'pb', name: 'สินค้า B', price: 20 });
+    const fee = product({ id: 'pfee', name: 'ค่าส่ง', price: 0, isService: true } as Partial<Product> & { id: string; price: number });
+    useProductStore.setState({ products: [a, b, fee] });
+    cart().clearCart();
+    cart().addItem(a);
+    cart().addItem(fee, undefined, 50);
+    cart().addItem(a);
+    cart().updateQuantity('pa', 3, 'u-pa-base');
+    expect(cart().items.map((i) => i.name)).toEqual(['สินค้า A', 'ค่าส่ง']);
+  });
 });
 
 describe('held bills', () => {

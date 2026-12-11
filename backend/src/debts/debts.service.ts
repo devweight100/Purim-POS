@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DebtStatus, PaymentMethod, Prisma } from '@prisma/client';
 import * as ledger from '../finance/ledger';
 import { nextDocNumber } from '../common/doc-number';
+import { ORDER_ITEMS_IN_BILL_ORDER } from '../orders/order-item-order';
 
 /**
  * Money account of the bank that receives a QR / transfer debt payment.
@@ -214,7 +215,7 @@ export class DebtsService {
         customer: true,
         order: {
           include: {
-            items: { include: { product: true } },
+            items: { include: { product: true }, orderBy: ORDER_ITEMS_IN_BILL_ORDER },
             payments: true,
           },
         },

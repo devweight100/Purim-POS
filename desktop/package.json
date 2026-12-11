@@ -42,7 +42,8 @@
       "preload.js",
       "connect-server.html",
       "kick-drawer.exe",
-      "kick-drawer.ps1"
+      "kick-drawer.ps1",
+      "build/icon.ico"
     ],
     "asarUnpack": [
       "kick-drawer.exe",
@@ -52,6 +53,7 @@
       "output": "release-bin"
     },
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -63,6 +65,9 @@
     },
     "nsis": {
       "oneClick": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,

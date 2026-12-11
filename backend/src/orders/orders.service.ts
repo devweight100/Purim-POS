@@ -16,6 +16,7 @@ import { billTotals, normVatRate, recordedLineDiscount, vatIncluded } from '../.
 import { lineUnitCandidates, normalizeLevel, pickLevelPrice, type PriceLevel } from '../../../shared/src/price-level';
 import { addQty, decimalQtyAllowed, hasMax2Decimals, mulQty, parseQty, qn, subQty } from '../common/qty';
 import { nextDocNumber } from '../common/doc-number';
+import { ORDER_ITEMS_IN_BILL_ORDER } from './order-item-order';
 
 /** Seller shown with a bill: never the password / PIN hashes. */
 const ORDER_USER_SELECT = { select: { id: true, username: true, fullName: true, role: true } } as const;
@@ -51,7 +52,7 @@ export class OrdersService {
       if (data.clientOrderId) {
         const existing = await tx.order.findUnique({
           where: { clientOrderId: data.clientOrderId },
-          include: { items: { include: { product: true } }, payments: true, customer: true, user: ORDER_USER_SELECT },
+          include: { items: { include: { product: true }, orderBy: ORDER_ITEMS_IN_BILL_ORDER }, payments: true, customer: true, user: ORDER_USER_SELECT },
         });
         if (existing) {
           // Already synced! Return existing order directly to avoid duplicate processing.
@@ -294,6 +295,8 @@ export class OrdersService {
           discountType: item.discountType, discountValue: item.discountValue,
         });
         orderItems.push({
+          // the line's place on the bill: reads order by it (without it the last ค่าส่ง line could come back first)
+          lineNo: orderItems.length,
           productId: item.productId,
           quantity: item.quantity,
           baseQuantity,
@@ -480,7 +483,7 @@ export class OrdersService {
             })),
           },
         },
-        include: { items: true, payments: true, customer: true, user: ORDER_USER_SELECT },
+        include: { items: { orderBy: ORDER_ITEMS_IN_BILL_ORDER }, payments: true, customer: true, user: ORDER_USER_SELECT },
       });
 
       // 5. Debt = sum of every CREDIT_DEBT line (never falls back to the bill total)
@@ -808,7 +811,7 @@ export class OrdersService {
         const fresh = await tx.payment.findMany({ where: { orderId: id } });
         await this.postOrderPayments(tx, id, order.orderNumber, fresh, order.shift?.terminalId ?? null);
       }
-      return tx.order.findUnique({ where: { id }, include: { items: { include: { product: true } }, payments: true, customer: true, user: ORDER_USER_SELECT, debt: true } });
+      return tx.order.findUnique({ where: { id }, include: { items: { include: { product: true }, orderBy: ORDER_ITEMS_IN_BILL_ORDER }, payments: true, customer: true, user: ORDER_USER_SELECT, debt: true } });
     });
   }
 
@@ -891,7 +894,7 @@ export class OrdersService {
         skip,
         take: limit,
         include: {
-          items: { include: { product: { select: { id: true, name: true, sku: true, unit: true, isService: true } } } },
+          items: { include: { product: { select: { id: true, name: true, sku: true, unit: true, isService: true } } }, orderBy: ORDER_ITEMS_IN_BILL_ORDER },
           payments: true,
           customer: { select: { id: true, name: true, phone: true } },
           user: { select: { id: true, fullName: true } },
@@ -950,7 +953,7 @@ export class OrdersService {
     const order = await this.prisma.order.findUnique({
       where: { id },
       include: {
-        items: { include: { product: true } },
+        items: { include: { product: true }, orderBy: ORDER_ITEMS_IN_BILL_ORDER },
         payments: true,
         customer: true,
         // never the password / PIN hashes

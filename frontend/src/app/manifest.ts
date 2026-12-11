@@ -20,7 +20,7 @@ export default function manifest(): MetadataRoute.Manifest {
         icons: [{ src: '/app-icon/192', sizes: '192x192', type: 'image/png' }],
       },
     ],
-    // the shop logo (ตั้งค่า > ข้อมูลร้าน) on white with a margin, else the built-in icon (docs/app-icon.md)
+    // the shop's rainbow "P" on white with a margin (docs/app-icon.md)
     icons: [
       { src: '/app-icon/192', sizes: '192x192', type: 'image/png', purpose: 'any' },
       { src: '/app-icon/512', sizes: '512x512', type: 'image/png', purpose: 'any' },

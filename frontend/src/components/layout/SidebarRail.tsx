@@ -47,11 +47,13 @@ const railBtn =
  * closes it and gives the focus back), user + logout. The online orders badge shows on the sales group icon.
  */
 export function SidebarRail({
-  groups, pathname, onlineBadge, userName, userRole, loggedIn, onExpand, onLogout,
+  groups, pathname, onlineBadge, debtorCount = 0, userName, userRole, loggedIn, onExpand, onLogout,
 }: {
   groups: RailGroup[];
   pathname: string;
   onlineBadge: number;
+  /** customers who still owe (ลูกหนี้ badge in the flyout) */
+  debtorCount?: number;
   userName: string;
   userRole: string;
   loggedIn: boolean;
@@ -290,7 +292,7 @@ export function SidebarRail({
           <ul className="space-y-0.5">
             {openGroup.items.map((item) => (
               <li key={item.href}>
-                <FlyoutLink item={item} group={openGroup.id} active={isActive(item.href)} badge={item.href === '/online-orders' ? onlineBadge : 0} />
+                <FlyoutLink item={item} group={openGroup.id} active={isActive(item.href)} badge={item.href === '/online-orders' ? onlineBadge : item.href === '/debts' ? debtorCount : 0} />
                 {item.children && item.children.length > 0 && (
                   <ul className="ml-4 mt-0.5 space-y-0.5 border-l-2 border-indigo-100 pl-2">
                     {item.children.map((c) => (

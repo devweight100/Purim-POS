@@ -92,27 +92,30 @@ function repriceLine(item: CartItem, level: PriceLevel): CartItem {
 export function calculateSmartRollupAndPricing(items: CartItem[], level: PriceLevel = 1): CartItem[] {
   if (!items || items.length === 0) return [];
 
-  // Group items by productId
+  // Group items by productId. Every result line keeps the place of the line it came from (a rolled-up product: the
+  // place of its first line): owner 2026-12-11, a "ค่าส่ง" line with its own price made last jumped to the top of the
+  // bill, because lines with their own price / discount / claim used to be put first (docs/order-item-line-order.md).
   const productGroups: Record<string, CartItem[]> = {};
-  const customOverrideItems: CartItem[] = [];
+  const groupPlace: Record<string, number> = {};
+  const placed: { at: number; sub: number; item: CartItem }[] = [];
 
-  for (const item of items) {
+  items.forEach((item, index) => {
     // manual price, agreed price, manual discount or claim replacement: quantity / unit untouched
     if (keepsOwnPrice(item) || item.discountType !== 'none' || (item.claimQuantity && item.claimQuantity > 0)) {
-      customOverrideItems.push(repriceLine(item, level));
+      placed.push({ at: index, sub: 0, item: repriceLine(item, level) });
     } else {
       if (!productGroups[item.productId]) {
         productGroups[item.productId] = [];
+        groupPlace[item.productId] = index;
       }
       productGroups[item.productId].push(item);
     }
-  }
-
-  const resultItems: CartItem[] = [...customOverrideItems];
+  });
 
   for (const productId of Object.keys(productGroups)) {
     const group = productGroups[productId];
     if (!group || group.length === 0) continue;
+    const resultItems = { push: (item: CartItem) => placed.push({ at: groupPlace[productId], sub: placed.length + 1, item }) };
 
     const firstItem = group[0];
 
@@ -222,5 +225,5 @@ export function calculateSmartRollupAndPricing(items: CartItem[], level: PriceLe
     }
   }
 
-  return resultItems;
+  return placed.sort((a, b) => a.at - b.at || a.sub - b.sub).map((p) => p.item);
 }

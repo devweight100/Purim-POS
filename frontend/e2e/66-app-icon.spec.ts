@@ -4,9 +4,9 @@ import { ADMIN, BACKEND_URL, FRONTEND_URL } from './env';
 import { api, apiLogin, uiLogin } from './helpers';
 
 /**
- * Owner 2026-12-09 (docs/app-icon.md): "เอาโลโก้ที่ให้ไปใส่ที่ไอคอนของเว็บด้วย เวลาทำทางลัดบนมือถือจะได้เป็นรูปโลโก้".
- * The shop logo (ตั้งค่า > ข้อมูลร้าน) becomes the tab icon, the iPhone home-screen icon and the manifest icons;
- * without a logo the built-in icon. The online shop keeps its own icon (its tunnel allow list).
+ * Owner 2026-12-11 (docs/app-icon.md): "เปลี่ยนไอคอนโปรแกรมเป็นรูปที่ส่งให้" — everywhere, the web icon included.
+ * The tab icon, the iPhone home-screen icon and the manifest icons are the shop's rainbow "P", whatever logo is set
+ * in ตั้งค่า > ข้อมูลร้าน (that one stays on slips / documents). The online shop's /icon.svg is the same P.
  */
 test.describe.configure({ mode: 'serial' });
 
@@ -17,35 +17,23 @@ const icon = async (size: number) => {
   const r = await fetch(`${FRONTEND_URL}/app-icon/${size}`);
   return { status: r.status, type: r.headers.get('content-type'), source: r.headers.get('x-icon-source'), body: Buffer.from(await r.arrayBuffer()) };
 };
-const middle = async (png: Buffer) => {
+const middleIsColoured = async (png: Buffer) => {
   const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
-  const i = (Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * info.channels;
-  return Array.from(data.subarray(i, i + 3));
+  const at = (x: number, y: number) => Array.from(data.subarray((y * info.width + x) * info.channels, (y * info.width + x) * info.channels + 3));
+  return { corner: at(2, 2), lower: at(Math.floor(info.width / 2), Math.floor(info.height * 0.78)) };
 };
 
 test.beforeAll(async () => {
   admin = await apiLogin(ADMIN);
   before = (await api<{ logoUrl?: string | null }>('GET', '/settings')).logoUrl ?? null;
-  await api('PATCH', '/settings', admin, { logoUrl: null });
 });
 
 test.afterAll(async () => {
   await api('PATCH', '/settings', admin, { logoUrl: before });
 });
 
-test('no logo: the built-in icon at every size; other sizes are refused', async () => {
-  for (const size of [32, 180, 192, 512]) {
-    const r = await icon(size);
-    expect([r.status, r.type, r.source]).toEqual([200, 'image/png', 'default']);
-    const meta = await sharp(r.body).metadata();
-    expect([meta.width, meta.height]).toEqual([size, size]);
-  }
-  expect((await icon(64)).status).toBe(404);
-  expect((await fetch(`${FRONTEND_URL}/app-icon/..%2F.env`)).status).toBe(404);
-});
-
-test('the uploaded shop logo becomes the icon: tab, iPhone home screen and manifest point at it', async ({ page }) => {
-  // a red 300x120 logo, uploaded the way ตั้งค่า > ข้อมูลร้าน does it
+test('the rainbow P at every size, also with a shop logo set; other sizes are refused', async ({ page }) => {
+  // a red logo in ตั้งค่า > ข้อมูลร้าน does not change the program icon any more
   const logo = await sharp({ create: { width: 300, height: 120, channels: 3, background: { r: 220, g: 20, b: 20 } } }).png().toBuffer();
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array(logo)], { type: 'image/png' }), 'shop-logo.png');
@@ -54,11 +42,15 @@ test('the uploaded shop logo becomes the icon: tab, iPhone home screen and manif
 
   for (const size of [32, 180, 192, 512]) {
     const r = await icon(size);
-    expect([r.status, r.type, r.source]).toEqual([200, 'image/png', 'logo']);
+    expect([r.status, r.type, r.source]).toEqual([200, 'image/png', 'brand']);
     const meta = await sharp(r.body).metadata();
     expect([meta.width, meta.height]).toEqual([size, size]);
   }
-  expect(await middle((await icon(512)).body)).toEqual([220, 20, 20]);
+  const px = await middleIsColoured((await icon(512)).body);
+  expect(px.corner).toEqual([255, 255, 255]);
+  expect(px.lower).not.toEqual([220, 20, 20]);
+  expect((await icon(64)).status).toBe(404);
+  expect((await fetch(`${FRONTEND_URL}/app-icon/..%2F.env`)).status).toBe(404);
 
   // the page head (login page: a phone adds the shortcut before logging in too)
   await page.goto(`${FRONTEND_URL}/login`);
@@ -68,10 +60,11 @@ test('the uploaded shop logo becomes the icon: tab, iPhone home screen and manif
   const manifest = await (await fetch(new URL(manifestHref || '/manifest.webmanifest', FRONTEND_URL))).json();
   expect((manifest.icons as { src: string }[]).map((i) => i.src)).toEqual(['/app-icon/192', '/app-icon/512', '/app-icon/192', '/app-icon/512']);
 
-  // the online shop keeps its built-in icon (the shop tunnel serves /icon.svg, not /app-icon)
+  // the online shop: /icon.svg (its tunnel serves it, not /app-icon), which is the same P now
   await page.goto(`${FRONTEND_URL}/shop`);
   await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', '/icon.svg');
   await expect(page.locator('link[rel="icon"][href*="/app-icon"]')).toHaveCount(0);
+  expect(await (await fetch(`${FRONTEND_URL}/icon.svg`)).text()).toContain('data:image/png;base64,');
 });
 
 test('the POS shows the owner\'s rainbow "P" logo top left (back to the menu) and in the empty bill (owner 2026-12-10)', async ({ page }) => {

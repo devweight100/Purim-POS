@@ -15,6 +15,7 @@ import { useAuthStore } from '@/lib/store/auth-store';
 import { canAccessRoute } from '@/lib/permissions';
 import { useDocumentSearchStore } from '@/lib/store/document-search-store';
 import { useOnlineCounts } from '@/lib/online-orders';
+import { useDebtorCounts, usePosDebtorCounts } from '@/lib/pos/debtor-counts';
 import { useSidebarStore, type SidebarOpenGroups } from '@/lib/store/sidebar-store';
 import { SidebarRail } from './SidebarRail';
 
@@ -50,6 +51,9 @@ export function Sidebar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const onlineCounts = useOnlineCounts((s) => s.counts);
   const onlineBadge = (onlineCounts?.new || 0) + (onlineCounts?.linkRequests || 0);
+  // owner 2026-12-11: red bubble on ลูกหนี้ = how many customers still owe (same count as the POS ลูกหนี้ button)
+  const debtorCount = useDebtorCounts((s) => s.counts?.customerCount || 0);
+  usePosDebtorCounts(!!user);
   const collapsed = useSidebarStore((s) => s.collapsed);
   const toggleCollapsed = useSidebarStore((s) => s.toggle);
 
@@ -403,6 +407,11 @@ export function Sidebar() {
                           <NavIcon href={item.href} group={group.id} size={21} active={isSelfActive} className="mr-2.5" />
                           {/* a long label wraps to a second line instead of being cut off (owner 2026-12-09) */}
                           <span data-nav-label className="min-w-0">{item.label}</span>
+                          {item.href === '/debts' && debtorCount > 0 && (
+                            <span data-testid="debts-badge" aria-label={`ลูกหนี้ค้างชำระ ${debtorCount} ราย`} title={`ลูกหนี้ค้างชำระ ${debtorCount} ราย`} className="ml-auto pl-2 shrink-0">
+                              <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[12px] font-semibold text-white">{debtorCount}</span>
+                            </span>
+                          )}
                           {item.href === '/online-orders' && onlineBadge > 0 && (
                             <span data-testid="online-orders-badge" aria-label={`${onlineBadge} รายการใหม่`} className="ml-auto pl-2 shrink-0">
                               <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[12px] font-semibold text-white">{onlineBadge}</span>
@@ -525,6 +534,7 @@ export function Sidebar() {
             groups={visibleNavGroups}
             pathname={pathname}
             onlineBadge={onlineBadge}
+            debtorCount={debtorCount}
             userName={user?.name || 'Admin'}
             userRole={user?.role || 'เจ้าของร้าน'}
             loggedIn={!!user}

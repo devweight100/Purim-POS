@@ -5,6 +5,7 @@ import * as ledger from '../finance/ledger';
 import { addQty, decimalQtyAllowed, mulQty, parseQty, qn, roundQty, subQty } from '../common/qty';
 import { round2 } from '../../../shared/src/money';
 import { nextDocNumber } from '../common/doc-number';
+import { ORDER_ITEMS_IN_BILL_ORDER } from './order-item-order';
 
 const CLIENT_ID = /^[a-zA-Z0-9-]{16,80}$/;
 const REFUND_METHODS = ['CASH', 'TRANSFER', 'DEBT_REDUCTION'];
@@ -49,7 +50,7 @@ export class ReturnsService {
 
       const order = await tx.order.findUnique({
         where: { id: orderId },
-        include: { items: { include: { product: true } }, debt: true, payments: true, returns: { include: { items: true } } },
+        include: { items: { include: { product: true }, orderBy: ORDER_ITEMS_IN_BILL_ORDER }, debt: true, payments: true, returns: { include: { items: true } } },
       });
       if (!order) throw new NotFoundException('ไม่พบบิลนี้');
       if (order.status !== 'COMPLETED') throw new BadRequestException('คืนสินค้าได้เฉพาะบิลที่สำเร็จแล้ว');

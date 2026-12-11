@@ -212,6 +212,8 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 700,
     title: 'ร้านปุริม POS',
+    // the shop's rainbow "P" (also the .exe / shortcut icon via package.json build.win.icon; docs/app-icon.md)
+    icon: path.join(__dirname, 'build', 'icon.ico'),
     backgroundColor: '#0f172a',
     // No menu bar on screen; its shortcuts (F11, Ctrl+R, Ctrl+Shift+1/2/H/S ...) still work, Alt shows it
     autoHideMenuBar: true,
