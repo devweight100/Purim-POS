@@ -165,9 +165,7 @@ test('sidebar: collapse / expand by button and Ctrl+B, remembered after reload, 
   await expect(flyout).toBeVisible();
   await expect(flyout.getByRole('link', { name: /ออเดอร์ออนไลน์/ })).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(flyout.getByRole('link', { name: /บิลสั่งของ \(คีย์หลังบ้าน\)/ })).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await expect(flyout.getByRole('link', { name: /ใบเสนอราคา/ })).toBeFocused();
+  await expect(flyout.getByRole('link', { name: /ใบเสนอราคา & บิลสั่งของ/ })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(flyout.getByRole('link', { name: /การ์ดสินค้าร้านออนไลน์/ })).toBeFocused();
   await page.keyboard.press('ArrowDown');

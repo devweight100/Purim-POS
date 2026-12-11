@@ -21,6 +21,8 @@ export interface NavItem {
   href: string;
   label: string;
   children?: NavItem[];
+  /** Other pages this one item opens (tabs on the page) and is highlighted for: the sidebar must fit 1366x768. */
+  also?: string[];
 }
 
 export interface NavGroupDef {
@@ -78,8 +80,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     title: 'งานขาย & ลูกค้า',
     items: [
       { href: '/online-orders', label: 'ออเดอร์ออนไลน์' },
-      { href: '/customer-orders', label: 'บิลสั่งของ (คีย์หลังบ้าน)' },
-      { href: '/quotations', label: 'ใบเสนอราคา' },
+      { href: '/quotations', label: 'ใบเสนอราคา & บิลสั่งของ', also: ['/customer-orders'] },
       { href: '/online-shop-cards', label: 'การ์ดสินค้าร้านออนไลน์' },
       { href: '/orders', label: 'ประวัติการขาย (บิล)' },
       { href: '/customers', label: 'ลูกค้าสมาชิก' },
@@ -162,5 +163,5 @@ const hit = (pathname: string, href: string) => pathname === href || pathname.st
 
 /** The menu group holding a page (its own route, a report under it, or a sub page such as /products/x). */
 export function routeGroup(pathname: string): NavGroupId | null {
-  return NAV_GROUPS.find((g) => g.items.some((i) => hit(pathname, i.href) || i.children?.some((c) => hit(pathname, c.href))))?.id ?? null;
+  return NAV_GROUPS.find((g) => g.items.some((i) => hit(pathname, i.href) || i.also?.some((a) => hit(pathname, a)) || i.children?.some((c) => hit(pathname, c.href))))?.id ?? null;
 }

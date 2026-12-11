@@ -301,9 +301,12 @@ test('ใบเสนอราคา -> บิลสั่งของ -> เช
   // /customers is in the งานขาย group: the group is open, the bubble sits on ลูกหนี้
   await page.goto('/customers');
   await expect(page.getByTestId('debts-badge').first()).toHaveText(String(sum.customerCount));
+  // one menu item (the sidebar must fit 1366x768), two tabs; the item is current on both pages
   for (const path of ['/quotations', '/customer-orders']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('order-doc-tabs').getByRole('link', { name: path === '/quotations' ? 'ใบเสนอราคา' : 'บิลสั่งของ (คีย์หลังบ้าน)' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('#backoffice-sidebar').getByRole('link', { name: 'ใบเสนอราคา & บิลสั่งของ' })).toHaveAttribute('aria-current', 'page');
     for (const size of SIZES) {
       await page.setViewportSize(size);
       await page.waitForTimeout(200);

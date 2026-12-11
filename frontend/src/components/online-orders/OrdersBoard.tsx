@@ -1,5 +1,6 @@
 'use client';
 
+import { OrderDocTabs } from '@/components/quotations/OrderDocTabs';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ShoppingBag, Link2, RefreshCw, Plus } from 'lucide-react';
@@ -155,6 +156,7 @@ function OrdersBoardInner({ source }: { source: 'LINE' | 'BACKOFFICE' }) {
               ? 'ลูกค้าสั่งจากหน้าร้านออนไลน์ใน LINE — กดออเดอร์เพื่อเปิดหน้าต่างเต็มจอ แล้วทำตามขั้นตอน: รับงาน → จัดของ → จัดเสร็จ → (ส่ง) → เสร็จ · รับเงินได้ทุกขั้นตอน'
               : 'บิลสั่งของที่คีย์จากหลังบ้าน (หรือเปลี่ยนมาจากใบเสนอราคา) — ทำงานเหมือนออเดอร์ LINE: จัดของ → เช็คของ → จัดเสร็จ → (ส่ง) → เสร็จ · รับเงินในหน้าขาย'}
           </p>
+          {!line && <div className="mt-2"><OrderDocTabs /></div>}
         </div>
         {line ? (
           <div className="flex gap-btn" role="tablist" aria-label="หัวข้อ">

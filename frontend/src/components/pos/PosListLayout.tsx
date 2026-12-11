@@ -942,7 +942,7 @@ export function PosListLayout({
             title="ประวัติการขาย (Ctrl+H)"
             className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
           >
-            <Clock className="hidden xl:block w-4 h-4" />
+            <Clock className="hidden 2xl:block w-4 h-4" />
             <span>ประวัติ</span>
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(Ctrl+H)</span>
           </button>
@@ -953,7 +953,7 @@ export function PosListLayout({
             title="เลือกลูกค้า / สมาชิก (Ctrl+M)"
             className="flex items-center gap-1.5 bg-sky-500 hover:bg-sky-600 text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
           >
-            <User className="hidden xl:block w-4 h-4" />
+            <User className="hidden 2xl:block w-4 h-4" />
             <span>ลูกค้า</span>
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(Ctrl+M)</span>
           </button>
@@ -966,7 +966,7 @@ export function PosListLayout({
             className="relative flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
           >
             <PosCountBadge count={debtorCount} testId="pos-debtors-badge" />
-            <CreditCard className="hidden xl:block w-4 h-4" />
+            <CreditCard className="hidden 2xl:block w-4 h-4" />
             <span>ลูกหนี้</span>
           </button>
 
@@ -976,7 +976,7 @@ export function PosListLayout({
             className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
             title="เปิดคลังสินค้าลูกค้า & สิทธิ์เคลม"
           >
-            <Package className="hidden xl:block w-4 h-4" />
+            <Package className="hidden 2xl:block w-4 h-4" />
             <span>สิทธิ์เคลม</span>
           </button>
           
@@ -986,7 +986,7 @@ export function PosListLayout({
             title="ล้างตะกร้า (Ctrl+E)"
             className="flex items-center gap-1.5 bg-rose-500 hover:bg-rose-600 text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
           >
-            <Trash2 className="hidden xl:block w-4 h-4" />
+            <Trash2 className="hidden 2xl:block w-4 h-4" />
             <span>เคลียร์</span>
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(Ctrl+E)</span>
           </button>
@@ -1009,7 +1009,7 @@ export function PosListLayout({
             className="relative flex items-center gap-1.5 bg-purple-600 hover:bg-purple-700 text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
           >
             <PosCountBadge count={heldCount} testId="pos-held-badge" />
-            {cart.items.length > 0 ? <ShoppingBag className="hidden xl:block w-4 h-4" /> : <Clock className="hidden xl:block w-4 h-4" />}
+            {cart.items.length > 0 ? <ShoppingBag className="hidden 2xl:block w-4 h-4" /> : <Clock className="hidden 2xl:block w-4 h-4" />}
             <span>{cart.items.length > 0 ? 'พักบิล' : `บิลพัก${onlinePayable ? ` · ออนไลน์ ${onlinePayable}` : ''}`}</span>
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F10)</span>
           </button>
@@ -1021,7 +1021,7 @@ export function PosListLayout({
             className="flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
             title="พิมพ์ใบจัดของของตะกร้านี้ (ชื่อสินค้า หน่วย จำนวน ไม่มีราคา) (F8)"
           >
-            <ClipboardList className="hidden xl:block w-4 h-4" />
+            <ClipboardList className="hidden 2xl:block w-4 h-4" />
             <span>ใบจัดของ</span>
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F8)</span>
           </button>
@@ -1032,11 +1032,13 @@ export function PosListLayout({
             data-testid="pos-picking-check-btn"
             onClick={() => openCartPickingCheck()}
             disabled={cart.items.length === 0}
-            className="flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
+            className="flex items-center justify-center min-w-[44px] gap-1.5 bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
             title="เช็คของ: ยิงสินค้าเทียบกับรายการในบิล (F6)"
+            aria-label="เช็คของ (F6)"
           >
-            <ScanLine className="hidden xl:block w-4 h-4" />
-            <span>เช็คของ</span>
+            {/* icon only below 1280 px: the bar has no room for one more label at 1093x614 */}
+            <ScanLine className="w-4 h-4" />
+            <span className="hidden xl:inline">เช็คของ</span>
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F6)</span>
           </button>
 
@@ -1049,7 +1051,7 @@ export function PosListLayout({
             className="flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
             title="คัดลอกรูปบิล (รายการสินค้า ราคา ยอดรวม) ไปวางในแชทลูกค้า"
           >
-            <ImageIcon className="hidden xl:block w-4 h-4" />
+            <ImageIcon className="hidden 2xl:block w-4 h-4" />
             <span>รูปบิล</span>
           </button>
           <button
@@ -1060,7 +1062,7 @@ export function PosListLayout({
             className="flex items-center gap-1.5 bg-[#06C755] hover:bg-[#05b14c] text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
             title={cart.customerId ? `ส่งรูปบิลไปที่ LINE ของ ${cart.customerName || 'ลูกค้า'}` : 'ส่งรูปบิลทาง LINE: เลือกลูกค้าสมาชิกก่อน (Ctrl+M)'}
           >
-            <MessageCircle className="hidden xl:block w-4 h-4" />
+            <MessageCircle className="hidden 2xl:block w-4 h-4" />
             <span>ส่ง LINE</span>
           </button>
 
@@ -1070,7 +1072,7 @@ export function PosListLayout({
             className="flex items-center gap-1.5 bg-amber-600 hover:bg-amber-700 text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
             title="เปิดลิ้นชัก / บันทึกเงินเข้า-ออก (F9)"
           >
-            <Coins className="hidden xl:block w-4 h-4" />
+            <Coins className="hidden 2xl:block w-4 h-4" />
             <span>เปิดลิ้นชัก</span>
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F9)</span>
           </button>
@@ -1082,7 +1084,7 @@ export function PosListLayout({
               className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-2.5 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
               title="เปิดกะการขาย"
             >
-              <LogIn className="hidden xl:block w-4 h-4" />
+              <LogIn className="hidden 2xl:block w-4 h-4" />
               <span>เปิดกะ</span>
             </button>
           )}
@@ -1093,7 +1095,7 @@ export function PosListLayout({
               className="flex items-center gap-1.5 bg-white hover:bg-rose-50 text-rose-700 border-2 border-rose-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
               title="ปิดกะ / นับเงินและพิมพ์ใบสรุปปิดกะ"
             >
-              <LogOut className="hidden xl:block w-4 h-4" />
+              <LogOut className="hidden 2xl:block w-4 h-4" />
               <span>ปิดกะ</span>
             </button>
           )}

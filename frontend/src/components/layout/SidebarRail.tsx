@@ -14,6 +14,7 @@ export interface RailItem {
   label: string;
   icon: PhosphorIcon;
   children?: RailItem[];
+  also?: string[];
 }
 
 export interface RailGroup {
@@ -211,7 +212,7 @@ export function SidebarRail({
         {groups.map((group, index) => {
           const Icon = group.icon;
           const groupColor = GROUP_STYLE[group.id].color;
-          const active = group.items.some((i) => isActive(i.href) || i.children?.some((c) => isActive(c.href)));
+          const active = group.items.some((i) => isActive(i.href) || !!i.also?.some(isActive) || i.children?.some((c) => isActive(c.href)));
           const badge = group.items.some((i) => i.href === '/online-orders') ? onlineBadge : 0;
           const expanded = open?.id === group.id;
           return (
@@ -292,7 +293,7 @@ export function SidebarRail({
           <ul className="space-y-0.5">
             {openGroup.items.map((item) => (
               <li key={item.href}>
-                <FlyoutLink item={item} group={openGroup.id} active={isActive(item.href)} badge={item.href === '/online-orders' ? onlineBadge : item.href === '/debts' ? debtorCount : 0} />
+                <FlyoutLink item={item} group={openGroup.id} active={isActive(item.href) || !!item.also?.some(isActive)} badge={item.href === '/online-orders' ? onlineBadge : item.href === '/debts' ? debtorCount : 0} />
                 {item.children && item.children.length > 0 && (
                   <ul className="ml-4 mt-0.5 space-y-0.5 border-l-2 border-indigo-100 pl-2">
                     {item.children.map((c) => (

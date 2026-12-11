@@ -24,6 +24,7 @@ interface SubMenuItem {
   label: string;
   icon: PhosphorIcon;
   children?: SubMenuItem[];
+  also?: string[];
 }
 
 interface NavGroup {
@@ -36,9 +37,10 @@ interface NavGroup {
 }
 
 // Menu structure, order and icons live in nav-icons.ts (one place for sidebar, rail and page titles).
-const withIcon = (i: { href: string; label: string; children?: { href: string; label: string }[] }): SubMenuItem => ({
+const withIcon = (i: { href: string; label: string; also?: string[]; children?: { href: string; label: string }[] }): SubMenuItem => ({
   href: i.href,
   label: i.label,
+  ...(i.also ? { also: i.also } : {}),
   icon: ROUTE_ICON[i.href] ?? GROUP_STYLE.system.icon,
   ...(i.children ? { children: i.children.map(withIcon) } : {}),
 });
@@ -176,7 +178,7 @@ export function Sidebar() {
   const renderNavContent = (scrollRef: React.RefObject<HTMLDivElement | null>, isMobile = false) => (
     <>
       {/* Brand Header */}
-      <div className="px-3 flex items-center h-14 shrink-0 border-b border-sidebar-border bg-sidebar">
+      <div className="px-3 flex items-center h-12 shrink-0 border-b border-sidebar-border bg-sidebar">
         <BrandLogo size={38} />
         <div className="ml-2.5 min-w-0 flex-1 overflow-hidden">
           <span className="font-bold text-slate-900 block leading-tight text-[17px]">ร้านปุริม POS</span>
@@ -308,7 +310,7 @@ export function Sidebar() {
                     {group.items.map((item) => {
                       const hasChildren = Boolean(item.children && item.children.length > 0);
                       const isChildActive = hasChildren && Boolean(item.children?.some((c) => pathname === c.href));
-                      const isSelfActive = pathname === item.href;
+                      const isSelfActive = pathname === item.href || !!item.also?.includes(pathname);
                       const isSubOpen = isSubMenuOpen(item.href, isChildActive || isSelfActive);
 
                       if (hasChildren) {
@@ -438,21 +440,21 @@ export function Sidebar() {
             <p className="font-bold text-slate-900 truncate text-[15px]">{user?.name || 'Admin'}</p>
             <p className="text-slate-500 truncate text-[12.5px]">{user?.role || 'เจ้าของร้าน'}</p>
           </div>
+          {/* in the name row (2026-12-11): a row of its own left the sales menu group no room at 1366x768 */}
+          {user && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="ออกจากระบบ"
+              className="shrink-0 flex items-center gap-1.5 h-9 px-2 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition-colors font-medium text-[14px] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span>ออกจากระบบ</span>
+            </button>
+          )}
         </div>
         <VersionBadge className="px-1 mt-1" />
-        {user ? (
-          <button
-            type="button"
-            onClick={handleLogout}
-            className={cn(
-              'mt-1 w-full flex items-center px-2 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition-colors font-medium cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-rose-300',
-              'py-1 text-[14px]',
-            )}
-          >
-            <LogOut className="w-4 h-4 shrink-0 mr-2" />
-            <span>ออกจากระบบ</span>
-          </button>
-        ) : (
+        {!user && (
           <Link
             href="/login"
             className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors text-[14px] font-bold"
@@ -555,7 +557,7 @@ type OpenState = SidebarOpenGroups;
 /** The group holding the current page (its own page, a report under it, or a sub page such as /products/x). */
 function activeGroupOf(groups: NavGroup[], pathname: string): string | null {
   const hit = (href: string) => pathname === href || pathname.startsWith(href + '/');
-  return groups.find((g) => g.items.some((i) => hit(i.href) || i.children?.some((c) => hit(c.href))))?.id ?? null;
+  return groups.find((g) => g.items.some((i) => hit(i.href) || i.also?.some(hit) || i.children?.some((c) => hit(c.href))))?.id ?? null;
 }
 
 /** Scroll the menu so the current page's item is visible (only when it is not). */

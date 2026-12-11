@@ -1,5 +1,6 @@
 'use client';
 
+import { OrderDocTabs } from '@/components/quotations/OrderDocTabs';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Plus, RefreshCw } from 'lucide-react';
@@ -73,7 +74,8 @@ function QuotationsInner() {
           <h1 className="page-title">
             <PageTitleIcon href="/quotations" /> ใบเสนอราคา
           </h1>
-          <p className="page-subtitle">ทำใบเสนอราคาให้ลูกค้า พิมพ์ A4 — ลูกค้าตกลงแล้วกด “เปลี่ยนเป็นบิลสั่งของ” ได้ทันที (ไปจัดของต่อที่เมนูบิลสั่งของ)</p>
+          <p className="page-subtitle">ทำใบเสนอราคาให้ลูกค้า พิมพ์ A4 — ลูกค้าตกลงแล้วกด “เปลี่ยนเป็นบิลสั่งของ” ได้ทันที (ไปจัดของต่อที่แท็บบิลสั่งของ)</p>
+          <div className="mt-2"><OrderDocTabs /></div>
         </div>
         <Button data-testid="new-quotation" onClick={() => setOpen(null)} className="gap-2">
           <Plus className="h-4 w-4" /> สร้างใบเสนอราคา
