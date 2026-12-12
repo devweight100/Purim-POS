@@ -97,6 +97,21 @@ count desc, last purchase desc, name, id, and paged with LIMIT / OFFSET.
   ปิด, Esc and back; unlinked visitor gets the link prompt; 3 window sizes without sideways scroll and with the spacing
   rule. `15-online-shop` uses the dropdown instead of the old category tiles.
 
+## Search inside the filter, smoother scrolling (2026-12-12)
+
+- Search words are always searched inside the chosen category / ♥ โปรด / ↻ สั่งบ่อย (the address keeps `q` together
+  with `category` / `view`). The header 🔍 button used to open `/shop/products?search=1` again, which dropped the
+  filter; on the product list it now only moves the cursor to the search box (`toSearchBox` in `ShopShell.tsx`). From
+  another page it still opens `/shop/products?search=1`.
+- The box says where it searches: "ค้นในหมวดนี้" / "ค้นในสินค้าโปรด" / "ค้นในสั่งบ่อย" (the heading names the category).
+- Phone: the search box has its own full-width row, โปรด / สั่งบ่อย share the row below (the old box was ~100 px wide
+  and cut even "ค้นหาสินค้า เช่น ปูน").
+- The header, the category bar and the bottom bar are solid instead of see-through + `backdrop-blur`: a blur is
+  redrawn on every scroll frame, which is slow on phones / the LINE in-app browser (one cause of "slow motion"
+  scrolling). Measured here (simulated 300 ms tunnel delay): first products after ~1.5 s (config → session → products,
+  3 round trips), a category tap = 1 request, shop JS ~244 KB.
+- Test: e2e 56 "search keeps the chosen category".
+
 ## Not done / open
 - The category tiles of the old home page are gone (the dropdown replaces them); the old `/shop/products` address
   shows the same grid.

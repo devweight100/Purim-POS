@@ -511,6 +511,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   PCs needs the new desktop app; until then the picture is saved as a file.
 - Tests: e2e 68 (new), 17 / 30 / 64 adjusted; backend e2e "POS ส่ง LINE"; vitest; desktop `copy-image.test.js`.
 
+## 2026-12-12 LINE shop: search keeps the filter, solid bars (docs/online-shop-catalog-redesign.md)
+
+- Header 🔍 on the product list only moves to the search box (it reopened `/shop/products?search=1` and dropped the
+  category / ♥ / ↻ filter). The box says "ค้นในหมวดนี้" etc.; on phones it has its own row.
+- Header, category bar and bottom bar: solid, no `backdrop-blur` (slow scrolling on phones / LINE in-app browser).
+- Tests: e2e 56 (new test); 14 / 15 / 56 / 67 / 69 pass.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

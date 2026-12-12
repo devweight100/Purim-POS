@@ -19,7 +19,7 @@ const PAGE_SIZE = 24;
  * The product list (/shop/products; docs/online-shop-catalog-redesign.md, look: docs/online-shop-home.md): every product
  * in a photo grid, paged by the server while scrolling. Top: a sideways row of category chips (ทั้งหมด + categories),
  * search with "♥ โปรด" and "↻ สั่งบ่อย" toggles (the same grid filtered; pressed again = every product). The choice
- * lives in the address (?category=&view=&q=) so reload / back keep it; ?search=1 (the header's search button) puts the
+ * lives in the address (?category=&view=&q=) so reload / back keep it; ?search=1 (the header's search button, from another page; on this page it only moves to the box) puts the
  * cursor in the search box. Every card opens the order sheet.
  */
 function Catalog() {
@@ -130,9 +130,12 @@ function Catalog() {
   };
 
   const catName = category ? cats?.find((c) => c.id === category)?.name : null;
+  // the words are searched inside the chosen filter: the box says so (short: the box is narrow on a phone; the
+  // heading below already names the category)
+  const searchHint = view === 'favorites' ? 'ค้นในสินค้าโปรด' : view === 'frequent' ? 'ค้นในสั่งบ่อย' : category ? 'ค้นในหมวดนี้' : 'ค้นหาสินค้า เช่น ปูน';
   const title = view === 'favorites' ? 'สินค้าโปรด' : view === 'frequent' ? 'สั่งบ่อย' : q ? `ค้นหา "${q}"` : catName || 'สินค้าทั้งหมด';
   const toggle = (on: boolean) =>
-    `inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-base font-bold ${shop.focus} ${on ? shop.chipOn : `${shop.chipOff}`}`;
+    `inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full px-3.5 text-base font-bold sm:flex-none sm:shrink-0 ${shop.focus} ${on ? shop.chipOn : `${shop.chipOff}`}`;
   const chip = (on: boolean) => `${shop.chip} ${shop.focus} ${on ? shop.chipOn : shop.chipOff}`;
 
   return (
@@ -140,7 +143,7 @@ function Catalog() {
       {config?.notice && <p className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-lg font-semibold text-amber-950">{config.notice}</p>}
 
       {/* top bar, stays under the header while scrolling: category chips */}
-      <div className={`sticky top-16 z-20 -mx-4 ${shop.bg}/95 px-4 py-2 backdrop-blur`} data-testid="shop-toolbar">
+      <div className={`sticky top-16 z-20 -mx-4 ${shop.bg} px-4 py-2`} data-testid="shop-toolbar">
         <div ref={chipRow} data-scroll-x className="-mx-4 flex sm:mx-0 gap-2 overflow-x-auto px-4 sm:px-0 pb-1 [scrollbar-width:none]" role="group" aria-label="หมวดหมู่" data-testid="shop-category-chips">
           <button type="button" aria-pressed={!category} onClick={() => setGrid({ category: '' })} className={chip(!category)}>
             ทั้งหมด
@@ -154,14 +157,14 @@ function Catalog() {
       </div>
       <form
           role="search"
-          className="flex items-center gap-2"
+          className="flex flex-wrap items-center gap-2 sm:flex-nowrap"
           onSubmit={(e) => {
             e.preventDefault();
             setGrid({ q: searchText.trim() });
           }}
         >
           <label className="sr-only" htmlFor="shop-search">ค้นหาสินค้า</label>
-          <div className="relative min-w-0 flex-1">
+          <div className="relative min-w-0 basis-full sm:basis-auto sm:flex-1">
             <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#367d24]">
               <ShopIcons.search />
             </span>
@@ -172,7 +175,7 @@ function Catalog() {
               enterKeyHint="search"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              placeholder="ค้นหาสินค้า เช่น ปูน"
+              placeholder={searchHint}
               className="h-12 w-full rounded-full border-0 bg-white pl-11 pr-3 text-lg shadow-[0_1px_6px_rgba(40,70,30,0.10)] placeholder:text-slate-500 focus:outline-none focus:ring-4 focus:ring-[#367d24]/30"
             />
           </div>

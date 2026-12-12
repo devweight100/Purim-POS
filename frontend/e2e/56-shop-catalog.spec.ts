@@ -122,6 +122,38 @@ test('the product list shows every product; category chips filter the same grid;
   await page.context().close();
 });
 
+test('search keeps the chosen category: the header 🔍 button only moves to the search box, the box says it searches in this category', async ({ browser }) => {
+  const page = await shopPage(browser, memberSession);
+  await page.goto('/shop/products');
+  await chips(page).getByRole('button', { name: CAT_A }).click();
+  await expect(page).toHaveURL(/category=/);
+  await expect(page.getByTestId('shop-product')).toHaveCount(2);
+  const box = page.getByLabel('ค้นหาสินค้า');
+  await expect(box).toHaveAttribute('placeholder', 'ค้นในหมวดนี้');
+  const before = page.url();
+
+  // the header search button keeps the filter (it used to open /shop/products?search=1: every product)
+  await page.getByTestId('shop-search-link').click();
+  await expect(box).toBeFocused();
+  expect(page.url()).toBe(before);
+  await expect(chips(page).getByRole('button', { name: CAT_A })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.type(Q);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/q=/);
+  expect(new URL(page.url()).searchParams.get('category')).toBe(new URL(before).searchParams.get('category'));
+  await expect(page.getByTestId('shop-product')).toHaveCount(2);
+  await expect(card(page, PIPE)).toHaveCount(0);
+  await expect(chips(page).getByRole('button', { name: CAT_A })).toHaveAttribute('aria-pressed', 'true');
+
+  // from another page the button still opens the product list with the cursor in the box
+  await page.goto('/shop/cart');
+  await page.getByTestId('shop-search-link').click();
+  await expect(page).toHaveURL(/\/shop\/products\?search=1/);
+  await expect(box).toBeFocused();
+  await expect(box).toHaveAttribute('placeholder', 'ค้นหาสินค้า เช่น ปูน');
+  await page.context().close();
+});
+
 test('♥ is saved on the server: survives a reload, the ♥ โปรด toggle filters the grid and pressing it again shows everything', async ({ browser }) => {
   const page = await shopPage(browser, memberSession);
   await page.goto(`/shop/products?q=${encodeURIComponent(Q)}`);

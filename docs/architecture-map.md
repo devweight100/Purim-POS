@@ -224,6 +224,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 - **Latest Git tag on `origin`**: `v1.5.20` → **Next release tag**: `v1.5.21` (**`desktop/` change pending: keyboard focus keeper, 2026-12-05 — every POS PC needs the new client**; server update includes additive migrations `20261222000000_online_shop_card_layout`, `20261223000000_pos_change_screen_seconds`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-05`)**:
+  - `2026-12-12`: LINE shop search keeps the chosen category / ♥ / ↻ (header 🔍 only focuses the box on the product list), search box on its own row on phones, solid header / category bar / bottom bar instead of `backdrop-blur` (`docs/online-shop-catalog-redesign.md`).
   - `2026-12-10`: up to 8 photos per product, 3 frames with ‹ › in the product form (`shared/src/product-images.ts`, `ProductImagesSection`, server `@ArrayMaxSize(8)`; `docs/product-photos.md`).
   - `2026-12-10`: "ผูก LINE" QR at the counter (`LineLinkQrDialog`, `/shop/join`, `issueLinkToken`, `POST /online-shop/customers/:id/line-qr`, public `/join`): links a member's LINE at once, also while the shop is closed; POS "ส่ง LINE" opens it for an unlinked member (`docs/line-link-qr.md`).
   - `2026-12-10`: bill picture payment dialog (`BillShareDialog`, `shared/src/bill-share.ts`): cash on delivery / transfer with the account's PromptPay QR (amount locked), fixed QR or number; also for closed bills (POS history, back-office bills page; paid = stamped, credit = remaining debt; `docs/pos-bill-image.md` §5).
