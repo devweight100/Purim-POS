@@ -38,7 +38,7 @@ Purim POS is a **LIVE production** retail POS, inventory, purchasing, accounting
 | Backend API & DB | `backend/` | NestJS + **Prisma `6.19.3` (PINNED — DO NOT UPGRADE)** + PostgreSQL 16 + Jest |
 | Frontend Web App | `frontend/` | **Next.js `16.3.0`** (App Router, Turbopack), React 19, Zustand, Base UI, Tailwind CSS v4, Vitest, Playwright |
 | Desktop Client | `desktop/` | Electron (`main.js`, `preload.js`) — **avoid modifying unless required**, because changes require reinstalling on every client PC |
-| Windows Installers | `Installer/`, `.github/workflows/release.yml` | GitHub Actions builds 5 release assets when tag `vX.Y.Z` (no dot after `v`) is pushed on `main` |
+| Windows Installers | `Installer/`, `.github/workflows/release.yml` | GitHub Actions builds 5 release assets when tag `vX.Y.Z` (no dot after `v`) is pushed on `main`; moving the server to a new PC: `Installer/Server/setup/migrate-export.ps1` / `migrate-import.ps1` (docs/server-migration.md) |
 
 ---
 

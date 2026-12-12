@@ -142,5 +142,6 @@ Next.js 16 differs from older versions: read `frontend/AGENTS.md` and `frontend/
 - `docs/online-shop.md`, `docs/online-orders-flow.md` — LINE shop and back-office online orders.
 - `docs/po-grid-entry.md` — purchase order grid and pack units. `docs/pos-member-picker.md` — member picker, delivery note.
 - `docs/round-shift-today-bundle-replace.md` — shifts, today default, bundles, product replacement, points, member import.
+- `docs/server-migration.md` — moving the server to a new Windows PC (`migrate-export.ps1` / `migrate-import.ps1`, rollback).
 - `docs/document-numbers.md`, `docs/pos-price-level.md`, `docs/promptpay-qr.md`, `docs/perf-notes.md`, `docs/agent-blueprint/` — deeper references.
 - Thai guides for the shop are in `Installer/Server/*.txt` (e.g. LINE online shop + Cloudflare Tunnel setup).

@@ -511,6 +511,14 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   PCs needs the new desktop app; until then the picture is saved as a file.
 - Tests: e2e 68 (new), 17 / 30 / 64 adjusted; backend e2e "POS ส่ง LINE"; vitest; desktop `copy-image.test.js`.
 
+## 2026-12-12 Moving the server to a new Windows PC: export / import scripts + runbook (docs/server-migration.md)
+- Owner plans to replace the server PC. Ubuntu was considered and set aside: the installer, in-app GitHub update (DPAPI token, PowerShell), tray control panel, Cloudflare Tunnel / staff-remote setup and the Thai guides are Windows-only. The new server stays Windows.
+- `Installer/Server/setup/migrate-export.ps1` (old PC): stops the server, pauses the PC as a server (logon shortcut moved to `migration-paused\`, Cloudflared service stopped + disabled; `-Undo` reverses), `pg_dump -Fc` inside the container + `docker cp` (no binary piping) + `pg_restore --list` check, copies `.env`, `.jwt-secret`, `uploads` (`-IncludeBackups` for backups), tunnel token from the service command line, and writes `manifest.json` (version, applied migrations, exact row count of every table, open shifts, last bill time, off-site folder, dump SHA-256).
+- `Installer/Server/setup/migrate-import.ps1` (new PC, after Server Setup): checks SHA-256 and that the program knows every migration in the dump, refuses a database that already has bills/shifts unless `-Force`, backs up the current DB, drops/re-creates `pos_purim`, `pg_restore --no-owner --single-transaction`, copies the files (keeps the new PC's `DATABASE_URL`), runs `prepare-database.js`, compares every table's row count and the last bill time with the manifest (failure on any difference when migrations are equal), starts the server and installs the tunnel with the copied token (`-SkipTunnel`).
+- Runbook `docs/server-migration.md` is written for an AI agent: rules (never two servers live, never delete the old data, the move folder holds secrets), prep, freeze, import, client reconnection (LAN scan), verification table, rollback, troubleshooting.
+- No app code, no migration, no `desktop/` change. The scripts ship in the next server payload (everything under `Installer/Server/setup`); the old PC gets them through the update button, or runs them from a USB drive with `-InstallDir`.
+- Verified on Linux / PostgreSQL 16: DB filled by the backend e2e suite (196/196; 60 tables, 614 bills) dumped and restored with the scripts' exact SQL and flags, then `prepare-database.js`: identical row counts in every table, same triggers / functions / views, same sequence values, identical full-row checksum of `orders`; last-bill query equal. Both scripts parse with the PowerShell parser (CI check) and are UTF-8 with BOM; the manifest diff logic and one-row SQL results were checked in pwsh 7. **Not run on real Windows yet.**
+
 ## Production Readiness Work In Progress
 
 ### Product Data
