@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import {
@@ -8,6 +8,7 @@ import {
   ReportTabsResponse,
   fetchReportTabs,
   type ReportTabsParams,
+  type PaymentDetailsReport,
   EMPTY_SALES,
   EMPTY_CLAIMS_AND_VAT,
   EMPTY_BESTSELLERS,
@@ -18,9 +19,11 @@ import {
 } from '@/lib/reports-service';
 import { downloadReport, ExportColumn } from './report-export';
 import { approvedExport } from '@/lib/export-approval';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import { pctChange } from '@/lib/mobile';
+import { loadStoreSettings } from '@/lib/store-settings-storage';
+import { formatCurrency, formatDate, formatListDateTime } from '@/lib/utils';
+import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { StatusChip } from '@/components/ui/status-chip';
 import { Input } from '@/components/ui/input';
 import {
@@ -32,19 +35,97 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts';
-import { BarChart3, TrendingUp, Sparkles, Boxes, Coins, Users, Truck, Calendar, Printer, Download, Search, AlertTriangle, PackageX, RefreshCw, Layers, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Receipt, Building2, Tag } from 'lucide-react';
+import {
+  BarChart3,
+  TrendingUp,
+  TrendingDown,
+  Minus,
+  Sparkles,
+  Boxes,
+  Coins,
+  Users,
+  Truck,
+  Calendar,
+  Printer,
+  Download,
+  Search,
+  AlertTriangle,
+  PackageX,
+  RefreshCw,
+  Layers,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Receipt,
+  Building2,
+  Tag,
+  Landmark,
+  ArrowUpDown,
+  ExternalLink,
+  Clock,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { PageTitleIcon } from '@/components/layout/NavIcon';
 
 export type ReportTabKey = 'sales' | 'bestsellers' | 'inventory' | 'payments' | 'customers' | 'purchases';
 
-const CHART_COLORS = ['#2563eb', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#64748b'];
+const TIME_RANGES: { key: ReportTimeRange; label: string; compareLabel: string }[] = [
+  { key: 'today', label: 'วันนี้', compareLabel: 'เทียบเมื่อวาน' },
+  { key: 'yesterday', label: 'เมื่อวาน', compareLabel: 'เทียบวันก่อนหน้า' },
+  { key: '7days', label: '7 วันล่าสุด', compareLabel: 'เทียบ 7 วันก่อน' },
+  { key: '30days', label: '30 วันล่าสุด', compareLabel: 'เทียบ 30 วันก่อน' },
+  { key: 'thisMonth', label: 'เดือนนี้', compareLabel: 'เทียบเดือนก่อน' },
+  { key: 'lastMonth', label: 'เดือนที่แล้ว', compareLabel: 'เทียบเดือนก่อนหน้า' },
+  { key: 'thisYear', label: 'ปีนี้', compareLabel: 'เทียบปีก่อน' },
+  { key: 'all', label: 'ทั้งหมด', compareLabel: '' },
+  { key: 'custom', label: 'กำหนดเอง...', compareLabel: 'เทียบช่วงก่อนหน้า' },
+];
+
+const TAB_TITLES: Record<ReportTabKey, string> = {
+  sales: 'รายงานยอดขายและกำไรขั้นต้น',
+  bestsellers: 'รายงานสินค้าขายดีและทำกำไร',
+  inventory: 'รายงานมูลค่าคลังสินค้าและสต็อกเคลื่อนไหวช้า',
+  payments: 'รายงานช่องทางรับชำระเงิน บัญชีเงินโอน และปิดกะ',
+  customers: 'รายงานวิเคราะห์ยอดซื้อลูกค้าและอายุหนี้คงค้าง',
+  purchases: 'รายงานยอดจัดซื้อผู้จำหน่ายและสถิติของเคลม',
+};
+
+const EMPTY_PAYMENT_DETAILS: PaymentDetailsReport = {
+  transferAccounts: [],
+  transferGrandTotal: 0,
+  shiftList: [],
+};
 
 function formatCategory(cat: unknown): string {
   if (!cat) return 'ทั่วไป';
   if (typeof cat === 'string') return cat;
   if (typeof cat === 'object' && (cat as { name?: unknown }).name) return String((cat as { name?: unknown }).name);
   return 'ทั่วไป';
+}
+
+function DeltaBadge({ current, previous, label }: { current: number; previous: number | undefined; label: string }) {
+  if (previous === undefined || !label) return null;
+  const pct = pctChange(current, previous);
+  const up = pct !== null && pct > 0;
+  const down = pct !== null && pct < 0;
+  const Icon = up ? TrendingUp : down ? TrendingDown : Minus;
+  const text = pct === null ? (current > 0 ? 'ใหม่' : '0%') : `${pct > 0 ? '+' : ''}${pct.toLocaleString('th-TH')}%`;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+        up
+          ? 'bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200'
+          : down
+            ? 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200'
+            : 'bg-slate-100 text-slate-600'
+      }`}
+    >
+      {pct !== null && <Icon className="w-3.5 h-3.5 shrink-0" />}
+      <span>{text}</span>
+      <span className="font-normal opacity-80">{label} ({formatCurrency(previous)})</span>
+    </span>
+  );
 }
 
 interface ReportPaginationProps {
@@ -71,9 +152,10 @@ function ReportPagination({
   const end = Math.min(currentPage * pageSize, totalItems);
 
   return (
-    <div className="p-3 sm:px-4 border-t border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+    <div className="p-3 sm:px-4 border-t border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs print:hidden">
       <div className="text-slate-500 font-medium">
-        แสดงรายการที่ <span className="font-bold text-slate-800">{start}</span> - <span className="font-bold text-slate-800">{end}</span> จากทั้งหมด <span className="font-bold text-slate-800">{totalItems.toLocaleString()}</span> {unitLabel}
+        แสดงรายการที่ <span className="font-bold text-slate-800">{start}</span> - <span className="font-bold text-slate-800">{end}</span> จากทั้งหมด{' '}
+        <span className="font-bold text-slate-800">{totalItems.toLocaleString()}</span> {unitLabel}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -85,6 +167,7 @@ function ReportPagination({
               onPageSizeChange(Number(e.target.value));
               onPageChange(1);
             }}
+            aria-label="จำนวนรายการต่อหน้า"
             className="h-8 rounded-lg border border-slate-300 bg-white px-2 font-bold text-slate-800 outline-none focus:border-indigo-500 shadow-2xs cursor-pointer"
           >
             <option value={10}>10 {unitLabel}</option>
@@ -117,7 +200,7 @@ function ReportPagination({
             <ChevronLeft className="w-4 h-4" />
           </Button>
 
-          <div className="px-3 font-bold text-slate-800">
+          <div className="px-2 font-bold text-slate-800 tabular-nums">
             หน้า {currentPage} / {totalPages}
           </div>
 
@@ -155,55 +238,97 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
   const router = useRouter();
   const pathname = usePathname();
 
-  // Active Tab
   const [activeTab, setActiveTab] = useState<ReportTabKey>(initialTab);
-
-  // Pagination State
   const [pageSize, setPageSize] = useState<number>(15);
   const [currentPage, setCurrentPage] = useState<number>(1);
 
-  // Time Filter
-  const [timeRange, setTimeRange] = useState<ReportTimeRange>('today') // opens on today, Bangkok (docs/round-shift-today-bundle-replace.md);
+  // Time Filter (Bangkok today by default)
+  const [timeRange, setTimeRange] = useState<ReportTimeRange>('today');
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
 
-  // Search in tables (best sellers, inventory and customers are searched on the server)
+  // Search, Sort & Filters
   const [search, setSearch] = useState('');
   const [serverSearch, setServerSearch] = useState('');
   useEffect(() => {
     const t = setTimeout(() => setServerSearch(search.trim()), 300);
     return () => clearTimeout(t);
   }, [search]);
-  const [loading, setLoading] = useState(false);
 
-  // Figures of the tab on screen for the selected period, computed by the server (GET /reports/tabs)
-  const [report, setReport] = useState<ReportTabsResponse | null>(null);
-
-  // Sub-filter for inventory (all / deadstock / lowstock)
+  const [bestSellersSort, setBestSellersSort] = useState<'quantity' | 'revenue' | 'profit' | 'margin'>('quantity');
+  const [customerSort, setCustomerSort] = useState<'spent' | 'debt' | 'orders' | 'name'>('spent');
   const [inventorySubFilter, setInventorySubFilter] = useState<'all' | 'deadstock' | 'lowstock'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<string>('');
+  const [supplierFilter, setSupplierFilter] = useState<string>('');
 
-  // Reset pagination on filter or tab change
-  const currentPageResetKey = JSON.stringify([activeTab, timeRange, search, customStartDate, customEndDate, inventorySubFilter]);
+  const [loading, setLoading] = useState(false);
+  const [report, setReport] = useState<ReportTabsResponse | null>(null);
+  const isClient = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+  const storeName = (isClient && loadStoreSettings()?.storeName) || 'ร้านปุริม POS';
+  const [printedAtIso, setPrintedAtIso] = useState<string>('');
+
+  // Reset pagination on filter/sort/tab change
+  const currentPageResetKey = JSON.stringify([
+    activeTab,
+    timeRange,
+    search,
+    customStartDate,
+    customEndDate,
+    inventorySubFilter,
+    bestSellersSort,
+    customerSort,
+    categoryFilter,
+    supplierFilter,
+  ]);
   const [currentPageResetKeySeen, setCurrentPageResetKeySeen] = useState(currentPageResetKey);
   if (currentPageResetKeySeen !== currentPageResetKey) {
-    // a filter changed: back to page 1 (adjusted while rendering, no extra effect pass)
     setCurrentPageResetKeySeen(currentPageResetKey);
     setCurrentPage(1);
   }
 
-  // Load the figures of the active tab for the period (the newest request wins)
   const requestSeq = useRef(0);
-  /** Request `seq`: state is only updated after the request, and only if it is still the newest. */
   const periodParams = { range: timeRange, start: customStartDate, end: customEndDate };
-  const isListTab = activeTab === 'bestsellers' || activeTab === 'inventory' || activeTab === 'customers';
-  // long lists come one page at a time from the server (page, page size, search, inventory view)
+  const isServerListTab = activeTab === 'bestsellers' || activeTab === 'inventory' || activeTab === 'customers';
+
+  const activeSort =
+    activeTab === 'bestsellers' && bestSellersSort !== 'quantity'
+      ? bestSellersSort
+      : activeTab === 'customers' && customerSort !== 'spent'
+        ? customerSort
+        : undefined;
+
   const tabParams = (): ReportTabsParams => ({
     ...periodParams,
     tab: activeTab,
-    ...(isListTab ? { page: currentPage, limit: pageSize, q: serverSearch, ...(activeTab === 'inventory' ? { list: inventorySubFilter } : {}) } : {}),
+    ...(isServerListTab
+      ? {
+          page: currentPage,
+          limit: pageSize,
+          q: serverSearch,
+          ...(activeSort ? { sort: activeSort } : {}),
+          ...(activeTab === 'inventory' ? { list: inventorySubFilter } : {}),
+          ...((activeTab === 'bestsellers' || activeTab === 'inventory') && categoryFilter ? { categoryId: categoryFilter } : {}),
+          ...(activeTab === 'inventory' && supplierFilter ? { supplierId: supplierFilter } : {}),
+        }
+      : {}),
   });
-  // a list tab reloads when its page / page size / search / view changes
-  const listKey = isListTab ? JSON.stringify([currentPage, pageSize, serverSearch, activeTab === 'inventory' ? inventorySubFilter : '']) : '';
+
+  const listKey = isServerListTab
+    ? JSON.stringify([
+        currentPage,
+        pageSize,
+        serverSearch,
+        activeSort || '',
+        activeTab === 'inventory' ? inventorySubFilter : '',
+        activeTab === 'bestsellers' || activeTab === 'inventory' ? categoryFilter : '',
+        activeTab === 'inventory' ? supplierFilter : '',
+      ])
+    : '';
+
   const fetchTab = async (seq: number) => {
     try {
       const data = await fetchReportTabs(tabParams());
@@ -215,6 +340,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
       if (seq === requestSeq.current) setLoading(false);
     }
   };
+
   const loadData = async () => {
     const seq = ++requestSeq.current;
     setLoading(true);
@@ -225,7 +351,6 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
     loadDataRef.current = loadData;
   });
 
-  // a new tab / period shows the spinner at once (adjusted while rendering); the effect below loads it
   const loadKey = JSON.stringify([activeTab, timeRange, customStartDate, customEndDate]);
   const [loadKeySeen, setLoadKeySeen] = useState<string | null>(null);
   if (loadKeySeen !== loadKey) {
@@ -235,18 +360,16 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
 
   useEffect(() => {
     const seq = ++requestSeq.current;
-    const run = async () => { await fetchTab(seq); };
+    const run = async () => {
+      await fetchTab(seq);
+    };
     void run();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, timeRange, customStartDate, customEndDate, listKey]);
 
-  // Background refresh (ClientDbSync tick every 15 s): reload only when the shop's data changed since the last
-  // load (realtime events) or, as a fallback for a missed event stream, once a minute. It used to recompute the
-  // whole report every 15 s on an idle screen.
   useEffect(() => {
     let dirty = false;
     let lastLoad = Date.now();
-    // 'shift': reading the current shift (every tick) announces one; cash movements alone wait for the 1-minute refresh
     const quiet = new Set(['approval', 'user', 'settings', 'onlineOrder', 'shift', 'bankAccount']);
     const handleRealtime = (e: Event) => {
       const entity = (e as CustomEvent<{ entity?: string }>).detail?.entity;
@@ -266,90 +389,138 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
     };
   }, []);
 
-  // Sync tab with props when navigating between sub-routes
-  // (adjusted while rendering)
   const [seenInitialTab, setSeenInitialTab] = useState(initialTab);
   if (seenInitialTab !== initialTab) {
     setSeenInitialTab(initialTab);
-    if (initialTab) {
-      setActiveTab(initialTab);
-    }
+    if (initialTab) setActiveTab(initialTab);
   }
 
-  // Handle Tab Switch
   const handleTabChange = (tab: ReportTabKey) => {
     setActiveTab(tab);
     setSearch('');
-    // If not already on /reports/tab, navigate
+    setCategoryFilter('');
+    setSupplierFilter('');
     if (pathname.startsWith('/reports/') && pathname !== `/reports/${tab}`) {
       router.push(`/reports/${tab}`);
     }
   };
 
-  // Report figures (server-computed); placeholders until the tab's data has arrived
+  const canSeeCost = report?.canViewCost !== false;
   const salesProfitReport = report?.sales ?? EMPTY_SALES;
+  const salesPrevious = report?.salesPrevious ?? null;
   const claimsAndVat = report?.claimsAndVat ?? EMPTY_CLAIMS_AND_VAT;
   const bestSellersReport = report?.bestsellers ?? EMPTY_BESTSELLERS;
   const inventoryReport = report?.inventory ?? EMPTY_INVENTORY;
   const paymentsShiftsReport = report?.payments ?? EMPTY_PAYMENTS;
+  const paymentDetails = report?.paymentDetails ?? EMPTY_PAYMENT_DETAILS;
   const customerDebtsReport = report?.customers ?? EMPTY_CUSTOMERS;
   const purchasesClaimsReport = report?.purchases ?? EMPTY_PURCHASES;
 
-  // ─── PAGINATED & FILTERED DATASETS FOR ALL REPORT TABLES ───
-  // 1. Sales
+  const categoryOptions = useMemo(
+    () => (report?.filterOptions?.categories || []).map((c) => ({ value: c.id, label: c.name })),
+    [report?.filterOptions?.categories],
+  );
+  const supplierOptions = useMemo(
+    () => (report?.filterOptions?.suppliers || []).map((s) => ({ value: s.id, label: s.name })),
+    [report?.filterOptions?.suppliers],
+  );
+
+  const activeRangeMeta = TIME_RANGES.find((t) => t.key === timeRange) || TIME_RANGES[0];
+  const periodDisplayText =
+    activeTab === 'inventory'
+      ? 'ข้อมูลสต็อกคงคลัง ณ ปัจจุบัน'
+      : timeRange === 'custom'
+        ? `${customStartDate || '-'} ถึง ${customEndDate || '-'}`
+        : activeRangeMeta.label;
+
+  // 1. Sales client pagination
   const filteredDailySales = useMemo(() => {
     if (!search.trim()) return salesProfitReport.dailyBreakdown;
     const q = search.toLowerCase().trim();
-    return salesProfitReport.dailyBreakdown.filter(d => d.date.includes(q));
+    return salesProfitReport.dailyBreakdown.filter((d) => d.date.includes(q));
   }, [salesProfitReport.dailyBreakdown, search]);
 
   const paginatedDailySales = useMemo(() => {
     return filteredDailySales.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   }, [filteredDailySales, currentPage, pageSize]);
 
-  // 2-4. Best sellers, inventory, customers: the server sends the page on screen (search + paging
-  // done there); `total` = rows matching the search
+  // 2-4. Server-paged tabs
   const paginatedBestSellers = bestSellersReport.allProducts;
   const paginatedInventoryItems = inventoryReport.items;
   const paginatedCustomers = customerDebtsReport.allCustomers;
 
-  // 5. Purchases / Suppliers
+  // 6. Purchases / Suppliers
   const filteredSuppliers = useMemo(() => {
     const list = purchasesClaimsReport.supplierBreakdown || [];
     if (!search.trim()) return list;
     const q = search.toLowerCase().trim();
-    return list.filter(s =>
-      s.supplierName.toLowerCase().includes(q)
-    );
+    return list.filter((s) => s.supplierName.toLowerCase().includes(q));
   }, [purchasesClaimsReport.supplierBreakdown, search]);
 
   const paginatedSuppliers = useMemo(() => {
     return filteredSuppliers.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   }, [filteredSuppliers, currentPage, pageSize]);
 
-  // Print Handler
+  const filteredPurchasesTotals = useMemo(() => {
+    return filteredSuppliers.reduce(
+      (acc, s) => ({
+        poCount: acc.poCount + s.poCount,
+        totalPurchaseAmount: acc.totalPurchaseAmount + s.totalPurchaseAmount,
+        orderedNotReceived: acc.orderedNotReceived + s.orderedNotReceived,
+        remainingPayable: acc.remainingPayable + s.remainingPayable,
+        claimPieces: acc.claimPieces + s.claimPieces,
+        claimCostTotal: acc.claimCostTotal + s.claimCostTotal,
+      }),
+      { poCount: 0, totalPurchaseAmount: 0, orderedNotReceived: 0, remainingPayable: 0, claimPieces: 0, claimCostTotal: 0 },
+    );
+  }, [filteredSuppliers]);
+
   const handlePrint = () => {
-    window.print();
+    setPrintedAtIso(new Date().toISOString());
+    setTimeout(() => window.print(), 50);
   };
 
-  // Export (Excel .xlsx or CSV) of the active tab
+  // Export (Excel .xlsx or CSV) of the active tab (with manager PIN approval)
   const handleExport = async (format: 'csv' | 'xlsx') => {
     const base = `report_${activeTab}_${timeRange === 'custom' ? `${customStartDate || 'start'}_${customEndDate || 'end'}` : timeRange}`;
     const no = { header: 'ลำดับ', value: (_r: unknown, i: number) => i + 1 };
     let file = '';
-    // every export: manager PIN, then the server sends every row of the tab (Round B, backend/src/exports)
-    const filters = { tab: activeTab, params: periodParams };
-    const tabName: Record<string, string> = { sales: 'ยอดขาย', bestsellers: 'สินค้าขายดี', inventory: 'มูลค่าคลัง', payments: 'ช่องทางชำระ', customers: 'ลูกค้า', purchases: 'จัดซื้อ' };
+    const exportParams: Record<string, string | undefined> = {
+      ...periodParams,
+      ...(activeSort ? { sort: activeSort } : {}),
+      ...(activeTab === 'inventory' && inventorySubFilter !== 'all' ? { list: inventorySubFilter } : {}),
+      ...((activeTab === 'bestsellers' || activeTab === 'inventory') && categoryFilter ? { categoryId: categoryFilter } : {}),
+      ...(activeTab === 'inventory' && supplierFilter ? { supplierId: supplierFilter } : {}),
+      ...(isServerListTab && serverSearch ? { q: serverSearch } : {}),
+    };
+    const filters = { tab: activeTab, params: exportParams };
+    const tabName: Record<string, string> = {
+      sales: 'ยอดขาย',
+      bestsellers: 'สินค้าขายดี',
+      inventory: 'มูลค่าคลัง',
+      payments: 'ช่องทางชำระ',
+      customers: 'ลูกค้า',
+      purchases: 'จัดซื้อ',
+    };
     try {
       const res = await approvedExport<{ data: Record<string, unknown> }>({
-        kind: 'report', filters, path: '/exports/report', body: filters,
+        kind: 'report',
+        filters,
+        path: '/exports/report',
+        body: filters,
         what: `รายงาน${tabName[activeTab] || ''} (${format === 'xlsx' ? 'Excel' : 'CSV'}) ช่วง ${base.replace(/^report_[a-z]+_/, '')}`,
       });
       if (!res) return;
       const d = res.data as never as {
-        dailyBreakdown: typeof salesProfitReport.dailyBreakdown; allProducts: typeof bestSellersReport.allProducts; items: typeof inventoryReport.items;
-        channels: typeof paymentsShiftsReport.channels; totalCollected: number; shifts: typeof paymentsShiftsReport.shifts;
-        allCustomers: typeof customerDebtsReport.allCustomers; supplierBreakdown: typeof purchasesClaimsReport.supplierBreakdown;
+        dailyBreakdown: typeof salesProfitReport.dailyBreakdown;
+        allProducts: typeof bestSellersReport.allProducts;
+        items: typeof inventoryReport.items;
+        channels: typeof paymentsShiftsReport.channels;
+        totalCollected: number;
+        shifts: typeof paymentsShiftsReport.shifts;
+        paymentDetails?: PaymentDetailsReport;
+        allCustomers: typeof customerDebtsReport.allCustomers;
+        supplierBreakdown: typeof purchasesClaimsReport.supplierBreakdown;
       };
       if (activeTab === 'sales') {
         const cols: ExportColumn<(typeof salesProfitReport.dailyBreakdown)[number]>[] = [
@@ -359,9 +530,13 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
           { header: 'ยอดขายรวมก่อนส่วนลด (Gross)', value: (r) => r.grossSales },
           { header: 'ส่วนลด (สินค้า+บิล)', value: (r) => r.discounts },
           { header: 'ยอดขายสุทธิหลังคืนสินค้า (Net)', value: (r) => r.netSales },
-          { header: 'ต้นทุน (COGS)', value: (r) => r.cogs },
-          { header: 'กำไรขั้นต้น', value: (r) => r.grossProfit },
-          { header: '% กำไร', value: (r) => r.profitMarginPercent },
+          ...(canSeeCost
+            ? ([
+                { header: 'ต้นทุน (COGS)', value: (r) => r.cogs },
+                { header: 'กำไรขั้นต้น', value: (r) => r.grossProfit },
+                { header: '% กำไร', value: (r) => r.profitMarginPercent },
+              ] as ExportColumn<(typeof salesProfitReport.dailyBreakdown)[number]>[])
+            : []),
         ];
         file = await downloadReport(format, base, 'ยอดขาย', d.dailyBreakdown || [], cols);
       } else if (activeTab === 'bestsellers') {
@@ -372,11 +547,14 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
           { header: 'หมวดหมู่', value: (r) => formatCategory(r.category) },
           { header: 'จำนวนขายสุทธิ', value: (r) => r.quantitySold },
           { header: 'ยอดขายสุทธิ', value: (r) => r.totalRevenue },
-          { header: 'ต้นทุนรวม', value: (r) => r.totalCost },
-          { header: 'กำไร', value: (r) => r.totalProfit },
-          { header: '% กำไร', value: (r) => r.profitMarginPercent },
+          ...(canSeeCost
+            ? ([
+                { header: 'ต้นทุนรวม', value: (r) => r.totalCost },
+                { header: 'กำไร', value: (r) => r.totalProfit },
+                { header: '% กำไร', value: (r) => r.profitMarginPercent },
+              ] as ExportColumn<(typeof bestSellersReport.allProducts)[number]>[])
+            : []),
         ];
-        // every row from the server (same period), not just the page on screen
         file = await downloadReport(format, base, 'สินค้าขายดี', d.allProducts || [], cols);
       } else if (activeTab === 'inventory') {
         const cols: ExportColumn<(typeof inventoryReport.items)[number]>[] = [
@@ -386,16 +564,27 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
           { header: 'หมวดหมู่', value: (r) => formatCategory(r.category) },
           { header: 'ผู้จำหน่าย', value: (r) => r.supplierName },
           { header: 'สต็อกคงเหลือ', value: (r) => r.stock },
-          { header: 'ราคาทุนเฉลี่ย', value: (r) => r.costPrice },
-          { header: 'มูลค่าทุนรวม', value: (r) => r.totalCostValue },
+          ...(canSeeCost
+            ? ([
+                { header: 'ราคาทุนเฉลี่ย', value: (r) => r.costPrice },
+                { header: 'มูลค่าทุนรวม', value: (r) => r.totalCostValue },
+              ] as ExportColumn<(typeof inventoryReport.items)[number]>[])
+            : []),
           { header: 'ราคาขาย', value: (r) => r.retailPrice },
           { header: 'มูลค่าขายรวม', value: (r) => r.totalRetailValue },
           { header: 'สถานะ', value: (r) => (r.isDeadstock ? 'ขายช้า(Deadstock)' : r.isLowStock ? 'สต็อกต่ำ' : 'ปกติ') },
         ];
         file = await downloadReport(format, base, 'มูลค่าคลัง', d.items || [], cols);
       } else if (activeTab === 'payments') {
+        const bankRows = (d.paymentDetails?.transferAccounts || []).map((b) => ({
+          label: `บัญชีรับโอน: ${b.bankName}${b.accountName ? ` (${b.accountName})` : ''}`,
+          count: b.txCount as number | null,
+          amount: b.netTotal,
+          pct: null as number | null,
+        }));
         const rows = [
           ...(d.channels || []).map((c) => ({ label: c.label, count: c.orderCount as number | null, amount: c.totalAmount, pct: c.percentage as number | null })),
+          ...bankRows,
           { label: 'เงินรับจริง (รวมรับชำระหนี้ ไม่รวมขายเชื่อ)', count: null, amount: d.totalCollected, pct: null },
           { label: `ผลต่างปิดกะสะสม (${d.shifts.totalShiftsCount} กะ)`, count: d.shifts.totalShiftsCount, amount: d.shifts.totalCashDiscrepancy, pct: null },
         ];
@@ -442,35 +631,66 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
     }
   };
 
+  const bestTotals = bestSellersReport.filteredTotals ?? bestSellersReport.totals;
+  const bestFilteredMargin =
+    canSeeCost && bestTotals.revenue > 0 ? Math.round((bestTotals.profit / bestTotals.revenue) * 1000) / 10 : 0;
+  const invTotals = inventoryReport.filteredTotals ?? {
+    stock: inventoryReport.totalStockPieces,
+    costValue: inventoryReport.totalCostVal,
+    retailValue: inventoryReport.totalRetailVal,
+  };
+  const custTotals = customerDebtsReport.filteredTotals ?? {
+    orders: customerDebtsReport.allCustomers.reduce((s, c) => s + c.orderCount, 0),
+    spent: customerDebtsReport.totalSpentAll,
+    debt: customerDebtsReport.totalOutstandingDebt,
+    points: customerDebtsReport.allCustomers.reduce((s, c) => s + c.points, 0),
+  };
+
   return (
-    <div className="page-shell">
-      {/* ─── PAGE HEADER ─── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+    <div className="page-shell" data-report-print-root>
+      {/* ─── STANDARD PRINT HEADER (Visible only on paper / print preview) ─── */}
+      <div className="hidden print:block border-b-2 border-slate-800 pb-3 mb-4">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-sm font-semibold text-slate-600">{storeName}</p>
+            <div className="text-xl font-bold text-slate-900 mt-0.5">{TAB_TITLES[activeTab]}</div>
+          </div>
+          <div className="text-right text-xs text-slate-600 space-y-0.5">
+            <div>
+              ช่วงข้อมูล: <b className="text-slate-900">{periodDisplayText}</b>
+            </div>
+            {printedAtIso && <div>พิมพ์เมื่อ: {formatListDateTime(printedAtIso)} น.</div>}
+          </div>
+        </div>
+      </div>
+
+      {/* ─── SCREEN HEADER ─── */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 print:hidden">
         <div>
           <h1 className="page-title">
             <PageTitleIcon href="/reports" />
-            <span>รายงาน & วิเคราะห์ธุรกิจ (Business Analytics & Reports)</span>
+            <span>รายงาน & วิเคราะห์ธุรกิจ</span>
           </h1>
           <p className="page-subtitle">
-            ศูนย์รวมรายงานเชิงลึกสำหรับผู้ประกอบการ: ยอดขาย กำไร สต็อกจม ช่องทางชำระเงิน อายุหนี้ และยอดจัดซื้อ
+            ศูนย์รวมรายงานเชิงลึกสำหรับเจ้าของร้าน: ยอดขาย กำไร สต็อกคงคลัง บัญชีเงินโอน ลูกค้า และยอดจัดซื้อ
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 items-center">
+        <div className="flex flex-wrap gap-btn items-center">
           <Button
             variant="outline"
             onClick={loadData}
-            className="border-slate-300 text-slate-700 hover:bg-slate-50 sm:text-sm"
+            className="border-slate-300 text-slate-700 hover:bg-slate-50 gap-1.5"
             title="รีเฟรชข้อมูลล่าสุด"
           >
-            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            รีเฟรช
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>รีเฟรช</span>
           </Button>
 
           <Button
             variant="outline"
             onClick={handlePrint}
-            className="border-slate-300 text-slate-700 hover:bg-slate-50 sm:text-sm gap-1.5"
+            className="border-slate-300 text-slate-700 hover:bg-slate-50 gap-1.5"
             title="พิมพ์หน้ารายงานปัจจุบัน"
           >
             <Printer className="w-3.5 h-3.5 text-slate-600" />
@@ -479,7 +699,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
 
           <Button
             onClick={() => handleExport('xlsx')}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white sm:text-sm gap-1.5"
+            className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
             title="ส่งออกไฟล์ Excel (.xlsx)"
           >
             <Download className="w-3.5 h-3.5" />
@@ -488,7 +708,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
           <Button
             variant="outline"
             onClick={() => handleExport('csv')}
-            className="border-slate-300 text-slate-700 hover:bg-slate-50 sm:text-sm gap-1.5"
+            className="border-slate-300 text-slate-700 hover:bg-slate-50 gap-1.5"
             title="ส่งออกไฟล์ CSV (UTF-8)"
           >
             <Download className="w-3.5 h-3.5" />
@@ -497,72 +717,82 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
         </div>
       </div>
 
-      {/* ─── TIME RANGE FILTER BAR (Global for applicable tabs) ─── */}
-      <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-            <Calendar className="w-4 h-4 text-indigo-600" />
-            <span>ช่วงเวลาการวิเคราะห์:</span>
+      {/* ─── TIME RANGE FILTER BAR (or Real-time Snapshot Banner on Inventory Tab) ─── */}
+      {activeTab === 'inventory' ? (
+        <div
+          data-testid="inventory-snapshot-banner"
+          className="bg-sky-50/70 px-3.5 py-2.5 rounded-xl border border-sky-200/90 flex flex-wrap items-center justify-between gap-2 text-xs print:hidden"
+        >
+          <div className="flex items-center gap-2 text-sky-950">
+            <Clock className="w-4 h-4 text-sky-700 shrink-0" />
+            <span>
+              <b>ข้อมูลสต็อกคงคลัง ณ ปัจจุบัน</b> — คำนวณยอดคงเหลือและมูลค่าทุน FIFO จากสต็อกจริงขณะนี้ (ไม่เปลี่ยนตามตัวเลือกช่วงวันที่)
+            </span>
           </div>
-
-          <div className="flex flex-wrap items-center gap-btn">
-            {[
-              { key: 'today', label: 'วันนี้' },
-              { key: 'yesterday', label: 'เมื่อวาน' },
-              { key: '7days', label: '7 วันล่าสุด' },
-              { key: '30days', label: '30 วันล่าสุด' },
-              { key: 'thisMonth', label: 'เดือนนี้' },
-              { key: 'lastMonth', label: 'เดือนที่แล้ว' },
-              { key: 'thisYear', label: 'ปีนี้' },
-              { key: 'all', label: 'ทั้งหมด' },
-              { key: 'custom', label: 'กำหนดเอง...' },
-            ].map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                aria-pressed={timeRange === t.key}
-                onClick={() => setTimeRange(t.key as typeof timeRange)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-                  timeRange === t.key
-                    ? 'bg-indigo-600 text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+          <Link href="/inventory" className="font-semibold text-indigo-700 hover:underline inline-flex items-center gap-1">
+            <span>ไปหน้าจัดการคลังสินค้า</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </Link>
         </div>
+      ) : (
+        <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+              <Calendar className="w-4 h-4 text-indigo-600" />
+              <span>ช่วงเวลาการวิเคราะห์:</span>
+            </div>
 
-        {timeRange === 'custom' && (
-          <div className="flex items-center gap-2 text-xs">
-            <Input
-              type="date"
-              value={customStartDate}
-              onChange={(e) => setCustomStartDate(e.target.value)}
-              className="h-7 w-36"
-            />
-            <span className="text-slate-400">ถึง</span>
-            <Input
-              type="date"
-              value={customEndDate}
-              onChange={(e) => setCustomEndDate(e.target.value)}
-              className="h-7 w-36"
-            />
+            <div className="flex flex-wrap items-center gap-btn">
+              {TIME_RANGES.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  aria-pressed={timeRange === t.key}
+                  onClick={() => setTimeRange(t.key)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    timeRange === t.key
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
           </div>
-        )}
-      </div>
+
+          {timeRange === 'custom' && (
+            <div className="flex items-center gap-2 text-xs">
+              <Input
+                type="date"
+                aria-label="ตั้งแต่วันที่กำหนดเอง"
+                value={customStartDate}
+                onChange={(e) => setCustomStartDate(e.target.value)}
+                className="h-8 w-38"
+              />
+              <span className="text-slate-400">ถึง</span>
+              <Input
+                type="date"
+                aria-label="ถึงวันที่กำหนดเอง"
+                value={customEndDate}
+                onChange={(e) => setCustomEndDate(e.target.value)}
+                className="h-8 w-38"
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ─── MAIN REPORT TABS (6 Core Executive Reports) ─── */}
-      <div className="border-b border-slate-200">
+      <div className="border-b border-slate-200 print:hidden">
         <div className="flex flex-wrap gap-btn pb-2" role="tablist" aria-label="รายงาน">
           {[
-            { key: 'sales', label: '1. ยอดขาย & กำไรขั้นต้น', icon: TrendingUp, href: '/reports/sales' },
-            { key: 'bestsellers', label: '2. สินค้าขายดี & ทำกำไร', icon: Sparkles, href: '/reports/bestsellers' },
-            { key: 'inventory', label: '3. มูลค่าคลัง & สต็อกช้า', icon: Boxes, href: '/reports/inventory' },
-            { key: 'payments', label: '4. ช่องทางชำระ & ปิดกะ', icon: Coins, href: '/reports/payments' },
-            { key: 'customers', label: '5. วิเคราะห์ลูกค้า & อายุหนี้', icon: Users, href: '/reports/customers' },
-            { key: 'purchases', label: '6. ยอดจัดซื้อ & สถิติของเคลม', icon: Truck, href: '/reports/purchases' },
+            { key: 'sales', label: '1. ยอดขาย & กำไรขั้นต้น', icon: TrendingUp },
+            { key: 'bestsellers', label: '2. สินค้าขายดี & ทำกำไร', icon: Sparkles },
+            { key: 'inventory', label: '3. มูลค่าคลัง & สต็อกช้า', icon: Boxes },
+            { key: 'payments', label: '4. ช่องทางชำระ & ปิดกะ', icon: Coins },
+            { key: 'customers', label: '5. วิเคราะห์ลูกค้า & อายุหนี้', icon: Users },
+            { key: 'purchases', label: '6. ยอดจัดซื้อ & สถิติของเคลม', icon: Truck },
           ].map((tab) => {
             const Icon = tab.icon;
             const isTabActive = activeTab === tab.key;
@@ -573,7 +803,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 role="tab"
                 aria-selected={isTabActive}
                 onClick={() => handleTabChange(tab.key as ReportTabKey)}
-                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap ${
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
                   isTabActive
                     ? 'bg-indigo-600 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -587,18 +817,124 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
         </div>
       </div>
 
-      {/* Search in the long lists (done on the server, over every row of the period) */}
-      {isListTab && (
-        <div className="relative max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <Input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={activeTab === 'customers' ? 'ค้นหาชื่อ / รหัส / เบอร์โทรลูกค้า' : 'ค้นหาชื่อสินค้า / SKU / หมวดหมู่'}
-            className="pl-8 bg-white"
-            aria-label="ค้นหาในรายงาน"
-          />
+      {/* ─── SEARCH, CATEGORY/SUPPLIER FILTER & SORT TOOLBAR ─── */}
+      {(isServerListTab || activeTab === 'purchases') && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 print:hidden">
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <Input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={
+                  activeTab === 'customers'
+                    ? 'ค้นหาชื่อ / รหัส / เบอร์โทรลูกค้า'
+                    : activeTab === 'purchases'
+                      ? 'ค้นหาชื่อบริษัทผู้จำหน่าย'
+                      : activeTab === 'inventory'
+                        ? 'ค้นหาชื่อสินค้า / SKU / ผู้จำหน่าย'
+                        : 'ค้นหาชื่อสินค้า / SKU / หมวดหมู่'
+                }
+                className="pl-8 bg-white"
+                aria-label="ค้นหาในรายงาน"
+              />
+            </div>
+
+            {(activeTab === 'bestsellers' || activeTab === 'inventory') && (
+              <div className="w-full sm:w-52">
+                <SearchableSelect
+                  testId={`report-${activeTab}-category`}
+                  ariaLabel="กรองหมวดหมู่สินค้า"
+                  value={categoryFilter}
+                  options={categoryOptions}
+                  onChange={setCategoryFilter}
+                  emptyLabel="ทุกหมวดหมู่"
+                  placeholder="พิมพ์ค้นหาหมวดหมู่..."
+                />
+              </div>
+            )}
+
+            {activeTab === 'inventory' && (
+              <div className="w-full sm:w-56">
+                <SearchableSelect
+                  testId="report-inventory-supplier"
+                  ariaLabel="กรองผู้จำหน่าย"
+                  value={supplierFilter}
+                  options={supplierOptions}
+                  onChange={setSupplierFilter}
+                  emptyLabel="ทุกผู้จำหน่าย"
+                  placeholder="พิมพ์ค้นหาผู้จำหน่าย..."
+                />
+              </div>
+            )}
+          </div>
+
+          {activeTab === 'bestsellers' && (
+            <div className="flex flex-wrap items-center gap-btn" role="group" aria-label="เรียงลำดับสินค้าขายดี">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
+                <ArrowUpDown className="w-3.5 h-3.5" />
+                <span>เรียงตาม:</span>
+              </span>
+              {(
+                [
+                  { key: 'quantity', label: 'จำนวนขาย' },
+                  { key: 'revenue', label: 'ยอดขาย' },
+                  ...(canSeeCost
+                    ? [
+                        { key: 'profit', label: 'กำไรสูงสุด' },
+                        { key: 'margin', label: '% กำไร' },
+                      ]
+                    : []),
+                ] as { key: typeof bestSellersSort; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  aria-pressed={bestSellersSort === opt.key}
+                  onClick={() => setBestSellersSort(opt.key)}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    bestSellersSort === opt.key
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeTab === 'customers' && (
+            <div className="flex flex-wrap items-center gap-btn" role="group" aria-label="เรียงลำดับลูกค้า">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
+                <ArrowUpDown className="w-3.5 h-3.5" />
+                <span>เรียงตาม:</span>
+              </span>
+              {(
+                [
+                  { key: 'spent', label: 'ยอดซื้อสูงสุด' },
+                  { key: 'debt', label: 'หนี้ค้างสูงสุด' },
+                  { key: 'orders', label: 'จำนวนบิล' },
+                  { key: 'name', label: 'ชื่อ ก-ฮ' },
+                ] as { key: typeof customerSort; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  aria-pressed={customerSort === opt.key}
+                  onClick={() => setCustomerSort(opt.key)}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    customerSort === opt.key
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -607,8 +943,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
       ══════════════════════════════════════════════════════════════════════════ */}
       {activeTab === 'sales' && (
         <div className="space-y-3">
-          {/* KPI Summary Boxes (Orders style compact inline) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${canSeeCost ? 'xl:grid-cols-4' : 'xl:grid-cols-2'} gap-2`}>
             <div className="stat-tile">
               <div className="flex items-center gap-2">
                 <div className="stat-tile-icon">
@@ -617,76 +952,125 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <span className="stat-tile-label">ยอดขายสุทธิ (Net):</span>
               </div>
               <div className="flex items-baseline gap-1.5 tabular-nums">
-                <span className="stat-tile-value">
-                  {formatCurrency(salesProfitReport.totalNetSales)}
-                </span>
+                <span className="stat-tile-value">{formatCurrency(salesProfitReport.totalNetSales)}</span>
               </div>
             </div>
 
-            <div className="stat-tile">
-              <div className="flex items-center gap-2">
-                <div className="stat-tile-icon">
-                  <Tag className="w-4 h-4" />
+            {canSeeCost && (
+              <div className="stat-tile">
+                <div className="flex items-center gap-2">
+                  <div className="stat-tile-icon">
+                    <Tag className="w-4 h-4" />
+                  </div>
+                  <span className="stat-tile-label">ต้นทุนสินค้า (COGS):</span>
                 </div>
-                <span className="stat-tile-label">ต้นทุนสินค้า (COGS):</span>
+                <div className="flex items-baseline gap-1.5 tabular-nums">
+                  <span className="stat-tile-value">{formatCurrency(salesProfitReport.totalCogs)}</span>
+                </div>
               </div>
-              <div className="flex items-baseline gap-1.5 tabular-nums">
-                <span className="stat-tile-value">
-                  {formatCurrency(salesProfitReport.totalCogs)}
-                </span>
-              </div>
-            </div>
+            )}
 
-            <div className="stat-tile">
-              <div className="flex items-center gap-2">
-                <div className="stat-tile-icon">
-                  <Coins className="w-4 h-4" />
+            {canSeeCost && (
+              <div className="stat-tile">
+                <div className="flex items-center gap-2">
+                  <div className="stat-tile-icon">
+                    <Coins className="w-4 h-4" />
+                  </div>
+                  <span className="stat-tile-label">กำไรขั้นต้น (Profit):</span>
                 </div>
-                <span className="stat-tile-label">กำไรขั้นต้น (Profit):</span>
+                <div className="flex items-baseline gap-1.5 tabular-nums">
+                  <span className="stat-tile-value">{formatCurrency(salesProfitReport.totalGrossProfit)}</span>
+                </div>
               </div>
-              <div className="flex items-baseline gap-1.5 tabular-nums">
-                <span className="stat-tile-value">
-                  {formatCurrency(salesProfitReport.totalGrossProfit)}
-                </span>
-              </div>
-            </div>
+            )}
 
             <div className="stat-tile">
               <div className="flex items-center gap-2">
                 <div className="stat-tile-icon">
                   <BarChart3 className="w-4 h-4" />
                 </div>
-                <span className="stat-tile-label">อัตรากำไร (Margin):</span>
+                <span className="stat-tile-label">{canSeeCost ? 'อัตรากำไร (Margin):' : 'จำนวนออเดอร์สำเร็จ:'}</span>
               </div>
               <div className="flex items-baseline gap-1.5 tabular-nums">
-                <span className="stat-tile-value">
-                  {salesProfitReport.overallMargin}%
-                </span>
-                <span className="stat-tile-unit">
-                  ({salesProfitReport.totalOrders} ออเดอร์)
-                </span>
+                {canSeeCost ? (
+                  <>
+                    <span className="stat-tile-value">{salesProfitReport.overallMargin}%</span>
+                    <span className="stat-tile-unit">({salesProfitReport.totalOrders} ออเดอร์)</span>
+                  </>
+                ) : (
+                  <span className="stat-tile-value">
+                    {salesProfitReport.totalOrders.toLocaleString()} <span className="stat-tile-unit">ออเดอร์</span>
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Net profit after claims + output VAT */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            <div className="bg-white p-3.5 rounded-xl border border-rose-200/80 shadow-2xs space-y-1.5 text-sm">
-              <p className="font-bold text-rose-900">ผลกระทบจากเคลมสินค้า (ช่วงเวลาเดียวกัน)</p>
-              <div className="flex justify-between"><span className="text-slate-600">ต้นทุนของที่เปลี่ยนให้ลูกค้า</span><span className="tabular-nums font-bold text-rose-700">-{formatCurrency(claimsAndVat.replacementCost)}</span></div>
-              <div className="flex justify-between"><span className="text-slate-600">คืนเงินลูกค้า (เงินสด/โอน)</span><span className="tabular-nums font-bold text-rose-700">-{formatCurrency(claimsAndVat.refundsPaid)}</span></div>
-              <div className="flex justify-between"><span className="text-slate-600">ได้คืนจากบริษัท (ใบลดหนี้ของเสีย)</span><span className="tabular-nums font-bold text-emerald-700">+{formatCurrency(claimsAndVat.supplierRecovery)}</span></div>
-              <div className="flex justify-between border-t border-slate-200 pt-1.5 font-semibold">
-                <span className="text-slate-900">กำไรสุทธิหลังหักเคลม</span>
-                <span className="tabular-nums text-emerald-800">{formatCurrency(salesProfitReport.totalGrossProfit - claimsAndVat.claimNetCost)}</span>
-              </div>
+          {/* Period-over-period comparison strip */}
+          {salesPrevious && activeRangeMeta.compareLabel && (
+            <div className="flex flex-wrap items-center gap-2 text-xs px-1 print:hidden" data-testid="sales-period-compare">
+              <span className="text-slate-500 font-medium">เปรียบเทียบยอดขาย:</span>
+              <DeltaBadge
+                current={salesProfitReport.totalNetSales}
+                previous={salesPrevious.totalNetSales}
+                label={activeRangeMeta.compareLabel}
+              />
+              {canSeeCost && (
+                <>
+                  <span className="text-slate-400">·</span>
+                  <span className="text-slate-500 font-medium">กำไรขั้นต้น:</span>
+                  <DeltaBadge
+                    current={salesProfitReport.totalGrossProfit}
+                    previous={salesPrevious.totalGrossProfit}
+                    label={activeRangeMeta.compareLabel}
+                  />
+                </>
+              )}
             </div>
+          )}
+
+          {/* Net profit after claims + output VAT */}
+          <div className={`grid grid-cols-1 ${canSeeCost ? 'lg:grid-cols-2' : ''} gap-3`}>
+            {canSeeCost && (
+              <div className="bg-white p-3.5 rounded-xl border border-rose-200/80 shadow-2xs space-y-1.5 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-bold text-rose-900">ผลกระทบจากเคลมสินค้า (ช่วงเวลาเดียวกัน)</p>
+                  <Link href="/claims" className="text-xs font-semibold text-indigo-600 hover:underline print:hidden">
+                    ดูรายการเคลม &gt;
+                  </Link>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">ต้นทุนของที่เปลี่ยนให้ลูกค้า</span>
+                  <span className="tabular-nums font-bold text-rose-700">-{formatCurrency(claimsAndVat.replacementCost)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">คืนเงินลูกค้า (เงินสด/โอน)</span>
+                  <span className="tabular-nums font-bold text-rose-700">-{formatCurrency(claimsAndVat.refundsPaid)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">ได้คืนจากบริษัท (ใบลดหนี้ของเสีย)</span>
+                  <span className="tabular-nums font-bold text-emerald-700">+{formatCurrency(claimsAndVat.supplierRecovery)}</span>
+                </div>
+                <div className="flex justify-between border-t border-slate-200 pt-1.5 font-semibold">
+                  <span className="text-slate-900">กำไรสุทธิหลังหักเคลม</span>
+                  <span className="tabular-nums text-emerald-800">
+                    {formatCurrency(salesProfitReport.totalGrossProfit - claimsAndVat.claimNetCost)}
+                  </span>
+                </div>
+              </div>
+            )}
             <div className="bg-white p-3.5 rounded-xl border border-sky-200/80 shadow-2xs space-y-1.5 text-sm">
               <p className="font-bold text-sky-900">ภาษีขาย (VAT) จากบิลที่คิด VAT</p>
-              <div className="flex justify-between"><span className="text-slate-600">ยอดขายรวม VAT</span><span className="tabular-nums font-bold">{formatCurrency(claimsAndVat.vatSales)}</span></div>
-              <div className="flex justify-between"><span className="text-slate-600">ยอดขายก่อน VAT (ฐานภาษี)</span><span className="tabular-nums font-bold">{formatCurrency(claimsAndVat.vatBase)}</span></div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">ยอดขายรวม VAT</span>
+                <span className="tabular-nums font-bold">{formatCurrency(claimsAndVat.vatSales)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">ยอดขายก่อน VAT (ฐานภาษี)</span>
+                <span className="tabular-nums font-bold">{formatCurrency(claimsAndVat.vatBase)}</span>
+              </div>
               <div className="flex justify-between border-t border-slate-200 pt-1.5 font-semibold">
-                <span className="text-slate-900">ภาษีขายที่ต้องนำส่ง</span>
+                <span className="text-slate-900">ภาษีขายในบิล</span>
                 <span className="tabular-nums text-sky-800">{formatCurrency(claimsAndVat.vatAmount)}</span>
               </div>
             </div>
@@ -698,21 +1082,27 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
               <div className="flex justify-between items-center mb-3">
                 <p className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
                   <TrendingUp className="w-4 h-4 text-indigo-600" />
-                  <span>แนวโน้มยอดขายและกำไรขั้นต้นรายวัน</span>
+                  <span>แนวโน้มยอดขาย{canSeeCost ? 'และกำไรขั้นต้น' : ''}รายวัน</span>
                 </p>
-                <span className="text-xs text-slate-400 tabular-nums">เปรียบเทียบ ยอดขาย vs ต้นทุน vs กำไร</span>
+                <span className="text-xs text-slate-400 tabular-nums">
+                  {canSeeCost ? 'เปรียบเทียบ ยอดขาย vs ต้นทุน vs กำไร' : 'ยอดขายสุทธิรายวัน'}
+                </span>
               </div>
-              <div className="h-64 w-full">
+              <div className="h-60 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={[...salesProfitReport.dailyBreakdown].reverse()}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                     <XAxis dataKey="date" tick={{ fontSize: 13 }} tickLine={false} />
-                    <YAxis tick={{ fontSize: 13 }} tickLine={false} tickFormatter={(v) => `฿${v >= 1000 ? (v/1000).toFixed(0) + 'k' : v}`} />
+                    <YAxis
+                      tick={{ fontSize: 13 }}
+                      tickLine={false}
+                      tickFormatter={(v) => `฿${v >= 1000 ? (v / 1000).toFixed(0) + 'k' : v}`}
+                    />
                     <Tooltip formatter={(value) => formatCurrency(Number(value))} />
                     <Legend wrapperStyle={{ fontSize: 12, paddingTop: 6 }} />
-                    <Bar dataKey="netSales" name="ยอดขายสุทธิ" fill="#0ea5e9" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                    <Bar dataKey="cogs" name="ต้นทุนสินค้า" fill="#f59e0b" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                    <Bar dataKey="grossProfit" name="กำไรขั้นต้น" fill="#10b981" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                    <Bar dataKey="netSales" name="ยอดขายสุทธิ" fill="#2563eb" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                    {canSeeCost && <Bar dataKey="cogs" name="ต้นทุนสินค้า" fill="#f59e0b" radius={[4, 4, 0, 0]} isAnimationActive={false} />}
+                    {canSeeCost && <Bar dataKey="grossProfit" name="กำไรขั้นต้น" fill="#10b981" radius={[4, 4, 0, 0]} isAnimationActive={false} />}
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -723,24 +1113,24 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <Table className="max-xl:[&_th:first-child]:hidden max-xl:[&_td:first-child:not([colspan])]:hidden">
-                <TableHeader >
+                <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="text-center w-10">ลำดับ</TableHead>
-                    <TableHead className="text-center">วันที่</TableHead>
+                    <TableHead className="text-left">วันที่ (คลิกดูบิล)</TableHead>
                     <TableHead className="text-center">จำนวนออเดอร์</TableHead>
                     <TableHead className="text-right">ยอดขายรวม (Gross)</TableHead>
                     <TableHead className="text-right">ส่วนลด</TableHead>
                     <TableHead className="text-right">ยอดขายสุทธิ (Net)</TableHead>
-                    <TableHead className="text-right">ต้นทุน (COGS)</TableHead>
-                    <TableHead className="text-right">กำไรขั้นต้น</TableHead>
-                    <TableHead className="text-center">% กำไร (Margin)</TableHead>
+                    {canSeeCost && <TableHead className="text-right">ต้นทุน (COGS)</TableHead>}
+                    {canSeeCost && <TableHead className="text-right">กำไรขั้นต้น</TableHead>}
+                    {canSeeCost && <TableHead className="text-center">% กำไร</TableHead>}
                   </TableRow>
                 </TableHeader>
 
                 <TableBody className="divide-y divide-slate-100">
                   {filteredDailySales.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={9} className="text-center text-subtle">
+                      <TableCell colSpan={canSeeCost ? 9 : 6} className="tbl-empty">
                         ไม่พบข้อมูลยอดขายในช่วงเวลาที่เลือก
                       </TableCell>
                     </TableRow>
@@ -749,15 +1139,17 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                       const itemIndex = (currentPage - 1) * pageSize + idx + 1;
                       return (
                         <tr key={row.date} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">
-                            {itemIndex}
+                          <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">{itemIndex}</td>
+                          <td className="doc-no whitespace-nowrap font-medium">
+                            <Link
+                              href={`/orders?startDate=${encodeURIComponent(row.date)}&endDate=${encodeURIComponent(row.date)}`}
+                              className="text-info hover:underline inline-flex items-center gap-1"
+                              title={`ดูบิลขายของวันที่ ${formatDate(row.date)}`}
+                            >
+                              <span>{formatDate(row.date)}</span>
+                            </Link>
                           </td>
-                          <td className="text-center doc-no whitespace-nowrap font-medium text-fg">
-                            {formatDate(row.date)}
-                          </td>
-                          <td className="text-center doc-no whitespace-nowrap font-medium text-fg">
-                            {row.orderCount} บิล
-                          </td>
+                          <td className="text-center doc-no whitespace-nowrap font-medium text-fg">{row.orderCount} บิล</td>
                           <td className="text-right tabular-nums whitespace-nowrap text-muted-foreground">
                             {formatCurrency(row.grossSales)}
                           </td>
@@ -767,32 +1159,53 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                           <td className="text-right tabular-nums whitespace-nowrap font-medium text-fg">
                             {formatCurrency(row.netSales)}
                           </td>
-                          <td className="text-right tabular-nums whitespace-nowrap text-warn">
-                            {formatCurrency(row.cogs)}
-                          </td>
-                          <td className="text-right tabular-nums whitespace-nowrap font-medium text-ok">
-                            {formatCurrency(row.grossProfit)}
-                          </td>
-                          <td className="text-center">
-                            <span className={`tabular-nums font-bold px-2 py-0.5 rounded text-xs ${
-                              row.profitMarginPercent >= 30
-                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                : row.profitMarginPercent >= 15
-                                ? 'bg-sky-50 text-sky-800 border border-sky-200'
-                                : 'bg-amber-50 text-amber-800 border border-amber-200'
-                            }`}>
+                          {canSeeCost && (
+                            <td className="text-right tabular-nums whitespace-nowrap text-warn">{formatCurrency(row.cogs)}</td>
+                          )}
+                          {canSeeCost && (
+                            <td className="text-right tabular-nums whitespace-nowrap font-medium text-ok">
+                              {formatCurrency(row.grossProfit)}
+                            </td>
+                          )}
+                          {canSeeCost && (
+                            <td className="text-center tabular-nums whitespace-nowrap font-medium text-ok">
                               {row.profitMarginPercent}%
-                            </span>
-                          </td>
+                            </td>
+                          )}
                         </tr>
                       );
                     })
                   )}
                 </TableBody>
+
+                {filteredDailySales.length > 0 && (
+                  <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 font-semibold">
+                    <tr>
+                      <td className="text-center text-muted-foreground">-</td>
+                      <td className="text-fg">รวมทั้งหมด ({salesProfitReport.dailyBreakdown.length} วัน)</td>
+                      <td className="text-center tabular-nums text-fg">{salesProfitReport.totalOrders.toLocaleString()} บิล</td>
+                      <td className="text-right tabular-nums text-muted-foreground">
+                        {formatCurrency(salesProfitReport.totalGrossSales)}
+                      </td>
+                      <td className="text-right tabular-nums text-danger">
+                        {salesProfitReport.totalDiscounts > 0 ? `-${formatCurrency(salesProfitReport.totalDiscounts)}` : '-'}
+                      </td>
+                      <td className="text-right tabular-nums text-fg">{formatCurrency(salesProfitReport.totalNetSales)}</td>
+                      {canSeeCost && (
+                        <td className="text-right tabular-nums text-warn">{formatCurrency(salesProfitReport.totalCogs)}</td>
+                      )}
+                      {canSeeCost && (
+                        <td className="text-right tabular-nums text-ok">{formatCurrency(salesProfitReport.totalGrossProfit)}</td>
+                      )}
+                      {canSeeCost && (
+                        <td className="text-center tabular-nums text-ok">{salesProfitReport.overallMargin}%</td>
+                      )}
+                    </tr>
+                  </tfoot>
+                )}
               </Table>
             </div>
 
-            {/* Pagination Controls */}
             <ReportPagination
               totalItems={filteredDailySales.length}
               currentPage={currentPage}
@@ -810,7 +1223,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
       ══════════════════════════════════════════════════════════════════════════ */}
       {activeTab === 'bestsellers' && (
         <div className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${canSeeCost ? 'xl:grid-cols-4' : 'xl:grid-cols-2'} gap-2`}>
             <div className="stat-tile">
               <div className="flex items-center gap-2">
                 <div className="stat-tile-icon">
@@ -819,9 +1232,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <span className="stat-tile-label">สินค้าที่มีการขาย:</span>
               </div>
               <div className="flex items-baseline gap-1.5 tabular-nums">
-                <span className="stat-tile-value">
-                  {bestSellersReport.productCount}
-                </span>
+                <span className="stat-tile-value">{bestSellersReport.productCount}</span>
                 <span className="stat-tile-unit">รายการ</span>
               </div>
             </div>
@@ -833,58 +1244,59 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 </div>
                 <span className="stat-tile-label">ขายดีอันดับ 1:</span>
               </div>
-              <span className="text-xs sm:text-sm font-semibold text-emerald-700 truncate max-w-[170px]">
+              <span className="text-xs sm:text-sm font-semibold text-emerald-700 truncate max-w-[180px]" title={bestSellersReport.topByQuantity[0]?.name}>
                 {bestSellersReport.topByQuantity[0]?.name || '-'}
               </span>
             </div>
 
-            <div className="stat-tile">
-              <div className="flex items-center gap-2">
-                <div className="stat-tile-icon">
-                  <Coins className="w-4 h-4" />
+            {canSeeCost && (
+              <div className="stat-tile">
+                <div className="flex items-center gap-2">
+                  <div className="stat-tile-icon">
+                    <Coins className="w-4 h-4" />
+                  </div>
+                  <span className="stat-tile-label">กำไรสูงสุดอันดับ 1:</span>
                 </div>
-                <span className="stat-tile-label">กำไรสูงสุดอันดับ 1:</span>
+                <span className="text-xs sm:text-sm font-semibold text-sky-700 truncate max-w-[180px]" title={bestSellersReport.topByProfit[0]?.name}>
+                  {bestSellersReport.topByProfit[0]?.name || '-'}
+                </span>
               </div>
-              <span className="text-xs sm:text-sm font-semibold text-sky-700 truncate max-w-[170px]">
-                {bestSellersReport.topByProfit[0]?.name || '-'}
-              </span>
-            </div>
+            )}
 
-            <div className="stat-tile">
-              <div className="flex items-center gap-2">
-                <div className="stat-tile-icon">
-                  <Tag className="w-4 h-4" />
+            {canSeeCost && (
+              <div className="stat-tile">
+                <div className="flex items-center gap-2">
+                  <div className="stat-tile-icon">
+                    <Tag className="w-4 h-4" />
+                  </div>
+                  <span className="stat-tile-label">กำไรรวมทุกรายการ:</span>
                 </div>
-                <span className="stat-tile-label">กำไรรวม Top 15:</span>
+                <span className="stat-tile-value">{formatCurrency(bestSellersReport.totals.profit)}</span>
               </div>
-              <span className="stat-tile-value">
-                {formatCurrency(bestSellersReport.topByProfit.reduce((s, p) => s + p.totalProfit, 0))}
-              </span>
-            </div>
+            )}
           </div>
 
-          {/* Table */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <Table className="max-xl:[&_th:first-child]:hidden max-xl:[&_td:first-child:not([colspan])]:hidden">
-                <TableHeader >
+                <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="text-center w-10">ลำดับ</TableHead>
-                    <TableHead className="text-left">บาร์โค้ด / SKU</TableHead>
+                    <TableHead data-narrow="hide" className="text-left">บาร์โค้ด / SKU</TableHead>
                     <TableHead className="text-left min-w-44 xl:min-w-56">ชื่อสินค้า</TableHead>
-                    <TableHead data-narrow="hide" className="text-center">หมวดหมู่</TableHead>
+                    <TableHead data-narrow="hide" className="text-left">หมวดหมู่</TableHead>
                     <TableHead className="text-right">จำนวนที่ขายได้</TableHead>
                     <TableHead className="text-right">ยอดขายรวม</TableHead>
-                    <TableHead className="text-right">ต้นทุนรวม</TableHead>
-                    <TableHead className="text-right">กำไรสุทธิ</TableHead>
-                    <TableHead className="text-center">% กำไร</TableHead>
+                    {canSeeCost && <TableHead className="text-right">ต้นทุนรวม</TableHead>}
+                    {canSeeCost && <TableHead className="text-right">กำไรสุทธิ</TableHead>}
+                    {canSeeCost && <TableHead className="text-center">% กำไร</TableHead>}
                   </TableRow>
                 </TableHeader>
 
                 <TableBody className="divide-y divide-slate-100">
                   {paginatedBestSellers.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={9} className="text-center text-subtle">
+                      <TableCell colSpan={canSeeCost ? 9 : 6} className="tbl-empty">
                         ไม่พบข้อมูลสินค้าขายในช่วงเวลานี้
                       </TableCell>
                     </TableRow>
@@ -893,44 +1305,66 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                       const itemIndex = (currentPage - 1) * pageSize + idx + 1;
                       return (
                         <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">
-                            {itemIndex}
-                          </td>
-                          <td className="doc-no whitespace-nowrap text-muted-foreground">
+                          <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">{itemIndex}</td>
+                          <td data-narrow="hide" className="doc-no whitespace-nowrap text-muted-foreground">
                             {p.sku}
                           </td>
                           <td className="font-medium text-fg min-w-44 xl:min-w-56">
-                            <span className="line-clamp-2 break-words" title={p.name}>{p.name}</span>
+                            <Link
+                              href={`/inventory?product=${encodeURIComponent(p.id)}&open=card`}
+                              className="line-clamp-2 break-words hover:text-info hover:underline"
+                              title={`คลิกเพื่อเปิดดูสต็อกการ์ด: ${p.name}`}
+                            >
+                              {p.name}
+                            </Link>
                           </td>
-                          <td data-narrow="hide" className="text-center">
-                            <span className="block max-w-36 truncate text-muted-foreground" title={formatCategory(p.category)}>{formatCategory(p.category)}</span>
+                          <td data-narrow="hide" className="text-left">
+                            <span className="block max-w-36 truncate text-muted-foreground" title={formatCategory(p.category)}>
+                              {formatCategory(p.category)}
+                            </span>
                           </td>
                           <td className="text-right tabular-nums whitespace-nowrap font-medium">
-                            {p.quantitySold} <span className="text-sub font-medium text-muted-foreground">{p.unitName}</span>
+                            {p.quantitySold.toLocaleString()}{' '}
+                            <span className="text-sub font-medium text-muted-foreground">{p.unitName}</span>
                           </td>
                           <td className="text-right tabular-nums whitespace-nowrap font-medium text-fg">
                             {formatCurrency(p.totalRevenue)}
                           </td>
-                          <td className="text-right tabular-nums whitespace-nowrap text-warn">
-                            {formatCurrency(p.totalCost)}
-                          </td>
-                          <td className="text-right tabular-nums whitespace-nowrap font-medium text-ok">
-                            {formatCurrency(p.totalProfit)}
-                          </td>
-                          <td className="text-center doc-no whitespace-nowrap font-medium">
-                            <span className="text-ok">
-                              {p.profitMarginPercent}%
-                            </span>
-                          </td>
+                          {canSeeCost && (
+                            <td className="text-right tabular-nums whitespace-nowrap text-warn">{formatCurrency(p.totalCost)}</td>
+                          )}
+                          {canSeeCost && (
+                            <td className="text-right tabular-nums whitespace-nowrap font-medium text-ok">
+                              {formatCurrency(p.totalProfit)}
+                            </td>
+                          )}
+                          {canSeeCost && (
+                            <td className="text-center doc-no whitespace-nowrap font-medium text-ok">{p.profitMarginPercent}%</td>
+                          )}
                         </tr>
                       );
                     })
                   )}
                 </TableBody>
+
+                {paginatedBestSellers.length > 0 && (
+                  <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 font-semibold">
+                    <tr>
+                      <td className="text-center text-muted-foreground">-</td>
+                      <td data-narrow="hide" className="text-muted-foreground">-</td>
+                      <td className="text-fg">รวมตามเงื่อนไข ({bestSellersReport.total.toLocaleString()} รายการ)</td>
+                      <td data-narrow="hide" className="text-muted-foreground">-</td>
+                      <td className="text-right tabular-nums text-fg">{bestTotals.quantity.toLocaleString()} หน่วย</td>
+                      <td className="text-right tabular-nums text-fg">{formatCurrency(bestTotals.revenue)}</td>
+                      {canSeeCost && <td className="text-right tabular-nums text-warn">{formatCurrency(bestTotals.cost)}</td>}
+                      {canSeeCost && <td className="text-right tabular-nums text-ok">{formatCurrency(bestTotals.profit)}</td>}
+                      {canSeeCost && <td className="text-center tabular-nums text-ok">{bestFilteredMargin}%</td>}
+                    </tr>
+                  </tfoot>
+                )}
               </Table>
             </div>
 
-            {/* Pagination Controls */}
             <ReportPagination
               totalItems={bestSellersReport.total}
               currentPage={currentPage}
@@ -948,18 +1382,18 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
       ══════════════════════════════════════════════════════════════════════════ */}
       {activeTab === 'inventory' && (
         <div className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
-            <div className="stat-tile">
-              <div className="flex items-center gap-2">
-                <div className="stat-tile-icon">
-                  <Boxes className="w-4 h-4" />
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${canSeeCost ? 'xl:grid-cols-4' : 'xl:grid-cols-2'} gap-2`}>
+            {canSeeCost && (
+              <div className="stat-tile">
+                <div className="flex items-center gap-2">
+                  <div className="stat-tile-icon">
+                    <Boxes className="w-4 h-4" />
+                  </div>
+                  <span className="stat-tile-label">มูลค่าทุนคลังรวม:</span>
                 </div>
-                <span className="stat-tile-label">มูลค่าทุนคลังรวม:</span>
+                <span className="stat-tile-value">{formatCurrency(inventoryReport.totalCostVal)}</span>
               </div>
-              <span className="stat-tile-value">
-                {formatCurrency(inventoryReport.totalCostVal)}
-              </span>
-            </div>
+            )}
 
             <div className="stat-tile">
               <div className="flex items-center gap-2">
@@ -968,22 +1402,20 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 </div>
                 <span className="stat-tile-label">มูลค่าขายปลีกรวม:</span>
               </div>
-              <span className="stat-tile-value">
-                {formatCurrency(inventoryReport.totalRetailVal)}
-              </span>
+              <span className="stat-tile-value">{formatCurrency(inventoryReport.totalRetailVal)}</span>
             </div>
 
-            <div className="stat-tile">
-              <div className="flex items-center gap-2">
-                <div className="stat-tile-icon">
-                  <AlertTriangle className="w-4 h-4" />
+            {canSeeCost && (
+              <div className="stat-tile">
+                <div className="flex items-center gap-2">
+                  <div className="stat-tile-icon">
+                    <AlertTriangle className="w-4 h-4" />
+                  </div>
+                  <span className="stat-tile-label">ทุนจมของขายช้า:</span>
                 </div>
-                <span className="stat-tile-label">ทุนจมของขายช้า:</span>
+                <span className="stat-tile-value is-danger">{formatCurrency(inventoryReport.deadstockCostVal)}</span>
               </div>
-              <span className="stat-tile-value is-danger">
-                {formatCurrency(inventoryReport.deadstockCostVal)}
-              </span>
-            </div>
+            )}
 
             <div className="stat-tile">
               <div className="flex items-center gap-2">
@@ -993,37 +1425,40 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <span className="stat-tile-label">สินค้าสต็อกต่ำ (≤ {inventoryReport.lowStockThreshold}):</span>
               </div>
               <span className="stat-tile-value">
-                {inventoryReport.lowStockCount} <span className="text-xs font-sans">รายการ</span>
+                {inventoryReport.lowStockCount} <span className="stat-tile-unit">รายการ</span>
               </span>
             </div>
           </div>
 
           {/* Subfilter Bar */}
-          <div className="flex gap-2 items-center">
+          <div className="flex flex-wrap gap-btn items-center print:hidden">
             <span className="text-xs font-bold text-slate-600">กรองมุมมอง:</span>
             <button
               type="button"
+              aria-pressed={inventorySubFilter === 'all'}
               onClick={() => setInventorySubFilter('all')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                inventorySubFilter === 'all' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'
+              className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                inventorySubFilter === 'all' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
             >
               สินค้าทั้งหมด ({inventoryReport.listCounts.all})
             </button>
             <button
               type="button"
+              aria-pressed={inventorySubFilter === 'deadstock'}
               onClick={() => setInventorySubFilter('deadstock')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                inventorySubFilter === 'deadstock' ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-700'
+              className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                inventorySubFilter === 'deadstock' ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
             >
               ขายช้า: ไม่มีขายและไม่ได้รับเข้า &gt; 30 วัน ({inventoryReport.listCounts.deadstock})
             </button>
             <button
               type="button"
+              aria-pressed={inventorySubFilter === 'lowstock'}
               onClick={() => setInventorySubFilter('lowstock')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                inventorySubFilter === 'lowstock' ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-700'
+              className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                inventorySubFilter === 'lowstock' ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
             >
               สินค้าใกล้หมดสต็อก ({inventoryReport.listCounts.lowstock})
@@ -1034,15 +1469,15 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <Table className="max-xl:[&_th:first-child]:hidden max-xl:[&_td:first-child:not([colspan])]:hidden">
-                <TableHeader >
+                <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="text-center w-10">ลำดับ</TableHead>
-                    <TableHead className="text-left">บาร์โค้ด / SKU</TableHead>
-                    <TableHead className="text-left min-w-44 xl:min-w-56">ชื่อสินค้า</TableHead>
+                    <TableHead data-mid="hide" className="text-left">บาร์โค้ด / SKU</TableHead>
+                    <TableHead className="text-left min-w-36 xl:min-w-52">ชื่อสินค้า</TableHead>
                     <TableHead className="text-left">ผู้จำหน่าย</TableHead>
                     <TableHead className="text-right">คงคลัง</TableHead>
-                    <TableHead data-narrow="hide" className="text-right">ราคาทุน</TableHead>
-                    <TableHead className="text-right">มูลค่าทุนรวม</TableHead>
+                    {canSeeCost && <TableHead data-narrow="hide" className="text-right">ราคาทุน</TableHead>}
+                    {canSeeCost && <TableHead className="text-right">มูลค่าทุนรวม</TableHead>}
                     <TableHead data-narrow="hide" className="text-right">มูลค่าขายรวม</TableHead>
                     <TableHead className="text-center">สถานะสต็อก</TableHead>
                   </TableRow>
@@ -1051,52 +1486,60 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <TableBody className="divide-y divide-slate-100">
                   {paginatedInventoryItems.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={9} className="text-center text-subtle">
+                      <TableCell colSpan={canSeeCost ? 9 : 7} className="tbl-empty">
                         ไม่พบรายการสินค้าคงคลังที่ตรงกับเงื่อนไข
                       </TableCell>
                     </TableRow>
                   ) : (
                     paginatedInventoryItems.map((item, idx) => {
                       const itemIndex = (currentPage - 1) * pageSize + idx + 1;
+                      const isUnknownSupplier = item.supplierName === 'ไม่ระบุผู้จำหน่าย';
                       return (
                         <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">
-                            {itemIndex}
-                          </td>
-                          <td className="doc-no whitespace-nowrap text-muted-foreground">
+                          <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">{itemIndex}</td>
+                          <td data-mid="hide" className="doc-no whitespace-nowrap text-muted-foreground">
                             {item.sku}
                           </td>
-                          <td className="font-medium text-fg min-w-44 xl:min-w-56">
-                            <span className="line-clamp-2 break-words" title={item.name}>{item.name}</span>
+                          <td className="font-medium text-fg min-w-36 xl:min-w-52">
+                            <Link
+                              href={`/inventory?product=${encodeURIComponent(item.id)}&open=card`}
+                              className="line-clamp-2 break-words hover:text-info hover:underline"
+                              title={`คลิกเพื่อเปิดดูสต็อกการ์ด: ${item.name}`}
+                            >
+                              {item.name}
+                            </Link>
                           </td>
-                          <td className="text-fg font-medium min-w-40">
-                            <span className="line-clamp-2 break-words" title={item.supplierName}>{item.supplierName}</span>
+                          <td className={`max-w-38 ${isUnknownSupplier ? 'text-subtle' : 'text-fg'}`}>
+                            <span className="line-clamp-2 break-words" title={item.supplierName}>
+                              {item.supplierName}
+                            </span>
                           </td>
                           <td className="text-right tabular-nums whitespace-nowrap font-medium text-fg">
-                            {item.stock} <span className="text-sub font-normal text-muted-foreground">{item.unitName}</span>
+                            {item.stock.toLocaleString()}{' '}
+                            <span className="text-sub font-normal text-muted-foreground">{item.unitName}</span>
                           </td>
-                          <td data-narrow="hide" className="text-right tabular-nums whitespace-nowrap text-fg">
-                            {formatCurrency(item.costPrice)}
-                          </td>
-                          <td className="text-right tabular-nums whitespace-nowrap font-medium text-fg">
-                            {formatCurrency(item.totalCostValue)}
-                          </td>
+                          {canSeeCost && (
+                            <td data-narrow="hide" className="text-right tabular-nums whitespace-nowrap text-fg">
+                              {formatCurrency(item.costPrice)}
+                            </td>
+                          )}
+                          {canSeeCost && (
+                            <td className="text-right tabular-nums whitespace-nowrap font-medium text-fg">
+                              {formatCurrency(item.totalCostValue)}
+                            </td>
+                          )}
                           <td data-narrow="hide" className="text-right tabular-nums whitespace-nowrap font-medium">
                             {formatCurrency(item.totalRetailValue)}
                           </td>
-                          <td className="text-center">
+                          <td className="text-center whitespace-nowrap">
                             {item.isDeadstock ? (
                               <StatusChip tone="danger">
                                 ขายช้า ({item.daysSinceLastSale === 999 ? 'ไม่เคยขาย' : `${item.daysSinceLastSale} วัน`})
                               </StatusChip>
                             ) : item.isLowStock ? (
-                              <StatusChip tone="warning">
-                                สต็อกต่ำ
-                              </StatusChip>
+                              <StatusChip tone="warning">สต็อกต่ำ</StatusChip>
                             ) : (
-                              <StatusChip tone="success">
-                                ปกติ
-                              </StatusChip>
+                              <StatusChip tone="success">ปกติ</StatusChip>
                             )}
                           </td>
                         </tr>
@@ -1104,10 +1547,25 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                     })
                   )}
                 </TableBody>
+
+                {paginatedInventoryItems.length > 0 && (
+                  <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 font-semibold">
+                    <tr>
+                      <td className="text-center text-muted-foreground">-</td>
+                      <td data-mid="hide" className="text-muted-foreground">-</td>
+                      <td className="text-fg">รวมตามเงื่อนไข ({inventoryReport.total.toLocaleString()} รายการ)</td>
+                      <td className="text-muted-foreground">-</td>
+                      <td className="text-right tabular-nums text-fg">{invTotals.stock.toLocaleString()} หน่วย</td>
+                      {canSeeCost && <td data-narrow="hide" className="text-right text-muted-foreground">-</td>}
+                      {canSeeCost && <td className="text-right tabular-nums text-fg">{formatCurrency(invTotals.costValue)}</td>}
+                      <td data-narrow="hide" className="text-right tabular-nums text-fg">{formatCurrency(invTotals.retailValue)}</td>
+                      <td className="text-center text-muted-foreground">-</td>
+                    </tr>
+                  </tfoot>
+                )}
               </Table>
             </div>
 
-            {/* Pagination Controls */}
             <ReportPagination
               totalItems={inventoryReport.total}
               currentPage={currentPage}
@@ -1121,7 +1579,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
       )}
 
       {/* ══════════════════════════════════════════════════════════════════════════
-          REPORT 4: PAYMENT CHANNELS & SHIFT RECONCILIATION
+          REPORT 4: PAYMENT CHANNELS, BANK TRANSFERS & SHIFT RECONCILIATION
       ══════════════════════════════════════════════════════════════════════════ */}
       {activeTab === 'payments' && (
         <div className="space-y-3">
@@ -1131,13 +1589,14 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <div className="stat-tile-icon">
                   <Coins className="w-4 h-4" />
                 </div>
-                <span className="stat-tile-label" title="เงินที่ได้รับจริง: เงินสด + QR/โอน + บัตร หักคืนเงิน รวมรับชำระหนี้ (ไม่รวมขายเชื่อที่ยังไม่ได้รับเงิน)">
+                <span
+                  className="stat-tile-label"
+                  title="เงินที่ได้รับจริง: เงินสด + QR/โอน + บัตร หักคืนเงิน รวมรับชำระหนี้ (ไม่รวมขายเชื่อที่ยังไม่ได้รับเงิน)"
+                >
                   เงินรับจริง (รวมรับชำระหนี้):
                 </span>
               </div>
-              <span className="stat-tile-value">
-                {formatCurrency(paymentsShiftsReport.totalCollected)}
-              </span>
+              <span className="stat-tile-value">{formatCurrency(paymentsShiftsReport.totalCollected)}</span>
             </div>
 
             <div className="stat-tile">
@@ -1155,9 +1614,9 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
             <div className="stat-tile">
               <div className="flex items-center gap-2">
                 <div className="stat-tile-icon">
-                  <Coins className="w-4 h-4" />
+                  <Landmark className="w-4 h-4" />
                 </div>
-                <span className="stat-tile-label">QR / โอนเงิน:</span>
+                <span className="stat-tile-label">QR / โอนเงินรวม:</span>
               </div>
               <span className="stat-tile-value">
                 {formatCurrency(paymentsShiftsReport.channels.find((c) => c.method === 'QR_PROMPTPAY')?.totalAmount || 0)}
@@ -1180,44 +1639,250 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
           </div>
 
           <div className="text-xs text-slate-500 flex flex-wrap gap-x-4 gap-y-1 px-1">
-            <span>ยอดขายรับเงินแล้ว (สุทธิหลังคืนเงิน): <b className="tabular-nums text-slate-700">{formatCurrency(paymentsShiftsReport.salesCollected)}</b></span>
-            <span>รับชำระหนี้ลูกค้า: <b className="tabular-nums text-slate-700">{formatCurrency(paymentsShiftsReport.debtReceived)}</b></span>
-            <span>ขายเชื่อ (ยังไม่ได้รับเงิน ไม่นับเป็นเงินรับ): <b className="tabular-nums text-amber-700">{formatCurrency(paymentsShiftsReport.creditSales)}</b></span>
-            <span>สถิติปิดกะ: เฉพาะกะในช่วงเวลาที่เลือก ({paymentsShiftsReport.shifts.totalShiftsCount} กะ)</span>
+            <span>
+              ยอดขายรับเงินแล้ว (สุทธิหลังคืนเงิน):{' '}
+              <b className="tabular-nums text-slate-700">{formatCurrency(paymentsShiftsReport.salesCollected)}</b>
+            </span>
+            <span>
+              รับชำระหนี้ลูกค้า: <b className="tabular-nums text-slate-700">{formatCurrency(paymentsShiftsReport.debtReceived)}</b>
+            </span>
+            <span>
+              ขายเชื่อ (ยังไม่ได้รับเงิน ไม่นับเป็นเงินรับ):{' '}
+              <b className="tabular-nums text-amber-700">{formatCurrency(paymentsShiftsReport.creditSales)}</b>
+            </span>
+            <span>
+              สถิติปิดกะในช่วงนี้: <b className="tabular-nums text-slate-700">{paymentsShiftsReport.shifts.totalShiftsCount} กะ</b> (เงินตรง{' '}
+              {paymentsShiftsReport.shifts.balancedShifts} · ขาด {paymentsShiftsReport.shifts.shortShifts} · เกิน{' '}
+              {paymentsShiftsReport.shifts.overShifts})
+            </span>
           </div>
 
-          {/* Payment Methods Table */}
+          {/* Table 1: Payment Methods Summary */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-            <div className="p-3.5 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
+            <div className="p-3.5 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center gap-2">
               <span className="font-bold text-sm text-slate-900">สรุปยอดตามช่องทางรับชำระเงิน</span>
               <span className="text-xs text-slate-500 tabular-nums">กระทบยอดเงินสดและเงินโอนเข้าบัญชี</span>
             </div>
-            <Table className="max-xl:[&_th:first-child]:hidden max-xl:[&_td:first-child:not([colspan])]:hidden">
-              <TableHeader >
-                <TableRow>
-                  <TableHead className="text-center w-10">ลำดับ</TableHead>
-                  <TableHead className="text-left">ช่องทางการชำระเงิน</TableHead>
-                  <TableHead className="text-center">จำนวนรายการ</TableHead>
-                  <TableHead className="text-right">ยอดเงินรวม</TableHead>
-                  <TableHead className="text-center">สัดส่วนยอดขาย</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody className="divide-y divide-slate-100">
-                {paymentsShiftsReport.channels.map((c, i) => (
-                  <TableRow key={c.method} className="hover:bg-slate-50">
-                    <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">{i + 1}</td>
-                    <td className="font-medium text-fg">{c.label}</td>
-                    <td className="text-center doc-no whitespace-nowrap text-fg">{c.orderCount} ครั้ง</td>
-                    <td className="text-right tabular-nums whitespace-nowrap font-medium text-fg">
-                      {formatCurrency(c.totalAmount)}
-                    </td>
-                    <td className="text-center">
-                      <span className="tabular-nums text-muted-foreground">{c.percentage}%</span>
-                    </td>
+            <div className="overflow-x-auto">
+              <Table className="max-xl:[&_th:first-child]:hidden max-xl:[&_td:first-child:not([colspan])]:hidden">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="text-center w-10">ลำดับ</TableHead>
+                    <TableHead className="text-left">ช่องทางการชำระเงิน</TableHead>
+                    <TableHead className="text-center">จำนวนรายการ</TableHead>
+                    <TableHead className="text-right">ยอดเงินรวม</TableHead>
+                    <TableHead className="text-center">สัดส่วนยอดขาย</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody className="divide-y divide-slate-100">
+                  {paymentsShiftsReport.channels.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={5} className="tbl-empty">
+                        ไม่มีรายการรับชำระเงินในช่วงเวลาที่เลือก
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    paymentsShiftsReport.channels.map((c, i) => (
+                      <TableRow key={c.method} className="hover:bg-slate-50">
+                        <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">{i + 1}</td>
+                        <td className="font-medium text-fg">{c.label}</td>
+                        <td className="text-center doc-no whitespace-nowrap text-fg">{c.orderCount} ครั้ง</td>
+                        <td className="text-right tabular-nums whitespace-nowrap font-medium text-fg">
+                          {formatCurrency(c.totalAmount)}
+                        </td>
+                        <td className="text-center">
+                          <span className="tabular-nums text-muted-foreground">{c.percentage}%</span>
+                        </td>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+                {paymentsShiftsReport.channels.length > 0 && (
+                  <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 font-semibold">
+                    <tr>
+                      <td className="text-center text-muted-foreground">-</td>
+                      <td className="text-fg">รวมเงินรับจริงเข้ากิจการ (รวมรับชำระหนี้ ไม่รวมขายเชื่อ)</td>
+                      <td className="text-center text-muted-foreground">-</td>
+                      <td className="text-right tabular-nums text-ok">{formatCurrency(paymentsShiftsReport.totalCollected)}</td>
+                      <td className="text-center text-muted-foreground">-</td>
+                    </tr>
+                  </tfoot>
+                )}
+              </Table>
+            </div>
+          </div>
+
+          {/* Table 2: Per-Bank QR / Transfer Breakdown */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden" data-testid="payments-bank-breakdown">
+            <div className="p-3.5 border-b border-slate-100 bg-slate-50/50 flex flex-wrap justify-between items-center gap-2">
+              <div>
+                <span className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                  <Landmark className="w-4 h-4 text-indigo-600" />
+                  <span>สรุปยอดเงินโอนและ QR แยกตามบัญชีธนาคารที่รับเงิน</span>
+                </span>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  รวมเงินโอนจากการขายหน้าร้านและโอนรับชำระหนี้ลูกค้า เพื่อใช้ตรวจกับรายการเดินบัญชีธนาคาร (Statement)
+                </p>
+              </div>
+              <Link href="/accounts" className="text-xs font-semibold text-indigo-600 hover:underline print:hidden">
+                จัดการบัญชีธนาคาร &gt;
+              </Link>
+            </div>
+            <div className="overflow-x-auto">
+              <Table className="max-xl:[&_th:first-child]:hidden max-xl:[&_td:first-child:not([colspan])]:hidden">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="text-center w-10">ลำดับ</TableHead>
+                    <TableHead className="text-left">บัญชีธนาคารที่รับเงิน</TableHead>
+                    <TableHead className="text-center">จำนวนครั้ง</TableHead>
+                    <TableHead className="text-right">โอนจากการขาย</TableHead>
+                    <TableHead data-narrow="hide" className="text-right">โอนรับชำระหนี้</TableHead>
+                    <TableHead data-narrow="hide" className="text-right">หักโอนคืนเงิน</TableHead>
+                    <TableHead className="text-right">ยอดเข้าบัญชีสุทธิ</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody className="divide-y divide-slate-100">
+                  {paymentDetails.transferAccounts.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className="tbl-empty">
+                        ไม่มีรายการโอนเงินเข้าบัญชีธนาคารในช่วงเวลาที่เลือก
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    paymentDetails.transferAccounts.map((acc, idx) => (
+                      <TableRow key={acc.bankAccountId || `unknown-${idx}`} className="hover:bg-slate-50">
+                        <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">{idx + 1}</td>
+                        <td className="font-medium text-fg">
+                          <div>{acc.bankName}</div>
+                          {acc.accountName && <div className="text-sub text-muted-foreground">{acc.accountName}</div>}
+                        </td>
+                        <td className="text-center doc-no whitespace-nowrap text-fg">{acc.txCount} ครั้ง</td>
+                        <td className="text-right tabular-nums whitespace-nowrap text-fg">{formatCurrency(acc.salesAmount)}</td>
+                        <td data-narrow="hide" className="text-right tabular-nums whitespace-nowrap text-fg">
+                          {acc.debtAmount > 0 ? formatCurrency(acc.debtAmount) : '-'}
+                        </td>
+                        <td data-narrow="hide" className="text-right tabular-nums whitespace-nowrap text-danger">
+                          {acc.refundAmount > 0 ? `-${formatCurrency(acc.refundAmount)}` : '-'}
+                        </td>
+                        <td className="text-right tabular-nums whitespace-nowrap font-medium text-ok">
+                          {formatCurrency(acc.netTotal)}
+                        </td>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+                {paymentDetails.transferAccounts.length > 0 && (
+                  <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 font-semibold">
+                    <tr>
+                      <td className="text-center text-muted-foreground">-</td>
+                      <td className="text-fg">รวมเงินโอนเข้าทุกบัญชีธนาคาร</td>
+                      <td className="text-center tabular-nums text-fg">
+                        {paymentDetails.transferAccounts.reduce((s, a) => s + a.txCount, 0)} ครั้ง
+                      </td>
+                      <td className="text-right tabular-nums text-fg">
+                        {formatCurrency(paymentDetails.transferAccounts.reduce((s, a) => s + a.salesAmount, 0))}
+                      </td>
+                      <td data-narrow="hide" className="text-right tabular-nums text-fg">
+                        {formatCurrency(paymentDetails.transferAccounts.reduce((s, a) => s + a.debtAmount, 0))}
+                      </td>
+                      <td data-narrow="hide" className="text-right tabular-nums text-danger">
+                        {paymentDetails.transferAccounts.some((a) => a.refundAmount > 0)
+                          ? `-${formatCurrency(paymentDetails.transferAccounts.reduce((s, a) => s + a.refundAmount, 0))}`
+                          : '-'}
+                      </td>
+                      <td className="text-right tabular-nums text-ok">{formatCurrency(paymentDetails.transferGrandTotal)}</td>
+                    </tr>
+                  </tfoot>
+                )}
+              </Table>
+            </div>
+          </div>
+
+          {/* Table 3: Per-Shift Cash Discrepancy Table */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden" data-testid="payments-shift-list">
+            <div className="p-3.5 border-b border-slate-100 bg-slate-50/50 flex flex-wrap justify-between items-center gap-2">
+              <div>
+                <span className="font-bold text-sm text-slate-900">รายการกะการขายและกระทบยอดเงินสดในลิ้นชัก</span>
+                <p className="text-xs text-slate-500 mt-0.5">ตรวจสอบเงินสดตามระบบเทียบกับเงินนับจริงตอนปิดกะของแคชเชียร์แต่ละกะ</p>
+              </div>
+              <Link href="/shifts" className="text-xs font-semibold text-indigo-600 hover:underline print:hidden">
+                ไปหน้ากะการขายทั้งหมด &gt;
+              </Link>
+            </div>
+            <div className="overflow-x-auto">
+              <Table className="max-xl:[&_th:first-child]:hidden max-xl:[&_td:first-child:not([colspan])]:hidden">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="text-center w-10">ลำดับ</TableHead>
+                    <TableHead className="text-left">เลขที่กะ</TableHead>
+                    <TableHead className="text-left">แคชเชียร์</TableHead>
+                    <TableHead data-narrow="hide" className="text-left">เวลาปิดกะ / เปิดกะ</TableHead>
+                    <TableHead className="text-right">เงินสดตามระบบ</TableHead>
+                    <TableHead className="text-right">นับจริงปิดกะ</TableHead>
+                    <TableHead className="text-right">ผลต่าง</TableHead>
+                    <TableHead className="text-center">สถานะ</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody className="divide-y divide-slate-100">
+                  {paymentDetails.shiftList.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={8} className="tbl-empty">
+                        ไม่มีข้อมูลกะการขายในช่วงเวลาที่เลือก
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    paymentDetails.shiftList.map((sh, idx) => {
+                      const isOpen = sh.status === 'OPEN';
+                      const diff = sh.discrepancy ?? 0;
+                      const isShort = !isOpen && diff <= -0.005;
+                      const isOver = !isOpen && diff >= 0.005;
+                      return (
+                        <TableRow key={sh.id} className="hover:bg-slate-50">
+                          <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">{idx + 1}</td>
+                          <td className="doc-no whitespace-nowrap font-medium">
+                            <Link href="/shifts" className="text-info hover:underline">
+                              {sh.shiftNumber}
+                            </Link>
+                          </td>
+                          <td className="font-medium text-fg">{sh.cashierName}</td>
+                          <td data-narrow="hide" className="doc-no whitespace-nowrap text-muted-foreground">
+                            {sh.closedAt ? formatListDateTime(sh.closedAt) : formatListDateTime(sh.openedAt)}
+                          </td>
+                          <td className="text-right tabular-nums whitespace-nowrap text-fg">{formatCurrency(sh.expectedCash)}</td>
+                          <td className="text-right tabular-nums whitespace-nowrap text-fg">
+                            {sh.actualCash !== null ? formatCurrency(sh.actualCash) : '-'}
+                          </td>
+                          <td
+                            className={`text-right tabular-nums whitespace-nowrap font-medium ${
+                              isShort ? 'text-danger' : isOver ? 'text-warn' : 'text-muted-foreground'
+                            }`}
+                          >
+                            {isOpen
+                              ? '-'
+                              : diff > 0.005
+                                ? `+${formatCurrency(diff)}`
+                                : Math.abs(diff) < 0.005
+                                  ? formatCurrency(0)
+                                  : formatCurrency(diff)}
+                          </td>
+                          <td className="text-center whitespace-nowrap">
+                            {isOpen ? (
+                              <StatusChip tone="info">กำลังเปิดกะ</StatusChip>
+                            ) : isShort ? (
+                              <StatusChip tone="danger">เงินขาด</StatusChip>
+                            ) : isOver ? (
+                              <StatusChip tone="warning">เงินเกิน</StatusChip>
+                            ) : (
+                              <StatusChip tone="success">เงินตรง</StatusChip>
+                            )}
+                          </td>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </div>
           </div>
         </div>
       )}
@@ -1236,7 +1901,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <span className="stat-tile-label">ลูกค้าทั้งหมด:</span>
               </div>
               <span className="stat-tile-value">
-                {customerDebtsReport.customerCount} <span className="text-xs font-sans">คน</span>
+                {customerDebtsReport.customerCount} <span className="stat-tile-unit">คน</span>
               </span>
             </div>
 
@@ -1251,7 +1916,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 {formatCurrency(
                   customerDebtsReport.customerCount > 0
                     ? Math.round(customerDebtsReport.totalSpentAll / customerDebtsReport.customerCount)
-                    : 0
+                    : 0,
                 )}
               </span>
             </div>
@@ -1263,7 +1928,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 </div>
                 <span className="stat-tile-label">ลูกค้ายอดซื้อสูงสุด:</span>
               </div>
-              <span className="text-xs sm:text-sm font-semibold text-amber-700 truncate max-w-[170px]">
+              <span className="text-xs sm:text-sm font-semibold text-amber-700 truncate max-w-[175px]" title={customerDebtsReport.topCustomers[0]?.name}>
                 {customerDebtsReport.topCustomers[0]?.name || '-'}
               </span>
             </div>
@@ -1275,9 +1940,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 </div>
                 <span className="stat-tile-label">หนี้เงินเชื่อคงค้าง:</span>
               </div>
-              <span className="stat-tile-value is-danger">
-                {formatCurrency(customerDebtsReport.totalOutstandingDebt)}
-              </span>
+              <span className="stat-tile-value is-danger">{formatCurrency(customerDebtsReport.totalOutstandingDebt)}</span>
             </div>
           </div>
 
@@ -1286,22 +1949,24 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
             <div className="p-3.5 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Users className="w-4 h-4 text-indigo-600" />
-                <span className="font-bold text-sm text-slate-900">ตารางสรุปยอดซื้อและสถิติประวัติลูกค้าแต่ละคน (Customer Purchases Report)</span>
+                <span className="font-bold text-sm text-slate-900">ตารางสรุปยอดซื้อและประวัติลูกค้าแต่ละราย</span>
               </div>
-              <span className="text-xs text-slate-500 tabular-nums">เรียงตามยอดซื้อสะสมจากมากไปน้อย</span>
+              <Link href="/customers" className="text-xs font-semibold text-indigo-600 hover:underline print:hidden">
+                ไปหน้าทะเบียนสมาชิก &gt;
+              </Link>
             </div>
             <div className="overflow-x-auto">
               <Table className="max-xl:[&_th:first-child]:hidden max-xl:[&_td:first-child:not([colspan])]:hidden">
-                <TableHeader >
+                <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="text-center w-10">ลำดับ</TableHead>
-                    <TableHead className="text-left">รหัสสมาชิก</TableHead>
+                    <TableHead data-mid="hide" className="text-left">รหัสสมาชิก</TableHead>
                     <TableHead className="text-left min-w-40 xl:min-w-48">ชื่อ-นามสกุลลูกค้า</TableHead>
-                    <TableHead className="text-left">เบอร์โทรศัพท์</TableHead>
+                    <TableHead data-narrow="hide" className="text-left">เบอร์โทรศัพท์</TableHead>
                     <TableHead className="text-center">จำนวนบิล</TableHead>
                     <TableHead data-narrow="hide" className="text-right">ยอดซื้อเฉลี่ย/บิล</TableHead>
                     <TableHead className="text-right">ยอดซื้อสะสมรวม</TableHead>
-                    <TableHead className="text-right">แต้มสะสม</TableHead>
+                    <TableHead data-mid="hide" className="text-right">แต้มสะสม</TableHead>
                     <TableHead className="text-right">หนี้ค้างชำระ</TableHead>
                     <TableHead className="text-center">ซื้อล่าสุด</TableHead>
                   </TableRow>
@@ -1309,49 +1974,54 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <TableBody className="divide-y divide-slate-100">
                   {paginatedCustomers.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={10} className="text-center text-subtle">
+                      <TableCell colSpan={10} className="tbl-empty">
                         ไม่พบข้อมูลประวัติยอดซื้อของลูกค้าที่ตรงกับเงื่อนไข
                       </TableCell>
                     </TableRow>
                   ) : (
                     paginatedCustomers.map((c, idx) => {
                       const itemIndex = (currentPage - 1) * pageSize + idx + 1;
+                      const isRealMember = c.id && c.id !== 'GENERAL' && !c.id.startsWith('NAME_');
                       return (
                         <tr key={c.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">
-                            {itemIndex}
-                          </td>
-                          <td className="doc-no whitespace-nowrap text-muted-foreground">
+                          <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">{itemIndex}</td>
+                          <td data-mid="hide" className="doc-no whitespace-nowrap text-muted-foreground">
                             {c.code}
                           </td>
                           <td className="font-medium text-fg min-w-40 xl:min-w-48">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="line-clamp-2 break-words" title={c.name}>{c.name}</span>
-                              {idx === 0 && currentPage === 1 && !serverSearch && (
-                                <StatusChip tone="warning">
-                                  VIP #1
-                                </StatusChip>
+                              <span className="line-clamp-2 break-words" title={c.name}>
+                                {c.name}
+                              </span>
+                              {idx === 0 && currentPage === 1 && !serverSearch && customerSort === 'spent' && (
+                                <StatusChip tone="warning">VIP #1</StatusChip>
                               )}
                             </div>
                           </td>
-                          <td className="doc-no whitespace-nowrap text-fg">
+                          <td data-narrow="hide" className="doc-no whitespace-nowrap text-fg">
                             {c.phone}
                           </td>
-                          <td className="text-center doc-no whitespace-nowrap font-medium text-fg">
-                            {c.orderCount} ครั้ง
-                          </td>
+                          <td className="text-center doc-no whitespace-nowrap font-medium text-fg">{c.orderCount} ครั้ง</td>
                           <td data-narrow="hide" className="text-right tabular-nums whitespace-nowrap text-fg">
                             {formatCurrency(c.averageTicket)}
                           </td>
-                          <td className="text-right tabular-nums whitespace-nowrap font-medium">
-                            {formatCurrency(c.totalSpent)}
-                          </td>
-                          <td className="text-right tabular-nums whitespace-nowrap font-medium text-warn">
+                          <td className="text-right tabular-nums whitespace-nowrap font-medium">{formatCurrency(c.totalSpent)}</td>
+                          <td data-mid="hide" className="text-right tabular-nums whitespace-nowrap font-medium text-warn">
                             {c.points.toLocaleString()} แต้ม
                           </td>
                           <td className="text-right tabular-nums whitespace-nowrap font-medium">
                             {c.outstandingDebt > 0 ? (
-                              <span className="text-danger font-medium">{formatCurrency(c.outstandingDebt)}</span>
+                              isRealMember ? (
+                                <Link
+                                  href={`/debts?customerId=${encodeURIComponent(c.id)}&customerName=${encodeURIComponent(c.name)}&status=unpaid`}
+                                  className="text-danger hover:underline font-medium"
+                                  title="คลิกเพื่อเปิดดูรายการหนี้ค้างชำระของลูกค้ารายนี้"
+                                >
+                                  {formatCurrency(c.outstandingDebt)}
+                                </Link>
+                              ) : (
+                                <span className="text-danger font-medium">{formatCurrency(c.outstandingDebt)}</span>
+                              )
                             ) : (
                               <span className="text-subtle">-</span>
                             )}
@@ -1364,10 +2034,27 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                     })
                   )}
                 </TableBody>
+                {paginatedCustomers.length > 0 && (
+                  <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 font-semibold">
+                    <tr>
+                      <td className="text-center text-muted-foreground">-</td>
+                      <td data-mid="hide" className="text-muted-foreground">-</td>
+                      <td className="text-fg">รวมตามเงื่อนไข ({customerDebtsReport.total.toLocaleString()} ราย)</td>
+                      <td data-narrow="hide" className="text-muted-foreground">-</td>
+                      <td className="text-center tabular-nums text-fg">{custTotals.orders.toLocaleString()} ครั้ง</td>
+                      <td data-narrow="hide" className="text-right text-muted-foreground">-</td>
+                      <td className="text-right tabular-nums text-fg">{formatCurrency(custTotals.spent)}</td>
+                      <td data-mid="hide" className="text-right tabular-nums text-warn">
+                        {custTotals.points.toLocaleString()} แต้ม
+                      </td>
+                      <td className="text-right tabular-nums text-danger">{formatCurrency(custTotals.debt)}</td>
+                      <td className="text-center text-muted-foreground">-</td>
+                    </tr>
+                  </tfoot>
+                )}
               </Table>
             </div>
 
-            {/* Pagination Controls */}
             <ReportPagination
               totalItems={customerDebtsReport.total}
               currentPage={currentPage}
@@ -1380,14 +2067,24 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
 
           {/* Table 2: Debt Aging Buckets Table */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-            <div className="p-3.5 border-b border-slate-100 bg-slate-50/50">
-              <span className="font-bold text-sm text-slate-900">ตารางวิเคราะห์อายุหนี้เงินเชื่อ — นับตามอายุบิล (วันนับจากวันที่ขาย)</span>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                หมายเหตุ: หน้า &quot;การเงิน&quot; แบ่งช่วงตาม &quot;จำนวนวันที่เลยกำหนดชำระ&quot; ตัวเลขแต่ละช่วงจึงต่างกันได้ แต่ยอดรวมเท่ากัน
-              </p>
+            <div className="p-3.5 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-sm text-slate-900">
+                    ตารางวิเคราะห์อายุหนี้เงินเชื่อ — นับตามอายุบิล (วันนับจากวันที่ขาย)
+                  </span>
+                  <StatusChip tone="info">ยอดหนี้คงค้าง ณ ปัจจุบัน</StatusChip>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  ตารางนี้แสดงหนี้ค้างชำระทั้งหมดที่มีอยู่ขณะนี้ (ไม่เปลี่ยนตามตัวเลือกช่วงวันที่ด้านบน)
+                </p>
+              </div>
+              <Link href="/debts?status=unpaid" className="text-xs font-semibold text-indigo-600 hover:underline print:hidden">
+                ไปหน้าลูกหนี้ค้างชำระ &gt;
+              </Link>
             </div>
             <Table className="max-xl:[&_th:first-child]:hidden max-xl:[&_td:first-child:not([colspan])]:hidden">
-              <TableHeader >
+              <TableHeader>
                 <TableRow>
                   <TableHead className="text-center w-10">ลำดับ</TableHead>
                   <TableHead className="text-left">ช่วงอายุบิล</TableHead>
@@ -1398,27 +2095,32 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
               </TableHeader>
               <TableBody className="divide-y divide-slate-100">
                 {customerDebtsReport.agingBuckets.map((bucket, i) => (
-                  <TableRow key={bucket.rangeDays} className="hover:bg-slate-50">
+                  <TableRow key={bucket.rangeDays || i} className="hover:bg-slate-50">
                     <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">{i + 1}</td>
                     <td className="font-medium text-fg">{bucket.bucketName}</td>
                     <td className="text-center doc-no whitespace-nowrap font-medium text-fg">{bucket.billCount} บิล</td>
                     <td className="text-right tabular-nums whitespace-nowrap font-medium">
-                      <span className={bucket.totalAmount > 0 ? (i >= 2 ? 'text-rose-600' : 'text-slate-900') : 'text-slate-400'}>
+                      <span className={bucket.totalAmount > 0 ? (i >= 2 ? 'text-danger' : 'text-fg') : 'text-subtle'}>
                         {formatCurrency(bucket.totalAmount)}
                       </span>
                     </td>
                     <td className="text-center">
-                      <Badge className={
-                        i === 0 ? 'bg-emerald-100 text-emerald-800' :
-                        i === 1 ? 'bg-sky-100 text-sky-800' :
-                        i === 2 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
-                      }>
+                      <StatusChip tone={i === 0 ? 'success' : i === 1 ? 'info' : i === 2 ? 'warning' : 'danger'}>
                         {i === 0 ? 'หนี้ปกติ' : i === 1 ? 'ครบกำหนด' : i === 2 ? 'เริ่มค้าง' : 'เสี่ยงสูง/เกินกำหนด'}
-                      </Badge>
+                      </StatusChip>
                     </td>
                   </TableRow>
                 ))}
               </TableBody>
+              <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 font-semibold">
+                <tr>
+                  <td className="text-center text-muted-foreground">-</td>
+                  <td className="text-fg">รวมหนี้เงินเชื่อคงค้างทั้งหมด</td>
+                  <td className="text-center tabular-nums text-fg">{customerDebtsReport.unpaidBillsCount} บิล</td>
+                  <td className="text-right tabular-nums text-danger">{formatCurrency(customerDebtsReport.totalOutstandingDebt)}</td>
+                  <td className="text-center text-muted-foreground">-</td>
+                </tr>
+              </tfoot>
             </Table>
           </div>
         </div>
@@ -1435,11 +2137,11 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <div className="stat-tile-icon">
                   <Truck className="w-4 h-4" />
                 </div>
-                <span className="stat-tile-label" title="มูลค่าสินค้าที่รับเข้าแล้วในช่วงเวลาที่เลือก (ตามวันที่รับของ)">ยอดซื้อ (รับของแล้วในช่วงนี้):</span>
+                <span className="stat-tile-label" title="มูลค่าสินค้าที่รับเข้าแล้วในช่วงเวลาที่เลือก (ตามวันที่รับของ)">
+                  ยอดซื้อ (รับของแล้วในช่วงนี้):
+                </span>
               </div>
-              <span className="stat-tile-value">
-                {formatCurrency(purchasesClaimsReport.totalPurchasesOverall)}
-              </span>
+              <span className="stat-tile-value">{formatCurrency(purchasesClaimsReport.totalPurchasesOverall)}</span>
             </div>
 
             <div className="stat-tile">
@@ -1447,12 +2149,11 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <div className="stat-tile-icon">
                   <Building2 className="w-4 h-4" />
                 </div>
-                <span className="stat-tile-label" title="ยอดค้างจ่ายสำหรับสินค้าที่รับแล้ว (ตรงกับหน้าการเงิน) / สั่งแล้วยังไม่ได้รับของ">ค้างจ่าย / สั่งแล้วยังไม่รับ:</span>
+                <span className="stat-tile-label" title="ยอดค้างจ่ายสำหรับสินค้าที่รับแล้ว (ณ ปัจจุบัน)">
+                  เจ้าหนี้ค้างจ่าย (AP):
+                </span>
               </div>
-              <span className="text-sm sm:text-base font-medium text-emerald-700 tabular-nums tracking-tight text-right">
-                {formatCurrency(purchasesClaimsReport.totalRemainingPayable)}
-                <span className="block text-xs text-slate-500 font-bold">{formatCurrency(purchasesClaimsReport.totalOrderedNotReceived)}</span>
-              </span>
+              <span className="stat-tile-value">{formatCurrency(purchasesClaimsReport.totalRemainingPayable)}</span>
             </div>
 
             <div className="stat-tile">
@@ -1460,11 +2161,9 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <div className="stat-tile-icon">
                   <PackageX className="w-4 h-4" />
                 </div>
-                <span className="stat-tile-label">มูลค่าของเคลมสะสม:</span>
+                <span className="stat-tile-label">มูลค่าของเคลมในช่วงนี้:</span>
               </div>
-              <span className="stat-tile-value is-danger">
-                {formatCurrency(purchasesClaimsReport.totalClaimsCostOverall)}
-              </span>
+              <span className="stat-tile-value is-danger">{formatCurrency(purchasesClaimsReport.totalClaimsCostOverall)}</span>
             </div>
 
             <div className="stat-tile">
@@ -1472,25 +2171,40 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <div className="stat-tile-icon">
                   <Layers className="w-4 h-4" />
                 </div>
-                <span className="stat-tile-label">จำนวนชิ้นที่ส่งเคลม:</span>
+                <span className="stat-tile-label">จำนวนชิ้นที่เคลม:</span>
               </div>
               <span className="stat-tile-value">
-                {purchasesClaimsReport.supplierBreakdown.reduce((s, i) => s + i.claimPieces, 0)} <span className="text-xs font-sans">ชิ้น</span>
+                {purchasesClaimsReport.supplierBreakdown.reduce((s, i) => s + i.claimPieces, 0)}{' '}
+                <span className="stat-tile-unit">ชิ้น</span>
               </span>
             </div>
           </div>
 
-          {/* Supplier Purchases Table */}
+          <div className="text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2 px-1">
+            <span>
+              สั่งซื้อแล้วยังรอรับของรวมปัจจุบัน:{' '}
+              <b className="tabular-nums text-slate-700">{formatCurrency(purchasesClaimsReport.totalOrderedNotReceived)}</b>
+            </span>
+            <div className="flex items-center gap-3 print:hidden">
+              <Link href="/purchase-orders" className="font-semibold text-indigo-600 hover:underline">
+                ไปหน้าใบสั่งซื้อ (PO) &gt;
+              </Link>
+              <Link href="/payables" className="font-semibold text-indigo-600 hover:underline">
+                ไปหน้าเจ้าหนี้การค้า &gt;
+              </Link>
+            </div>
+          </div>
+
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <Table className="max-xl:[&_th:first-child]:hidden max-xl:[&_td:first-child:not([colspan])]:hidden">
-                <TableHeader >
+                <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="text-center w-10">ลำดับ</TableHead>
                     <TableHead className="text-left min-w-44 xl:min-w-56">บริษัทผู้จำหน่าย</TableHead>
                     <TableHead className="text-center">PO ที่รับของ</TableHead>
                     <TableHead className="text-right">ยอดซื้อ (รับแล้วในช่วงนี้)</TableHead>
-                    <TableHead className="text-right">สั่งแล้วยังไม่รับ</TableHead>
+                    <TableHead data-narrow="hide" className="text-right">สั่งแล้วยังไม่รับ</TableHead>
                     <TableHead className="text-right">ค้างจ่าย (AP) ปัจจุบัน</TableHead>
                     <TableHead className="text-right">จำนวนเคลม</TableHead>
                     <TableHead className="text-right">มูลค่าเคลมรวม</TableHead>
@@ -1500,49 +2214,100 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                 <TableBody className="divide-y divide-slate-100">
                   {filteredSuppliers.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={8} className="text-center text-subtle">
+                      <TableCell colSpan={8} className="tbl-empty">
                         ไม่พบข้อมูลการสั่งซื้อบริษัทคู่ค้าที่ตรงกับเงื่อนไข
                       </TableCell>
                     </TableRow>
                   ) : (
                     paginatedSuppliers.map((supp, idx) => {
                       const itemIndex = (currentPage - 1) * pageSize + idx + 1;
+                      const hasRealId = supp.supplierId && supp.supplierId !== 'UNKNOWN';
                       return (
                         <tr key={supp.supplierId} className="hover:bg-slate-50/70 transition-colors">
                           <td className="text-center doc-no whitespace-nowrap font-medium text-muted-foreground">{itemIndex}</td>
                           <td className="font-medium text-fg min-w-44 xl:min-w-56">
-                            <div className="flex items-center gap-1.5">
-                              <Truck className="w-4 h-4 text-indigo-600 shrink-0" />
-                              <span className="line-clamp-2 break-words" title={supp.supplierName}>{supp.supplierName}</span>
-                            </div>
+                            {hasRealId ? (
+                              <Link
+                                href={`/payables?supplierId=${encodeURIComponent(supp.supplierId)}`}
+                                className="line-clamp-2 break-words hover:text-info hover:underline"
+                                title="คลิกเพื่อเปิดดูบิลเจ้าหนี้ของผู้จำหน่ายรายนี้"
+                              >
+                                {supp.supplierName}
+                              </Link>
+                            ) : (
+                              <span className="line-clamp-2 break-words text-subtle" title={supp.supplierName}>
+                                {supp.supplierName}
+                              </span>
+                            )}
                           </td>
-                          <td className="text-center doc-no whitespace-nowrap font-medium text-fg">
-                            {supp.poCount} ใบ
-                          </td>
+                          <td className="text-center doc-no whitespace-nowrap font-medium text-fg">{supp.poCount} ใบ</td>
                           <td className="text-right tabular-nums whitespace-nowrap font-medium text-fg">
                             {formatCurrency(supp.totalPurchaseAmount)}
                           </td>
-                          <td className="text-right tabular-nums whitespace-nowrap text-muted-foreground">
+                          <td data-narrow="hide" className="text-right tabular-nums whitespace-nowrap text-muted-foreground">
                             {formatCurrency(supp.orderedNotReceived)}
                           </td>
-                          <td className="text-right tabular-nums whitespace-nowrap font-medium text-warn">
-                            {formatCurrency(supp.remainingPayable)}
+                          <td className="text-right tabular-nums whitespace-nowrap font-medium">
+                            {supp.remainingPayable > 0 && hasRealId ? (
+                              <Link
+                                href={`/payables?supplierId=${encodeURIComponent(supp.supplierId)}`}
+                                className="text-warn hover:underline"
+                              >
+                                {formatCurrency(supp.remainingPayable)}
+                              </Link>
+                            ) : (
+                              <span className={supp.remainingPayable > 0 ? 'text-warn' : 'text-subtle'}>
+                                {supp.remainingPayable > 0 ? formatCurrency(supp.remainingPayable) : '-'}
+                              </span>
+                            )}
                           </td>
-                          <td className="text-right tabular-nums whitespace-nowrap font-medium text-danger">
-                            {supp.claimPieces} ชิ้น
+                          <td className="text-right tabular-nums whitespace-nowrap font-medium">
+                            {supp.claimPieces > 0 ? (
+                              <Link href="/claim-inventory" className="text-danger hover:underline">
+                                {supp.claimPieces} ชิ้น
+                              </Link>
+                            ) : (
+                              <span className="text-subtle">-</span>
+                            )}
                           </td>
-                          <td className="text-right tabular-nums whitespace-nowrap font-medium text-danger">
-                            {formatCurrency(supp.claimCostTotal)}
+                          <td className="text-right tabular-nums whitespace-nowrap font-medium">
+                            {supp.claimCostTotal > 0 ? (
+                              <span className="text-danger">{formatCurrency(supp.claimCostTotal)}</span>
+                            ) : (
+                              <span className="text-subtle">-</span>
+                            )}
                           </td>
                         </tr>
                       );
                     })
                   )}
                 </TableBody>
+
+                {filteredSuppliers.length > 0 && (
+                  <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 font-semibold">
+                    <tr>
+                      <td className="text-center text-muted-foreground">-</td>
+                      <td className="text-fg">รวมทั้งหมด ({filteredSuppliers.length} บริษัท)</td>
+                      <td className="text-center tabular-nums text-fg">{filteredPurchasesTotals.poCount} ใบ</td>
+                      <td className="text-right tabular-nums text-fg">
+                        {formatCurrency(filteredPurchasesTotals.totalPurchaseAmount)}
+                      </td>
+                      <td data-narrow="hide" className="text-right tabular-nums text-muted-foreground">
+                        {formatCurrency(filteredPurchasesTotals.orderedNotReceived)}
+                      </td>
+                      <td className="text-right tabular-nums text-warn">
+                        {formatCurrency(filteredPurchasesTotals.remainingPayable)}
+                      </td>
+                      <td className="text-right tabular-nums text-danger">{filteredPurchasesTotals.claimPieces} ชิ้น</td>
+                      <td className="text-right tabular-nums text-danger">
+                        {formatCurrency(filteredPurchasesTotals.claimCostTotal)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
               </Table>
             </div>
 
-            {/* Pagination Controls */}
             <ReportPagination
               totalItems={filteredSuppliers.length}
               currentPage={currentPage}

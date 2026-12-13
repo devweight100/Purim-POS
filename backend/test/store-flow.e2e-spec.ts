@@ -30,6 +30,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createHmac } from 'crypto';
 import { FAKE_STAFF_HOST, startFakeAccess, withEnv, type FakeAccess } from './fake-cf-access';
 import { cartTotals, checkoutLineDiscount, migrateLegacyLineDiscount, type CartLineInput } from '../../shared/src/pricing';
+import { resolveSuppliers, UNKNOWN_SUPPLIER_ID, UNKNOWN_SUPPLIER_NAME } from '../src/claims/claim-supplier';
 
 // staff-alert timer off: the LINE group tests drive LineStaffService.runDue with their own clock
 process.env.LINE_ALERT_TICK_MS = '0';
@@ -371,6 +372,11 @@ d('store flow (e2e)', () => {
         ['/claims?limit=5000', '/debts?limit=5000', '/customers?limit=5000', '/shifts/history?limit=1000', '/suppliers', '/products'].map(async (p) => unwrap((await api('get', p, A).expect(200)).body)),
       );
       const products = legacy.legacyFormatProducts(rawProducts);
+      const resolvedSuppliers = await resolveSuppliers(
+        app.get(PrismaService),
+        products.map((p: any) => ({ key: String(p.id), productId: String(p.id) })),
+      );
+      const supplierNameOf = (id: string) => resolvedSuppliers.get(String(id))?.supplierName || UNKNOWN_SUPPLIER_NAME;
       const rawOrders = analytics.orders;
       const json = (v: any) => JSON.parse(JSON.stringify(v));
       // totals the old code left unrounded (sum of floats): their last bits depended on the row order of
@@ -457,9 +463,12 @@ d('store flow (e2e)', () => {
           ranked(`${label} bestsellers ${sort}`, rows, [...eb.allProducts].sort((a: any, b: any) => b[key] - a[key]), key);
         }
 
-        // inventory: totals as before; items / deadstock / low stock come as paged lists
+        // inventory: totals as before; items / deadstock / low stock come as paged lists with real resolved suppliers
         const ei = expected.inventory;
-        expect({ label, inv: fuzz(without(got.inventory, 'items', 'list', 'listCounts', 'total', 'page', 'limit')) })
+        for (const list of [ei.items, ei.deadstockList, ei.lowStockList]) {
+          for (const row of list) row.supplierName = supplierNameOf(row.id);
+        }
+        expect({ label, inv: fuzz(without(got.inventory, 'items', 'list', 'listCounts', 'filteredTotals', 'total', 'page', 'limit')) })
           .toEqual({ label, inv: fuzz(without(ei, 'items', 'deadstockList', 'lowStockList')) });
         expect(got.inventory.listCounts).toEqual({ all: ei.items.length, deadstock: ei.deadstockList.length, lowstock: ei.lowStockList.length });
         ranked(`${label} inventory all`, (await pages(q, 'inventory', 'items')).rows, ei.items, 'totalCostValue');
@@ -806,6 +815,84 @@ d('store flow (e2e)', () => {
       await api('get', '/reports/tabs?tab=inventory&list=nope', A).expect(400);
       await api('get', '/reports/tabs?tab=customers&page=0', A).expect(400);
       await api('get', '/reports/tabs?tab=customers&limit=abc', A).expect(400);
+    });
+
+    it('Round 1 upgrades: real inventory suppliers, category & supplier filters, margin sort, payment details, and VIEW_COST masking', async () => {
+      const get = async (q: string, tok = A) => (await api('get', `/reports/tabs?range=all&${q}`, tok).expect(200)).body;
+
+      // 1) Inventory resolves real suppliers (not hardcoded 'ทั่วไป') + categoryId & supplierId filters + filteredTotals
+      const invAll = await get('tab=inventory&limit=500');
+      expect(invAll.canViewCost).toBe(true);
+      expect(Array.isArray(invAll.filterOptions?.categories)).toBe(true);
+      expect(Array.isArray(invAll.filterOptions?.suppliers)).toBe(true);
+      expect(invAll.filterOptions.suppliers.some((s: any) => s.id === UNKNOWN_SUPPLIER_ID && s.name === UNKNOWN_SUPPLIER_NAME)).toBe(true);
+      expect(invAll.inventory.items.every((x: any) => x.supplierName !== 'ทั่วไป')).toBe(true);
+      expect(invAll.inventory.items.some((x: any) => x.supplierName !== UNKNOWN_SUPPLIER_NAME)).toBe(true);
+
+      const itemWithSup = invAll.inventory.items.find((x: any) => x.supplierName !== UNKNOWN_SUPPLIER_NAME);
+      expect(itemWithSup).toBeDefined();
+      const realSup = invAll.filterOptions.suppliers.find((s: any) => s.name === itemWithSup.supplierName);
+      expect(realSup).toBeDefined();
+      const invBySup = (await get(`tab=inventory&supplierId=${encodeURIComponent(realSup.id)}&limit=500`)).inventory;
+      expect(invBySup.items.length).toBeGreaterThan(0);
+      expect(invBySup.items.every((x: any) => x.supplierName === realSup.name)).toBe(true);
+      expect(invBySup.filteredTotals.stock).toBeCloseTo(invBySup.items.reduce((s: number, x: any) => s + x.stock, 0), 5);
+
+      // 2) Best sellers: sort=margin, categoryId filter, filteredTotals
+      const bsMargin = (await get('tab=bestsellers&sort=margin&limit=50')).bestsellers;
+      expect(bsMargin.sort).toBe('margin');
+      for (let idx = 1; idx < bsMargin.allProducts.length; idx++) {
+        expect(bsMargin.allProducts[idx - 1].profitMarginPercent).toBeGreaterThanOrEqual(bsMargin.allProducts[idx].profitMarginPercent);
+      }
+      const cat = invAll.filterOptions.categories.find((c: any) => bsMargin.allProducts.some((p: any) => p.category === c.name));
+      if (cat) {
+        const bsCat = (await get(`tab=bestsellers&categoryId=${encodeURIComponent(cat.id)}&limit=50`)).bestsellers;
+        expect(bsCat.allProducts.length).toBeGreaterThan(0);
+        expect(bsCat.allProducts.every((x: any) => x.category === cat.name)).toBe(true);
+      }
+
+      // 3) Sales period comparison (salesPrevious) + Payments per-bank & shift list (paymentDetails)
+      const salesToday = (await api('get', '/reports/tabs?range=today&tab=sales', A).expect(200)).body;
+      expect(salesToday.salesPrevious).toMatchObject({
+        totalOrders: expect.any(Number),
+        totalNetSales: expect.any(Number),
+        totalGrossProfit: expect.any(Number),
+      });
+      const payAll = await get('tab=payments');
+      expect(payAll.paymentDetails).toBeDefined();
+      expect(Array.isArray(payAll.paymentDetails.transferAccounts)).toBe(true);
+      expect(Array.isArray(payAll.paymentDetails.shiftList)).toBe(true);
+      expect(payAll.paymentDetails.shiftList.length).toBeGreaterThan(0);
+
+      // 4) VIEW_COST masking across dashboard and report tabs for VIEW_REPORTS-only user (viewer1)
+      const V = (await api('post', '/auth/login', undefined, { username: 'viewer1', password: 'View@test99' }).expect(201)).body.access_token;
+      const dashV = (await api('get', '/reports/dashboard?range=today&compare=1', V).expect(200)).body;
+      expect(dashV.canViewCost).toBe(false);
+      expect(dashV.sales.cogs).toBe(0);
+      expect(dashV.sales.grossProfit).toBe(0);
+      expect(dashV.sales.grossProfitInclVat).toBe(0);
+      expect(dashV.previous.grossProfit).toBe(0);
+      expect(dashV.inventory.stockCostValue).toBe(0);
+      expect(dashV.topProducts.every((p: any) => p.cost === 0)).toBe(true);
+
+      const salesV = await get('tab=sales', V);
+      expect(salesV.canViewCost).toBe(false);
+      expect(salesV.sales.totalCogs).toBe(0);
+      expect(salesV.sales.totalGrossProfit).toBe(0);
+      expect(salesV.sales.overallMargin).toBe(0);
+      expect(salesV.sales.dailyBreakdown.every((d: any) => d.cogs === 0 && d.grossProfit === 0 && d.profitMarginPercent === 0)).toBe(true);
+
+      const bsV = await get('tab=bestsellers', V);
+      expect(bsV.bestsellers.totals.cost).toBe(0);
+      expect(bsV.bestsellers.totals.profit).toBe(0);
+      expect(bsV.bestsellers.topByProfit).toEqual([]);
+      expect(bsV.bestsellers.allProducts.every((p: any) => p.totalCost === 0 && p.totalProfit === 0 && p.profitMarginPercent === 0)).toBe(true);
+
+      const invV = await get('tab=inventory', V);
+      expect(invV.inventory.totalCostVal).toBe(0);
+      expect(invV.inventory.totalPotentialProfit).toBe(0);
+      expect(invV.inventory.deadstockCostVal).toBe(0);
+      expect(invV.inventory.items.every((p: any) => p.costPrice === 0 && p.totalCostValue === 0 && p.potentialProfit === 0)).toBe(true);
     });
   });
 

@@ -223,10 +223,11 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 ---
 
-## 8. Recent Rounds Snapshot (Up to `2026-12-11`)
+## 8. Recent Rounds Snapshot (Up to `2026-12-13`)
 
-- **Latest Git tag on `origin`**: `v1.5.25` (2026-12-12 LINE shop search only) → **Next release tag**: `v1.5.26` (**`desktop/` change: program icon = rainbow P, 2026-12-11 — every PC needs the new client to see it**; server update includes additive migrations `20261226000000_order_item_line_no`, `20261227000000_quotations_backoffice_orders`).
-- **Completed in recent rounds (`2026-11-28` → `2026-12-05`)**:
+- **Latest Git tag on `origin`**: `v1.5.25` (2026-12-12 LINE shop search only) → **Next release tag**: `v1.5.26` (**`desktop/` change from 2026-12-11: program icon = rainbow P — every PC needs the new client to see the new icon; Round 1 2026-12-13 itself touched `backend/` & `frontend/` only with no new migration**; server update includes earlier additive migrations `20261226000000_order_item_line_no`, `20261227000000_quotations_backoffice_orders`).
+- **Completed in recent rounds (`2026-11-28` → `2026-12-13`)**:
+  - `2026-12-13`: **Round 1 — Dashboard clarity redesign & Reports Tabs 1–6 upgrades**: `/dashboard` hero numbers + `%` delta pills + hourly `BarChart` on `วันนี้` / daily-monthly `BarChart` on ranges + payment donut & bars + `VIEW_COST` masking; `/reports` real resolved suppliers on Tab 3 (`productSupplierCte`), live FIFO snapshot banner, `SearchableSelect` category/supplier filters, `sort=margin` & 1-click sort buttons, Tab 4 per-bank QR/transfer breakdown & per-shift cash list (`paymentDetailsSql`), `<tfoot>` totals, drill-down links (`/orders?startDate=&endDate=`, stock card, debts, payables, shifts), `@media print` header (`docs/dashboard-and-reports-round1.md`, e2e 72).
   - `2026-12-12`: LINE shop search keeps the chosen category / ♥ / ↻ (header 🔍 only focuses the box on the product list), search box on its own row on phones, solid header / category bar / bottom bar instead of `backdrop-blur` (`docs/online-shop-catalog-redesign.md`).
 
   - `2026-12-11`: ใบเสนอราคา (`/quotations`) → บิลสั่งของ (`/customer-orders`, OnlineOrder source BACKOFFICE); เช็คของตามใบจัดของ (POS F6 / order window: scan, substitute at the new price, photos, ticks; `PickingCheckDialog`); POS ค่าส่ง F7 (member fee default, set it first when missing); bill lines keep their order (cart rollup + `order_items.line_no`); red debtor bubble on the menu; program icon = rainbow P everywhere (web, desktop, installers) (`docs/quotations-and-picking-check.md`, `docs/order-item-line-order.md`, `docs/app-icon.md`).

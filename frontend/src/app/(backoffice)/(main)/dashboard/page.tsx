@@ -3,23 +3,58 @@
 import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
-import { formatCurrency, formatListDateTime } from '@/lib/utils';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { pctChange } from "@/lib/mobile";
+import { formatCurrency, formatListDateTime } from "@/lib/utils";
+import { StatusChip } from "@/components/ui/status-chip";
 import { Button } from "@/components/ui/button";
-import { AreaChart, Area, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import { DollarSign, ShoppingCart, Users, Package, TrendingUp, CreditCard, AlertTriangle, ChevronRight, Clock, Sparkles, RefreshCw, Info, Smartphone } from "lucide-react";
+import {
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  CartesianGrid,
+} from "recharts";
+import {
+  ShoppingCart,
+  Users,
+  Package,
+  TrendingUp,
+  TrendingDown,
+  Minus,
+  CreditCard,
+  AlertTriangle,
+  ChevronRight,
+  Clock,
+  Sparkles,
+  RefreshCw,
+  Smartphone,
+  Coins,
+  RotateCcw,
+  Boxes,
+} from "lucide-react";
 import { fetchClaimRefundSummary } from "@/lib/claim-service";
 import { CreditCustomersDialog, type CreditSummary } from "@/components/dashboard/CreditCustomersDialog";
 import { ObligationPanels, type Obligations, type OverdueDebtor } from "@/components/dashboard/ObligationPanels";
 import { bangkokDate, bangkokParts, bangkokStartOfDay, DAY_MS } from "@shared/bangkok-date";
 import { orderCustomerName } from "@/lib/order-customer";
-import { PageTitleIcon } from '@/components/layout/NavIcon';
+import { PageTitleIcon } from "@/components/layout/NavIcon";
 
-// Palette colors for charts
 const COLORS = ["#2563eb", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#64748b"];
 
 type DashboardRange = "today" | "7days" | "30days" | "month" | "all";
+
+const RANGE_TABS: { id: DashboardRange; label: string; compareLabel: string }[] = [
+  { id: "today", label: "วันนี้", compareLabel: "เทียบเมื่อวาน" },
+  { id: "7days", label: "7 วันล่าสุด", compareLabel: "เทียบ 7 วันก่อน" },
+  { id: "30days", label: "30 วัน", compareLabel: "เทียบ 30 วันก่อน" },
+  { id: "month", label: "เดือนนี้", compareLabel: "เทียบเดือนก่อน" },
+  { id: "all", label: "ทั้งหมด", compareLabel: "" },
+];
 
 /** Thai short label for a Bangkok day key (YYYY-MM-DD) or month key (YYYY-MM). */
 function bucketLabel(key: string) {
@@ -31,7 +66,6 @@ function bucketLabel(key: string) {
 
 type Num = number | string | null | undefined;
 
-/** One bill in the dashboard's recent-orders list. */
 interface DashboardOrder {
   id?: string;
   orderNumber?: string;
@@ -46,57 +80,101 @@ interface DashboardOrder {
   items?: unknown[];
 }
 
-/** Response of GET /reports/dashboard (local shape; candidate for lib/types.ts). */
 interface DashboardReport {
+  canViewCost?: boolean;
+  period?: { bucket?: "day" | "month" };
   sales?: {
-    voidedAmount?: Num; returnsAmount?: Num; billsInclVat?: Num; netSales?: Num; completedCount?: Num;
-    voidedCount?: Num; returnCount?: Num; unitsSoldNet?: Num; averageBasket?: Num;
+    voidedAmount?: Num;
+    returnsAmount?: Num;
+    billsInclVat?: Num;
+    netSales?: Num;
+    cogs?: Num;
+    grossProfit?: Num;
+    grossProfitInclVat?: Num;
+    completedCount?: Num;
+    voidedCount?: Num;
+    returnCount?: Num;
+    unitsSoldNet?: Num;
+    averageBasket?: Num;
   };
+  previous?: {
+    netSales?: Num;
+    completedCount?: Num;
+    averageBasket?: Num;
+    returnsAmount?: Num;
+    grossProfit?: Num;
+  } | null;
   payments?: { cash?: Num; qrTransfer?: Num; credit?: Num; card?: Num; other?: Num };
   inventory?: {
-    lowStockCount?: Num; outOfStockCount?: Num; lowStockThreshold?: Num; totalProducts?: Num;
-    stockCostValue?: Num; stockRetailValue?: Num;
+    lowStockCount?: Num;
+    outOfStockCount?: Num;
+    lowStockThreshold?: Num;
+    totalProducts?: Num;
+    stockCostValue?: Num;
+    stockRetailValue?: Num;
   };
   receivables?: { totalPending?: Num };
   totalCustomers?: Num;
   timeline?: Array<{ date: string; sales?: Num; voided?: Num; returns?: Num; netSales?: Num; orders?: Num }>;
-  topProducts?: Array<{ name: string; sku?: string; quantity?: Num; revenue?: Num }>;
+  hourly?: Array<{ hour: number; sales: number; returns: number; netSales: number; orders: number }> | null;
+  topProducts?: Array<{ productId?: string; name: string; sku?: string; quantity?: Num; revenue?: Num }>;
   recentOrders?: DashboardOrder[];
 }
 
-/** Claim refunds of the same period (Bangkok calendar) -- shown separately, like the P&L. undefined = every claim. */
 function claimPeriodStart(range: DashboardRange, now: number): number | undefined {
   const today = bangkokStartOfDay(now);
   const { year, month } = bangkokParts(now);
-  return range === "today" ? today
-    : range === "7days" ? today - 6 * DAY_MS
-    : range === "30days" ? today - 29 * DAY_MS
-    : range === "month" ? bangkokDate(year, month, 1)
-    : undefined;
+  return range === "today"
+    ? today
+    : range === "7days"
+      ? today - 6 * DAY_MS
+      : range === "30days"
+        ? today - 29 * DAY_MS
+        : range === "month"
+          ? bangkokDate(year, month, 1)
+          : undefined;
+}
+
+function DeltaPill({ current, previous, compareLabel }: { current: number; previous: number | undefined; compareLabel: string }) {
+  if (previous === undefined || !compareLabel) return null;
+  const pct = pctChange(current, previous);
+  const up = pct !== null && pct > 0;
+  const down = pct !== null && pct < 0;
+  const Icon = up ? TrendingUp : down ? TrendingDown : Minus;
+  const text = pct === null ? (current > 0 ? "ใหม่" : "0%") : `${pct > 0 ? "+" : ""}${pct.toLocaleString("th-TH")}%`;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+        up
+          ? "bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200"
+          : down
+            ? "bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200"
+            : "bg-slate-100 text-slate-600"
+      }`}
+      title={`${compareLabel}: ${formatCurrency(previous)}`}
+    >
+      {pct !== null && <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+      <span>{text}</span>
+      <span className="font-normal opacity-80 hidden sm:inline">{compareLabel}</span>
+    </span>
+  );
 }
 
 export default function DashboardPage() {
-  const [timeFilter, setTimeFilter] = useState<DashboardRange>("today") // opens on today (docs/round-shift-today-bundle-replace.md);
-  // starts as loading: the first load runs right after mount
+  const [timeFilter, setTimeFilter] = useState<DashboardRange>("today");
   const [loading, setLoading] = useState(true);
   const [dash, setDash] = useState<DashboardReport | null>(null);
-  // claim refunds of the period (computed on the server over every claim)
   const [claimRefunds, setClaimRefunds] = useState<{ count: number; amount: number }>({ count: 0, amount: 0 });
-  // customers with unpaid credit (GET /debts/credit-summary: the debts page rule) and the list dialog
   const [credit, setCredit] = useState<CreditSummary | null>(null);
   const [creditOpen, setCreditOpen] = useState(false);
   const [creditOverdueOnly, setCreditOverdueOnly] = useState(false);
-  // Round B: creditors / expenses due soon (GET /dashboard/obligations) and overdue debtors
   const [obligations, setObligations] = useState<Obligations | null>(null);
   const [overdueDebtors, setOverdueDebtors] = useState<OverdueDebtor[] | null>(null);
 
-  // All figures come from the server aggregate (/reports/dashboard): no row cap for "all",
-  // returns netted like the P&L, Bangkok days, one low-stock threshold (StoreSettings).
-  /** Loads the figures; state is only updated after the requests. */
   const fetchDashboard = async (range: DashboardRange) => {
     try {
       const [dashRes, claimsRes, creditRes, oblRes, debtorsRes] = await Promise.allSettled([
-        apiFetch(`/reports/dashboard?range=${range}`),
+        apiFetch<DashboardReport>(`/reports/dashboard?range=${range}&compare=1`),
         fetchClaimRefundSummary(claimPeriodStart(range, Date.now())),
         apiFetch<CreditSummary>("/debts/credit-summary"),
         apiFetch<Obligations>("/dashboard/obligations"),
@@ -125,25 +203,29 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    const run = async () => { await fetchDashboard(timeFilter); };
+    const run = async () => {
+      await fetchDashboard(timeFilter);
+    };
     void run();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeFilter]);
+
+  const canSeeCost = dash?.canViewCost !== false;
+  const activeMeta = RANGE_TABS.find((t) => t.id === timeFilter) || RANGE_TABS[0];
 
   const kpi = useMemo(() => {
     const s: NonNullable<DashboardReport["sales"]> = dash?.sales || {};
     const pay: NonNullable<DashboardReport["payments"]> = dash?.payments || {};
     const inv: NonNullable<DashboardReport["inventory"]> = dash?.inventory || {};
 
-    const claimRefundAmount = claimRefunds.amount;
-    const claimRefundCount = claimRefunds.count;
-
     const voidedAmount = Number(s.voidedAmount || 0);
     const returnsAmount = Number(s.returnsAmount || 0);
     const completedRevenue = Number(s.billsInclVat || 0);
-    const grossSales = completedRevenue + voidedAmount; // every bill rung up, before voids / returns
-    const totalRefunds = voidedAmount + returnsAmount; // voided bills + partial returns
-    const netRevenue = Number(s.netSales || 0); // = P&L sales incl. VAT (net of returns)
+    const grossSales = completedRevenue + voidedAmount;
+    const totalRefunds = voidedAmount + returnsAmount;
+    const netRevenue = Number(s.netSales || 0);
+    const cogs = Number(s.cogs || 0);
+    const grossProfit = Number(s.grossProfitInclVat ?? (netRevenue - cogs));
+    const profitMargin = netRevenue > 0 ? Math.round((grossProfit / netRevenue) * 1000) / 10 : 0;
     const completedOrdersCount = Number(s.completedCount || 0);
     const voidedOrdersCount = Number(s.voidedCount || 0);
 
@@ -153,11 +235,13 @@ export default function DashboardPage() {
       voidedAmount,
       returnsAmount,
       returnCount: Number(s.returnCount || 0),
-      claimRefundAmount,
-      claimRefundCount,
+      claimRefundAmount: claimRefunds.amount,
+      claimRefundCount: claimRefunds.count,
       totalRefunds,
       netRevenue,
-      refundRate: grossSales > 0 ? ((totalRefunds / grossSales) * 100).toFixed(1) : "0",
+      cogs,
+      grossProfit,
+      profitMargin,
       totalOrdersCount: completedOrdersCount + voidedOrdersCount,
       completedOrdersCount,
       voidedOrdersCount,
@@ -165,90 +249,118 @@ export default function DashboardPage() {
       averageBasket: Number(s.averageBasket || 0),
       cashSales: Number(pay.cash || 0),
       qrSales: Number(pay.qrTransfer || 0),
-      creditSales: Number(pay.credit || 0), // CREDIT_DEBT (ขายเชื่อ) net of DEBT_REDUCTION returns
+      creditSales: Number(pay.credit || 0),
       cardSales: Number(pay.card || 0),
       otherSales: Number(pay.other || 0),
-      totalPendingDebt: Number(dash?.receivables?.totalPending || 0),
       lowStockCount: Number(inv.lowStockCount || 0),
       outOfStockCount: Number(inv.outOfStockCount || 0),
       lowStockThreshold: Number(inv.lowStockThreshold ?? 5),
       totalProductsCount: Number(inv.totalProducts || 0),
-      totalInventoryValue: Number(inv.stockCostValue || 0), // at cost
+      totalInventoryValue: Number(inv.stockCostValue || 0),
       totalInventoryRetailValue: Number(inv.stockRetailValue || 0),
       totalCustomers: Number(dash?.totalCustomers || 0),
     };
   }, [dash, claimRefunds]);
 
-  // Timeline (Bangkok days, or months for long ranges)
-  const salesTimelineData = useMemo(() => {
-    return (dash?.timeline || []).map((t) => ({
-      date: bucketLabel(t.date),
-      fullDate: t.date,
-      grossSales: Number(t.sales || 0) + Number(t.voided || 0),
-      refunds: Number(t.returns || 0) + Number(t.voided || 0),
+  const prevNetSales = dash?.previous ? Number(dash.previous.netSales || 0) : undefined;
+  const prevGrossProfit = dash?.previous ? Number(dash.previous.grossProfit || 0) : undefined;
+  const prevOrders = dash?.previous ? Number(dash.previous.completedCount || 0) : undefined;
+
+  // Smart Sales Chart Data: hourly bars on "today", daily/monthly bars on multi-day periods
+  const chartModel = useMemo(() => {
+    if (timeFilter === "today" && Array.isArray(dash?.hourly) && dash!.hourly!.length > 0) {
+      const activeHours = dash!.hourly!.filter((h) => h.netSales !== 0 || h.returns !== 0 || h.orders > 0).map((h) => h.hour);
+      const minH = Math.min(7, ...activeHours);
+      const maxH = Math.max(21, ...activeHours);
+      const rows = dash!.hourly!
+        .filter((h) => h.hour >= minH && h.hour <= maxH)
+        .map((h) => ({
+          label: `${String(h.hour).padStart(2, "0")}:00`,
+          fullLabel: `เวลา ${String(h.hour).padStart(2, "0")}:00 – ${String(h.hour).padStart(2, "0")}:59 น.`,
+          netSales: Number(h.netSales || 0),
+          refunds: Number(h.returns || 0),
+          orders: Number(h.orders || 0),
+        }));
+      const best = rows.reduce((acc, r) => (r.netSales > acc.netSales ? r : acc), rows[0] || { label: "-", netSales: 0 });
+      return {
+        isHourly: true,
+        title: "กราฟยอดขายรายชั่วโมง (วันนี้)",
+        badge: best.netSales > 0 ? `ขายดีสุด ${best.label} น. (${formatCurrency(best.netSales)})` : "ยังไม่มีรายการขายวันนี้",
+        hasRefunds: rows.some((r) => r.refunds > 0),
+        rows,
+      };
+    }
+
+    const rows = (dash?.timeline || []).map((t) => ({
+      label: bucketLabel(t.date),
+      fullLabel: bucketLabel(t.date),
       netSales: Number(t.netSales || 0),
+      refunds: Number(t.returns || 0) + Number(t.voided || 0),
       orders: Number(t.orders || 0),
     }));
-  }, [dash]);
+    const activeCount = Math.max(1, rows.length);
+    const avgPerBucket = kpi.netRevenue > 0 ? kpi.netRevenue / activeCount : 0;
+    const isMonthly = dash?.period?.bucket === "month";
+    return {
+      isHourly: false,
+      title: isMonthly ? "กราฟยอดขายรายเดือน" : "กราฟยอดขายรายวัน",
+      badge: `เฉลี่ย ${formatCurrency(avgPerBucket)} / ${isMonthly ? "เดือน" : "วัน"}`,
+      hasRefunds: rows.some((r) => r.refunds > 0),
+      rows,
+    };
+  }, [dash, timeFilter, kpi.netRevenue]);
 
-  // Payment Channels Donut Chart Data (net of refunds)
-  const paymentChartData = useMemo(() => {
-    const data = [
-      { name: "เงินสด (Cash)", value: kpi.cashSales, color: "#10b981" },
-      { name: "QR พร้อมเพย์ / โอน", value: kpi.qrSales, color: "#0ea5e9" },
-      { name: "ขายเชื่อ (Credit)", value: kpi.creditSales, color: "#f59e0b" },
-      { name: "บัตรเครดิต", value: kpi.cardSales, color: "#8b5cf6" },
-      { name: "อื่นๆ / ใบลดหนี้", value: kpi.otherSales, color: "#64748b" },
-    ].filter((item) => item.value > 0);
-
-    if (data.length === 0) {
-      return [{ name: "ไม่มีรายการ", value: 1, color: "#e2e8f0" }];
-    }
-    return data;
+  const paymentRows = useMemo(() => {
+    const items = [
+      { name: "เงินสด", value: kpi.cashSales, color: "#10b981" },
+      { name: "โอน / QR พร้อมเพย์", value: kpi.qrSales, color: "#0ea5e9" },
+      { name: "ขายเชื่อ (ค้างชำระ)", value: kpi.creditSales, color: "#f59e0b" },
+      { name: "บัตรเครดิต / เดบิต", value: kpi.cardSales, color: "#8b5cf6", optional: true },
+      { name: "อื่นๆ / ใบลดหนี้", value: kpi.otherSales, color: "#64748b", optional: true },
+    ].filter((i) => !i.optional || i.value > 0);
+    return items;
   }, [kpi]);
 
-  // Top 5 products by net revenue (after bill discounts and returns)
+  const paymentChartData = useMemo(() => {
+    const positive = paymentRows.filter((i) => i.value > 0);
+    return positive.length > 0 ? positive : [{ name: "ไม่มีรายการ", value: 1, color: "#e2e8f0" }];
+  }, [paymentRows]);
+
   const topProductsData = useMemo(() => {
-    return (dash?.topProducts || []).map((p) => ({ name: p.name, sku: p.sku, quantity: Number(p.quantity || 0), revenue: Number(p.revenue || 0) })) as {
-      name: string; sku?: string; quantity: number; revenue: number;
-    }[];
+    return (dash?.topProducts || []).map((p) => ({
+      name: p.name,
+      sku: p.sku,
+      quantity: Number(p.quantity || 0),
+      revenue: Number(p.revenue || 0),
+    }));
   }, [dash]);
 
   const recentOrders: DashboardOrder[] = useMemo(() => dash?.recentOrders || [], [dash]);
 
   return (
     <div className="page-shell">
-      {/* ─── PAGE HEADER & TIME RANGE SELECTOR ─── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
+      {/* ─── 1. CLEAN COMPACT HEADER & PERIOD TOOLBAR ─── */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="page-title">
             <PageTitleIcon href="/dashboard" />
-            <span>แดชบอร์ด & ภาพรวมรายได้ (Dashboard & Revenue Overview)</span>
+            <span>แดชบอร์ดภาพรวมร้าน</span>
           </h1>
-          <p className="page-subtitle">
-            วิเคราะห์ยอดขายจริง สรุปรายการคืนเงิน/ยกเลิกบิล และสถานะการเงินหน้าร้านแบบเรียลไทม์
-          </p>
+          <p className="page-subtitle">สรุปยอดขาย กำไร ช่องทางรับเงิน และรายการสำคัญที่ต้องติดตาม</p>
         </div>
 
-        {/* Time Filters Toolbar */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center gap-btn p-1 bg-white rounded-2xl border border-slate-200 shadow-2xs">
-            {[
-              { id: "today", label: "วันนี้" },
-              { id: "7days", label: "7 วันล่าสุด" },
-              { id: "30days", label: "30 วัน" },
-              { id: "month", label: "เดือนนี้" },
-              { id: "all", label: "ทั้งหมด" },
-            ].map((tab) => (
+        <div className="flex flex-wrap items-center gap-btn">
+          <div className="flex flex-wrap items-center gap-btn rounded-xl border border-slate-200 bg-white p-1 shadow-2xs" role="group" aria-label="ช่วงเวลาแดชบอร์ด">
+            {RANGE_TABS.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 aria-pressed={timeFilter === tab.id}
-                onClick={() => changeTimeFilter(tab.id as typeof timeFilter)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                onClick={() => changeTimeFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   timeFilter === tab.id
-                    ? "bg-indigo-600 text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                    ? "bg-indigo-600 text-white shadow-2xs"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                 }`}
               >
                 {tab.label}
@@ -258,16 +370,17 @@ export default function DashboardPage() {
 
           <Button
             variant="outline"
+            size="sm"
             onClick={() => loadDashboardData()}
-            className="border-slate-300 text-slate-700 hover:bg-slate-50 gap-1.5 cursor-pointer"
+            className="gap-1.5 cursor-pointer"
             title="รีเฟรชข้อมูลแดชบอร์ด"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>รีเฟรช</span>
           </Button>
           <Link
             href="/m"
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
             title="สรุปยอดขาย สต็อก ราคา และบิล สำหรับหน้าจอมือถือ"
           >
             <Smartphone className="h-3.5 w-3.5" />
@@ -276,530 +389,516 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* ─── 🌟 CRYSTAL CLEAR FINANCIAL FLOW BANNER (สรุปแจกแจงรายได้ & การคืนเงินแบบชัดเจน - ธีมสว่างคลีน) ─── */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl shadow-xs border border-slate-200/90 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center shrink-0">
-              <Info className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <span>สรุปแจกแจงกระแสรายได้และการคืนเงิน (Financial Flow Breakdown)</span>
-                {kpi.totalRefunds > 0 && (
-                  <Badge className="bg-rose-50 text-rose-700 border-rose-200 text-[10px] font-bold">
-                    มีรายการคืนเงิน/ยกเลิก
-                  </Badge>
-                )}
-              </h2>
-              <p className="text-[11px] text-slate-500">
-                แจกแจงยอดขายรวมก่อนหัก ยอดที่ยกเลิก/คืนเงินให้ลูกค้า และรายได้สุทธิที่ร้านค้าได้รับจริง
-              </p>
-            </div>
+      {/* ─── 2. HERO SUMMARY NUMBERS (3 BIG CLEAR CARDS) ─── */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {/* Hero 1: Net Revenue */}
+        <div className="rounded-2xl border border-indigo-200 bg-white p-4 shadow-2xs flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 border border-indigo-100">
+                <TrendingUp className="h-4 w-4" />
+              </span>
+              <span>{kpi.netRevenue < 0 ? "ยอดคืนสุทธิเกินขาย" : "รายได้สุทธิ"}</span>
+            </span>
+            <DeltaPill current={kpi.netRevenue} previous={prevNetSales} compareLabel={activeMeta.compareLabel} />
           </div>
-
-          <div className="text-xs text-slate-500 font-medium">
-            ช่วงเวลา: <span className="text-indigo-600 font-bold">{timeFilter === "today" ? "วันนี้" : timeFilter === "7days" ? "7 วันล่าสุด" : timeFilter === "30days" ? "30 วันล่าสุด" : timeFilter === "month" ? "เดือนนี้" : "ทั้งหมด"}</span>
+          <div
+            data-testid="flow-amount"
+            className={`text-2xl sm:text-[30px] font-bold tabular-nums tracking-tight leading-tight ${
+              kpi.netRevenue < 0 ? "text-rose-600" : "text-indigo-700"
+            }`}
+          >
+            {formatCurrency(Math.abs(kpi.netRevenue))}
+          </div>
+          <div className="text-xs text-slate-500 flex flex-wrap items-center justify-between gap-1 border-t border-slate-100 pt-2">
+            <span>ขายรวมก่อนหัก {formatCurrency(Math.max(0, kpi.grossSales))}</span>
+            <Link href="/reports/sales" className="font-semibold text-indigo-600 hover:underline">
+              ดูรายงานขาย &gt;
+            </Link>
           </div>
         </div>
 
-        {/* 3 Steps Equation: [ Gross Sales ] - [ Refunds & Voids ] = [ Net Revenue ] */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
-          {/* Step 1: Gross Sales */}
-          <div className="bg-emerald-50/50 p-3.5 rounded-xl border border-emerald-200/80 relative">
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-emerald-900 font-bold">1. ยอดขายรวม (Gross Sales)</span>
-              <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] font-bold">
-                {kpi.totalOrdersCount} ออเดอร์
-              </Badge>
-            </div>
-            <div data-testid="flow-amount" className="text-xl sm:text-2xl font-semibold tabular-nums text-emerald-700 mt-1">
-              {formatCurrency(kpi.grossSales)}
-            </div>
-            <p className="text-[11px] text-emerald-700/90 mt-1 font-medium">
-              มูลค่าสินค้าที่ขายออกไปทั้งหมดก่อนหักรายการยกเลิก
-            </p>
+        {/* Hero 2: Gross Profit (or Gross Sales when user lacks VIEW_COST) */}
+        <div className="rounded-2xl border border-emerald-200/90 bg-white p-4 shadow-2xs flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-100">
+                <Coins className="h-4 w-4" />
+              </span>
+              <span>{canSeeCost ? (kpi.grossProfit < 0 ? "ขาดทุนขั้นต้น" : "กำไรขั้นต้น") : "ยอดขายรวมก่อนหัก"}</span>
+            </span>
+            {canSeeCost ? (
+              <DeltaPill current={kpi.grossProfit} previous={prevGrossProfit} compareLabel={activeMeta.compareLabel} />
+            ) : (
+              <StatusChip tone="info">{kpi.totalOrdersCount.toLocaleString()} บิลทั้งหมด</StatusChip>
+            )}
           </div>
-
-          {/* Step 2: Total Refunds & Voids */}
-          <div className="bg-rose-50/50 p-3.5 rounded-xl border border-rose-200/80 relative">
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-rose-900 font-bold">2. คืนเงิน & ยกเลิกบิล (Refunds)</span>
-              <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[10px] font-bold">
-                {kpi.voidedOrdersCount} ยกเลิก / {kpi.returnCount} คืนสินค้า
-              </Badge>
-            </div>
-            <div data-testid="flow-amount" className="text-xl sm:text-2xl font-semibold tabular-nums text-rose-600 mt-1">
-              {formatCurrency(kpi.totalRefunds)}
-            </div>
-            <div className="text-[11px] text-rose-700/90 mt-1 flex flex-wrap gap-x-2 font-medium">
-              <span>ยกเลิกบิล: {formatCurrency(kpi.voidedAmount)}</span>
-              {kpi.returnsAmount > 0 && <span>• คืนสินค้า ({kpi.returnCount}): {formatCurrency(kpi.returnsAmount)}</span>}
-              {kpi.claimRefundAmount > 0 && <span>• เคลมคืนเงิน (แสดงแยก ไม่หักจากยอดขาย): {formatCurrency(kpi.claimRefundAmount)}</span>}
-            </div>
+          <div
+            data-testid="flow-amount"
+            className={`text-2xl sm:text-[30px] font-bold tabular-nums tracking-tight leading-tight ${
+              canSeeCost && kpi.grossProfit < 0 ? "text-rose-600" : "text-emerald-700"
+            }`}
+          >
+            {formatCurrency(Math.abs(canSeeCost ? kpi.grossProfit : kpi.grossSales))}
           </div>
+          <div className="text-xs text-slate-500 flex flex-wrap items-center justify-between gap-1 border-t border-slate-100 pt-2">
+            {canSeeCost ? (
+              <>
+                <span>ต้นทุนขาย {formatCurrency(Math.max(0, kpi.cogs))}</span>
+                <span className="font-semibold text-emerald-700 tabular-nums">อัตรากำไร {kpi.profitMargin}%</span>
+              </>
+            ) : (
+              <span>ขายออกสุทธิ {kpi.totalUnitsSold.toLocaleString()} ชิ้น</span>
+            )}
+          </div>
+        </div>
 
-          {/* Step 3: Net Revenue */}
-          <div className="bg-indigo-50/60 p-3.5 rounded-xl border border-indigo-200/90 relative">
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-indigo-950 font-bold">3. รายได้สุทธิที่ได้รับจริง (Net)</span>
-              <Badge className="bg-indigo-100 text-indigo-800 border-indigo-300 text-[10px] font-bold">
-                รับจริง {kpi.completedOrdersCount} บิล
-              </Badge>
-            </div>
-            <div data-testid="flow-amount" className="text-xl sm:text-2xl font-semibold tabular-nums text-indigo-700 mt-1">
-              {formatCurrency(kpi.netRevenue)}
-            </div>
-            <p className="text-[11px] text-indigo-800/90 mt-1 font-medium">
-              ยอดเงินคงเหลือสุทธิหลังหักการคืนเงินทั้งหมดแล้ว
-            </p>
+        {/* Hero 3: Refunds & Voids */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+              <span className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border ${
+                kpi.totalRefunds > 0 ? "bg-rose-50 text-rose-600 border-rose-100" : "bg-slate-50 text-slate-500 border-slate-200"
+              }`}>
+                <RotateCcw className="h-4 w-4" />
+              </span>
+              <span>ยอดคืนเงินและยกเลิก</span>
+            </span>
+            <StatusChip tone={kpi.totalRefunds > 0 ? "danger" : "neutral"}>
+              ยกเลิก {kpi.voidedOrdersCount} · คืนของ {kpi.returnCount}
+            </StatusChip>
+          </div>
+          <div
+            data-testid="flow-amount"
+            className={`text-2xl sm:text-[30px] font-bold tabular-nums tracking-tight leading-tight ${
+              kpi.totalRefunds > 0 ? "text-rose-600" : "text-slate-800"
+            }`}
+          >
+            {formatCurrency(kpi.totalRefunds)}
+          </div>
+          <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-slate-100 pt-2">
+            <span>ยกเลิกบิล {formatCurrency(kpi.voidedAmount)}</span>
+            <span>· รับคืน {formatCurrency(kpi.returnsAmount)}</span>
+            {kpi.claimRefundAmount > 0 && <span className="text-rose-700">· เคลมคืนเงิน {formatCurrency(kpi.claimRefundAmount)}</span>}
           </div>
         </div>
       </div>
 
-      {/* ─── PRIMARY KPI CARDS ─── (net revenue / refunds are steps 3 / 2 of the banner above, not repeated here) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3" data-testid="kpi-cards">
-        {/* 1. Completed orders (Sky Theme) */}
-        <div className="bg-white px-3.5 py-2.5 rounded-xl border border-sky-200/80 shadow-2xs flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="p-1.5 bg-sky-50 text-sky-600 rounded-lg border border-sky-100 shrink-0">
-              <ShoppingCart className="w-4 h-4" />
-            </div>
+      {/* ─── 3. PRIMARY CHARTS SECTION (ABOVE THE FOLD!) ─── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        {/* Left: Sales BarChart (Hourly for Today, Daily/Monthly for Ranges) */}
+        <section className="lg:col-span-8 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-3">
             <div>
-              <span className="text-xs text-slate-500 block font-bold">ออเดอร์สำเร็จ</span>
-              <span className="text-base sm:text-lg font-semibold text-sky-700 tabular-nums tracking-tight">
-                {kpi.completedOrdersCount} <span className="text-xs font-bold text-slate-600 font-sans">บิล</span>
+              <h2 className="section-title flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-indigo-600 shrink-0" />
+                <span>{chartModel.title}</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {chartModel.isHourly ? "ดูช่วงเวลาขายดีของวันนี้ในแต่ละชั่วโมง (เวลาไทย)" : "เปรียบเทียบยอดขายสุทธิในแต่ละช่วงเวลา"}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-700">
+                <span className="h-2.5 w-2.5 rounded-xs bg-indigo-600" /> ยอดขายสุทธิ
+              </span>
+              {chartModel.hasRefunds && (
+                <span className="inline-flex items-center gap-1.5 font-semibold text-rose-600">
+                  <span className="h-2.5 w-2.5 rounded-xs bg-rose-500" /> คืน/ยกเลิก
+                </span>
+              )}
+              <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-slate-700 tabular-nums">
+                {chartModel.badge}
               </span>
             </div>
           </div>
-          <div className="text-right text-[10px] text-slate-400">
-            <div>เฉลี่ย/บิล</div>
-            <div className="tabular-nums font-bold text-sky-700">{formatCurrency(kpi.averageBasket)}</div>
+
+          <div className="h-[260px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartModel.rows} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                <XAxis
+                  dataKey="label"
+                  stroke="#64748b"
+                  fontSize={12.5}
+                  tickLine={false}
+                  axisLine={{ stroke: "#e2e8f0" }}
+                />
+                <YAxis
+                  stroke="#64748b"
+                  fontSize={12.5}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(val) => (val >= 1000 ? `${(val / 1000).toFixed(val >= 10000 ? 0 : 1)}k` : String(val))}
+                />
+                <Tooltip
+                  cursor={{ fill: "#f1f5f9" }}
+                  content={({ active, payload }) => {
+                    if (active && payload && payload.length) {
+                      const item = payload[0].payload as { fullLabel: string; netSales: number; refunds: number; orders: number };
+                      return (
+                        <div className="rounded-xl border border-slate-700 bg-slate-900 p-3 text-xs text-white shadow-xl space-y-1 min-w-[180px]">
+                          <p className="font-semibold text-slate-200 border-b border-slate-700 pb-1">{item.fullLabel}</p>
+                          <div className="flex justify-between gap-4 tabular-nums font-semibold text-sky-300">
+                            <span>ยอดขายสุทธิ</span>
+                            <span>{formatCurrency(item.netSales)}</span>
+                          </div>
+                          {item.refunds > 0 && (
+                            <div className="flex justify-between gap-4 tabular-nums text-rose-300">
+                              <span>คืน/ยกเลิก</span>
+                              <span>{formatCurrency(item.refunds)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between gap-4 tabular-nums text-slate-300 pt-0.5 border-t border-slate-800">
+                            <span>จำนวนบิลสำเร็จ</span>
+                            <span>{item.orders.toLocaleString()} บิล</span>
+                          </div>
+                        </div>
+                      );
+                    }
+                    return null;
+                  }}
+                />
+                <Bar dataKey="netSales" name="ยอดขายสุทธิ" fill="#2563eb" radius={[5, 5, 0, 0]} maxBarSize={42} isAnimationActive={false} />
+                {chartModel.hasRefunds && (
+                  <Bar dataKey="refunds" name="คืน/ยกเลิก" fill="#f43f5e" radius={[5, 5, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+                )}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        {/* Right: Payment Channels Donut + Clear Breakdown */}
+        <section className="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col justify-between">
+          <div className="border-b border-slate-100 pb-2.5 flex items-center justify-between gap-2">
+            <h2 className="section-title flex items-center gap-2">
+              <CreditCard className="h-4 w-4 text-emerald-600 shrink-0" />
+              <span>ช่องทางรับเงิน</span>
+            </h2>
+            <Link href="/reports/payments" className="text-xs font-semibold text-indigo-600 hover:underline">
+              รายละเอียด &gt;
+            </Link>
+          </div>
+
+          <div className="h-[164px] w-full flex items-center justify-center relative my-1">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={paymentChartData}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={50}
+                  outerRadius={74}
+                  paddingAngle={3}
+                  dataKey="value"
+                  isAnimationActive={false}
+                >
+                  {paymentChartData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color || COLORS[index % COLORS.length]} />
+                  ))}
+                </Pie>
+                <Tooltip
+                  formatter={(value) => [formatCurrency(Number(value)), "ยอดรับ"]}
+                  contentStyle={{
+                    backgroundColor: "#0f172a",
+                    color: "#ffffff",
+                    borderRadius: "10px",
+                    fontSize: "12.5px",
+                    border: "none",
+                    padding: "6px 10px",
+                  }}
+                />
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
+              <span className="text-xs text-slate-400 font-medium">{kpi.netRevenue < 0 ? "คืนสุทธิ" : "ยอดสุทธิ"}</span>
+              <span className="text-sm font-bold text-slate-900 tabular-nums">{formatCurrency(Math.abs(kpi.netRevenue))}</span>
+            </div>
+          </div>
+
+          <div className="space-y-2 border-t border-slate-100 pt-2.5">
+            {paymentRows.map((p) => {
+              const pct = kpi.netRevenue > 0 ? Math.max(0, Math.round((p.value / kpi.netRevenue) * 1000) / 10) : 0;
+              return (
+                <div key={p.name} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="inline-flex items-center gap-2 font-medium text-slate-700">
+                      <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
+                      <span>{p.name}</span>
+                    </span>
+                    <span className={`tabular-nums font-semibold ${p.value < 0 ? "text-rose-600" : "text-slate-900"}`}>
+                      {p.value < 0 ? `คืนสุทธิ ${formatCurrency(Math.abs(p.value))}` : formatCurrency(p.value)}{" "}
+                      <span className="font-normal text-slate-500">({pct}%)</span>
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-full rounded-full" style={{ width: `${Math.min(100, pct)}%`, backgroundColor: p.color }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+
+      {/* ─── 4. PRIMARY ACTION KPI CARDS (2 EQUAL CARDS: COMPLETED ORDERS & CREDIT DEBTORS) ─── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" data-testid="kpi-cards">
+        {/* Card 1: Completed Orders & Basket Size */}
+        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-2xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-xl bg-sky-50 text-sky-600 border border-sky-100 flex items-center justify-center shrink-0">
+              <ShoppingCart className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-semibold text-slate-500">ออเดอร์สำเร็จ</span>
+                <DeltaPill current={kpi.completedOrdersCount} previous={prevOrders} compareLabel={activeMeta.compareLabel} />
+              </div>
+              <div className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums leading-tight mt-0.5">
+                {kpi.completedOrdersCount.toLocaleString()} <span className="text-sm font-medium text-slate-500">บิล</span>
+              </div>
+            </div>
+          </div>
+          <div className="text-right shrink-0">
+            <div className="text-xs text-slate-500">เฉลี่ยต่อบิล</div>
+            <div className="text-base font-bold text-sky-700 tabular-nums">{formatCurrency(Math.max(0, kpi.averageBasket))}</div>
+            <div className="text-xs text-slate-400 tabular-nums">{kpi.totalUnitsSold.toLocaleString()} ชิ้น</div>
           </div>
         </div>
 
-        {/* 2. Credit customers (ลูกหนี้): customers / bills still owing + overdue, opens the list */}
+        {/* Card 2: Credit Customers (opens CreditCustomersDialog on click / Enter) */}
         <button
           type="button"
           data-testid="credit-card"
-          onClick={() => { setCreditOverdueOnly(false); setCreditOpen(true); }}
-          className={`bg-white px-3.5 py-2.5 rounded-xl border shadow-2xs flex items-center justify-between gap-2 text-left transition-colors group cursor-pointer outline-none focus-visible:ring-4 focus-visible:ring-amber-200 ${
-            (credit?.overdueBillCount ?? 0) > 0 ? "border-rose-300 hover:border-rose-500" : "border-amber-200/80 hover:border-amber-400"
+          onClick={() => {
+            setCreditOverdueOnly(false);
+            setCreditOpen(true);
+          }}
+          className={`rounded-2xl border bg-white px-4 py-3.5 shadow-2xs flex items-center justify-between gap-3 text-left transition-colors group cursor-pointer outline-none focus-visible:ring-4 focus-visible:ring-amber-200 ${
+            (credit?.overdueBillCount ?? 0) > 0 ? "border-rose-300 hover:border-rose-500" : "border-amber-200 hover:border-amber-400"
           }`}
           title="ดูรายชื่อลูกค้าที่ค้างชำระ"
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-1.5 bg-amber-50 text-amber-600 rounded-lg border border-amber-100 shrink-0">
-              <Users className="w-4 h-4" />
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-xl bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center shrink-0">
+              <Users className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <span className="text-xs text-slate-500 block font-bold group-hover:text-amber-800 whitespace-nowrap">ลูกค้าเงินเชื่อ</span>
-              <span className="text-base sm:text-lg font-semibold text-amber-700 tabular-nums tracking-tight" data-testid="credit-total">
+              <span className="text-xs font-semibold text-slate-500 block group-hover:text-amber-800 whitespace-nowrap">
+                ลูกค้าเงินเชื่อ
+              </span>
+              <span className="text-xl sm:text-2xl font-bold text-amber-700 tabular-nums leading-tight mt-0.5 block" data-testid="credit-total">
                 {formatCurrency(credit?.totalOutstanding ?? 0)}
               </span>
             </div>
           </div>
-          <div className="text-right text-[10px] text-slate-500 shrink-0">
+          <div className="text-right text-xs text-slate-500 shrink-0 space-y-0.5">
             <div data-testid="credit-customers">
-              <span className="font-bold text-slate-800">{(credit?.customerCount ?? 0).toLocaleString()} ราย</span> · {(credit?.billCount ?? 0).toLocaleString()} บิล
+              <span className="font-semibold text-slate-800">{(credit?.customerCount ?? 0).toLocaleString()} ราย</span> · {(credit?.billCount ?? 0).toLocaleString()} บิล
             </div>
             {(credit?.overdueBillCount ?? 0) > 0 ? (
-              <div className="font-bold text-rose-600" data-testid="credit-overdue">
+              <div className="font-semibold text-rose-600" data-testid="credit-overdue">
                 เกินกำหนด {credit!.overdueCustomerCount} ราย {formatCurrency(credit!.overdueAmount)}
               </div>
             ) : (
-              <div className="text-emerald-600 font-bold">ไม่มีเกินกำหนด</div>
+              <div className="text-emerald-700 font-semibold">ไม่มีเกินกำหนด</div>
             )}
-            <div className="font-bold text-amber-800">ดูรายชื่อ &gt;</div>
+            <div className="font-semibold text-amber-800">ดูรายชื่อ &gt;</div>
           </div>
         </button>
       </div>
 
-      {/* ─── ภาระการเงิน: overdue debtors / creditors / expenses due soon (Round B) ─── */}
-      <ObligationPanels ob={obligations} debtors={overdueDebtors} onOpenDebtors={() => { setCreditOverdueOnly(true); setCreditOpen(true); }} />
-
-      {/* ─── SECONDARY MINI-METRICS BAR ─── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs">
-        <div className="flex items-center gap-2.5 px-2">
-          <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-700 shrink-0">
-            <Package className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <span className="text-xs text-slate-500 block font-medium">สินค้าในระบบ</span>
-            <span className="tabular-nums font-bold text-slate-900 text-sm">{kpi.totalProductsCount.toLocaleString()} รายการ</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5 px-2 sm:border-l sm:border-slate-100">
-          <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600 shrink-0">
-            <DollarSign className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <span className="text-xs text-slate-500 block font-medium">มูลค่าสต็อก (ราคาทุน)</span>
-            <span className="tabular-nums font-bold text-emerald-700 text-sm">{formatCurrency(kpi.totalInventoryValue)}</span>
-            <span className="text-[10px] text-slate-400 block tabular-nums">ตามราคาขาย: {formatCurrency(kpi.totalInventoryRetailValue)}</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5 px-2 border-t sm:border-t-0 pt-2 sm:pt-0 sm:border-l sm:border-slate-100">
-          <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-600 shrink-0">
-            <Users className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <span className="text-xs text-slate-500 block font-medium">สมาชิกสะสมแต้ม</span>
-            <span className="tabular-nums font-bold text-indigo-700 text-sm">{kpi.totalCustomers.toLocaleString()} คน</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5 px-2 border-t sm:border-t-0 pt-2 sm:pt-0 sm:border-l sm:border-slate-100">
-          <div className="w-8 h-8 rounded-lg bg-rose-50 flex items-center justify-center text-rose-600 shrink-0">
-            <AlertTriangle className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <span className="text-xs text-slate-500 block font-medium">สินค้าใกล้หมด (≤ {kpi.lowStockThreshold}) / หมด</span>
-            <span className="tabular-nums font-bold text-rose-600 text-sm">{kpi.lowStockCount + kpi.outOfStockCount} รายการ</span>
-          </div>
-        </div>
-      </div>
-
-      {/* ─── CHARTS SECTION (2 Columns: Timeline & Payment Breakdown) ─── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* 1. Sales Trend Area Chart (2 Cols) */}
-        <Card className="bg-white border-slate-200 shadow-xs rounded-2xl lg:col-span-2 overflow-hidden">
-          <CardHeader className="pb-2 border-b border-slate-100 flex flex-row items-center justify-between">
-            <div>
-              <CardTitle className="text-base font-semibold text-slate-900 flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-indigo-600" />
-                <span>แนวโน้มยอดขาย & การคืนเงินตามช่วงเวลา</span>
-              </CardTitle>
-              <CardDescription className="text-xs text-slate-500">
-                กราฟแสดงยอดขายรวม ยอดคืนเงิน/ยกเลิก และยอดสุทธิในแต่ละวัน
-              </CardDescription>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="flex items-center gap-1 text-[11px] font-bold text-indigo-600">
-                <span className="w-2.5 h-2.5 rounded-full bg-indigo-600"></span> ยอดสุทธิ
-              </span>
-              <span className="flex items-center gap-1 text-[11px] font-bold text-rose-500">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-500"></span> คืนเงิน
-              </span>
-              <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-[11px] font-bold">
-                {timeFilter === "today" ? "วันนี้" : timeFilter === "7days" ? "7 วันล่าสุด" : timeFilter === "30days" ? "30 วันล่าสุด" : timeFilter === "month" ? "เดือนนี้" : "ทั้งหมด"}
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="p-4 pt-5">
-            <div className="h-[320px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={salesTimelineData} margin={{ top: 10, right: 15, left: 10, bottom: 5 }}>
-                  <defs>
-                    <linearGradient id="dashboardSalesGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#2563eb" stopOpacity={0.4} />
-                      <stop offset="95%" stopColor="#2563eb" stopOpacity={0.0} />
-                    </linearGradient>
-                    <linearGradient id="dashboardRefundGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#f43f5e" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#f43f5e" stopOpacity={0.0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis
-                    dataKey="date"
-                    stroke="#94a3b8"
-                    fontSize={13}
-                    tickLine={false}
-                    axisLine={{ stroke: "#e2e8f0" }}
-                  />
-                  <YAxis
-                    stroke="#94a3b8"
-                    fontSize={13}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(val) => (val >= 1000 ? `${(val / 1000).toFixed(0)}k` : val)}
-                  />
-                  <Tooltip
-                    content={({ active, payload, label }) => {
-                      if (active && payload && payload.length) {
-                        const dataItem = payload[0].payload;
-                        return (
-                          <div className="bg-slate-900 text-white p-3.5 rounded-xl shadow-xl text-xs space-y-1.5 border border-slate-700 min-w-[170px]">
-                            <p className="font-bold text-slate-300 border-b border-slate-700 pb-1">{label}</p>
-                            <p className="text-emerald-400 tabular-nums font-medium flex justify-between">
-                              <span>ขายรวม:</span>
-                              <span>+{formatCurrency(Number(dataItem.grossSales || 0))}</span>
-                            </p>
-                            {Number(dataItem.refunds || 0) > 0 && (
-                              <p className="text-rose-400 tabular-nums font-medium flex justify-between">
-                                <span>คืนเงิน/ยกเลิก:</span>
-                                <span>-{formatCurrency(Number(dataItem.refunds || 0))}</span>
-                              </p>
-                            )}
-                            <p className="text-indigo-300 tabular-nums font-semibold text-sm border-t border-slate-700/80 pt-1 flex justify-between">
-                              <span>ยอดสุทธิ:</span>
-                              <span>{formatCurrency(Number(dataItem.netSales || 0))}</span>
-                            </p>
-                            <p className="text-sky-300 font-medium text-[11px] pt-0.5">
-                              ออเดอร์สำเร็จ: {dataItem.orders} บิล
-                            </p>
-                          </div>
-                        );
-                      }
-                      return null;
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="netSales"
-                    name="ยอดขายสุทธิ (฿)"
-                    stroke="#2563eb"
-                    strokeWidth={3}
-                    fillOpacity={1}
-                    fill="url(#dashboardSalesGradient)"
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="refunds"
-                    name="ยอดคืนเงิน (฿)"
-                    stroke="#f43f5e"
-                    strokeWidth={2}
-                    fillOpacity={1}
-                    fill="url(#dashboardRefundGradient)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* 2. Payment Method Distribution Donut Chart (1 Col) */}
-        <Card className="bg-white border-slate-200 shadow-xs rounded-2xl overflow-hidden flex flex-col justify-between">
-          <CardHeader className="pb-2 border-b border-slate-100">
-            <CardTitle className="text-base font-semibold text-slate-900 flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-emerald-600" />
-              <span>สัดส่วนช่องทางชำระเงิน</span>
-            </CardTitle>
-            <CardDescription className="text-xs text-slate-500">
-              ยอดเงินที่ได้รับจำแนกตามช่องทาง
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="p-4 flex-1 flex flex-col items-center justify-center">
-            <div className="h-[220px] w-full flex items-center justify-center relative">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={paymentChartData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={60}
-                    outerRadius={88}
-                    paddingAngle={4}
-                    dataKey="value"
-                  >
-                    {paymentChartData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color || COLORS[index % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value) => [formatCurrency(Number(value)), "ยอดรวม"]}
-                    contentStyle={{
-                      backgroundColor: "#0f172a",
-                      color: "#ffffff",
-                      borderRadius: "12px",
-                      fontSize: "13px",
-                      fontWeight: "bold",
-                      border: "none",
-                      padding: "8px 12px",
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-
-              {/* Center Total Text */}
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
-                <span className="text-xs font-bold text-slate-400">รายได้สุทธิ</span>
-                <span className="text-sm font-semibold text-slate-900 tabular-nums tracking-tight mt-0.5">
-                  {formatCurrency(kpi.netRevenue)}
-                </span>
-              </div>
-            </div>
-
-            {/* Custom Payment Legend */}
-            <div className="w-full space-y-2 pt-3 border-t border-slate-100">
-              {paymentChartData.map((p, idx) => {
-                const percent = kpi.netRevenue > 0 ? ((p.value / kpi.netRevenue) * 100).toFixed(1) : "0";
-                return (
-                  <div key={idx} className="flex justify-between items-center text-xs">
-                    <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
-                      <span className="text-slate-700 font-semibold">{p.name}</span>
-                    </div>
-                    <div className="tabular-nums font-bold text-slate-900 flex items-center gap-1.5">
-                      <span>{formatCurrency(p.value)}</span>
-                      <span className="text-xs text-slate-500 font-medium font-sans">({percent}%)</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* ─── LOWER SECTION: TOP SELLING PRODUCTS & LIVE RECENT ACTIVITY ─── */}
+      {/* ─── 5. TOP 5 PRODUCTS & RECENT BILLS ─── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* 1. Top 5 Best Selling Products */}
-        <Card className="bg-white border-slate-200 shadow-xs rounded-2xl overflow-hidden">
-          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+        {/* Top 5 Best Selling Products */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-3">
             <div>
-              <CardTitle className="text-base font-semibold text-slate-900 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-500" />
-                <span>สินค้าขายดี 5 อันดับแรก (Top Selling)</span>
-              </CardTitle>
-              <CardDescription className="text-xs text-slate-500">
-                เรียงตามมูลค่ายอดขายรวมสุทธิ
-              </CardDescription>
+              <h2 className="section-title flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-amber-500 shrink-0" />
+                <span>สินค้าขายดี 5 อันดับ</span>
+              </h2>
+              <p className="text-xs text-slate-500">เรียงตามยอดขายสุทธิในช่วงเวลาที่เลือก</p>
             </div>
-            <Link href="/products" className="text-xs font-bold text-indigo-600 hover:underline">
-              ดูสินค้าทั้งหมด
+            <Link href="/reports/bestsellers" className="text-xs font-semibold text-indigo-600 hover:underline flex items-center gap-0.5">
+              <span>ดูอันดับทั้งหมด</span>
+              <ChevronRight className="h-3.5 w-3.5" />
             </Link>
-          </CardHeader>
-          <CardContent className="p-4 space-y-3">
+          </div>
+
+          <div className="space-y-3 flex-1">
             {topProductsData.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-400 bg-slate-50 rounded-xl">
-                ยังไม่มีข้อมูลการขายสินค้าในช่วงเวลานี้
+              <div className="py-10 text-center text-sm text-subtle bg-slate-50/70 rounded-xl">
+                ยังไม่มีรายการขายสินค้าในช่วงเวลานี้
               </div>
             ) : (
               topProductsData.map((prod, idx) => {
                 const maxRevenue = topProductsData[0]?.revenue || 1;
                 const percent = Math.min(100, Math.round((prod.revenue / maxRevenue) * 100));
-
                 return (
-                  <div key={idx} className="space-y-1">
-                    <div className="flex justify-between items-center text-xs">
-                      <div className="flex items-center gap-2 font-bold text-slate-900 truncate max-w-[65%] text-sm">
+                  <div key={prod.sku || prod.name || idx} className="space-y-1.5">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <span
-                          className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0 ${
+                          className={`h-6 w-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
                             idx === 0
-                              ? "bg-amber-500"
+                              ? "bg-amber-100 text-amber-800"
                               : idx === 1
-                              ? "bg-slate-400"
-                              : idx === 2
-                              ? "bg-amber-700"
-                              : "bg-slate-300 text-slate-700"
+                                ? "bg-slate-200 text-slate-800"
+                                : idx === 2
+                                  ? "bg-orange-100 text-orange-800"
+                                  : "bg-slate-100 text-slate-600"
                           }`}
                         >
                           {idx + 1}
                         </span>
-                        <span className="truncate">{prod.name}</span>
-                        {prod.sku && (
-                          <span className="text-xs text-slate-400 tabular-nums hidden sm:inline font-normal">
-                            ({prod.sku})
-                          </span>
-                        )}
+                        <span className="truncate font-medium text-slate-900 text-sm" title={prod.name}>
+                          {prod.name}
+                        </span>
                       </div>
-
-                      <div className="text-right">
-                        <span className="tabular-nums font-semibold text-slate-900 text-sm">
-                          {formatCurrency(prod.revenue)}
-                        </span>
-                        <span className="text-xs text-slate-500 block font-medium">
-                          {prod.quantity} ชิ้น
-                        </span>
+                      <div className="text-right shrink-0 tabular-nums">
+                        <span className="font-bold text-slate-900 text-sm">{formatCurrency(prod.revenue)}</span>
+                        <span className="text-xs text-slate-500 ml-2">({prod.quantity.toLocaleString()} ชิ้น)</span>
                       </div>
                     </div>
-
-                    {/* Progress Bar */}
-                    <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                      <div
-                        className="h-full bg-indigo-600 rounded-full transition-all duration-500"
-                        style={{ width: `${percent}%` }}
-                      />
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div className="h-full rounded-full bg-indigo-600" style={{ width: `${percent}%` }} />
                     </div>
                   </div>
                 );
               })
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
 
-        {/* 2. Recent Live Orders Feed */}
-        <Card className="bg-white border-slate-200 shadow-xs rounded-2xl overflow-hidden">
-          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+        {/* Recent Bills (Customer -> Amount -> Date/Time first, matching bill-history-priority) */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-3">
             <div>
-              <CardTitle className="text-base font-semibold text-slate-900 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-sky-600" />
-                <span>ออเดอร์ล่าสุด (Recent Orders)</span>
-              </CardTitle>
-              <CardDescription className="text-xs text-slate-500">
-                รายการขายล่าสุดในระบบหน้าร้าน
-              </CardDescription>
+              <h2 className="section-title flex items-center gap-2">
+                <Clock className="h-4 w-4 text-sky-600 shrink-0" />
+                <span>บิลขายล่าสุด</span>
+              </h2>
+              <p className="text-xs text-slate-500">รายการขายล่าสุดที่บันทึกเข้าระบบ</p>
             </div>
-            <Link href="/orders" className="text-xs font-bold text-indigo-600 hover:underline flex items-center gap-0.5">
-              <span>ไปที่หน้ารายการออเดอร์</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+            <Link href="/orders" className="text-xs font-semibold text-indigo-600 hover:underline flex items-center gap-0.5">
+              <span>ดูประวัติบิลทั้งหมด</span>
+              <ChevronRight className="h-3.5 w-3.5" />
             </Link>
-          </CardHeader>
-          <CardContent className="p-4 space-y-2">
+          </div>
+
+          <div className="space-y-2 flex-1">
             {recentOrders.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-400 bg-slate-50 rounded-xl">
-                ยังไม่มีรายการออเดอร์ในระบบ
+              <div className="py-10 text-center text-sm text-subtle bg-slate-50/70 rounded-xl">
+                ยังไม่มีบิลขายในระบบ
               </div>
             ) : (
               recentOrders.map((ord, idx) => {
                 const isVoid = ord.status === "VOIDED" || ord.status === "CANCELLED";
-                const isCredit =
-                  Array.isArray(ord.payments) &&
-                  ord.payments.some((p) => p.method === "CREDIT_DEBT");
-
+                const isCredit = Array.isArray(ord.payments) && ord.payments.some((p) => p.method === "CREDIT_DEBT");
+                const custName = orderCustomerName(ord) || "ลูกค้าทั่วไป";
                 return (
                   <div
                     key={ord.id || ord.orderNumber || idx}
-                    className="p-2.5 rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-slate-100/80 transition-colors flex items-center justify-between gap-3 text-xs"
+                    className="px-3 py-2.5 rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-slate-100/70 transition-colors flex items-center justify-between gap-3"
                   >
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="tabular-nums font-bold text-indigo-600 text-sm">
-                          {ord.orderNumber}
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-slate-900 text-sm truncate max-w-[240px]" title={custName}>
+                          {custName}
                         </span>
-                        {isVoid ? (
-                          <Badge className="bg-rose-100 text-rose-700 border-rose-300 text-xs py-0.5 font-bold line-through">
-                            ยกเลิก/คืนเงิน
-                          </Badge>
-                        ) : isCredit ? (
-                          <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-xs py-0.5 font-bold">
-                            เงินเชื่อ
-                          </Badge>
-                        ) : (
-                          <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-xs py-0.5 font-bold">
-                            สำเร็จ
-                          </Badge>
-                        )}
+                        <StatusChip tone={isVoid ? "danger" : isCredit ? "warning" : "success"}>
+                          {isVoid ? "ยกเลิก" : isCredit ? "เงินเชื่อ" : "สำเร็จ"}
+                        </StatusChip>
                       </div>
-
-                      <div className="text-xs text-slate-500 truncate flex items-center gap-2 font-medium">
-                        <span>{orderCustomerName(ord) || "ลูกค้าทั่วไป"}</span>
-                        <span>•</span>
+                      <div className="text-xs text-slate-500 flex items-center gap-2 flex-wrap">
                         <span>{formatListDateTime(ord.createdAt)} น.</span>
+                        <span>·</span>
+                        <span className="doc-no text-slate-400">{ord.orderNumber}</span>
                       </div>
                     </div>
 
                     <div className="text-right shrink-0">
-                      <span className={`tabular-nums font-semibold text-sm block ${isVoid ? "text-slate-400 line-through" : "text-slate-900"}`}>
+                      <span className={`tabular-nums font-bold text-base block ${isVoid ? "text-slate-400 line-through" : "text-slate-900"}`}>
                         {formatCurrency(ord.totalAmount || ord.total || 0)}
                       </span>
-                      <span className="text-xs text-slate-400">
-                        {ord.itemCount ?? ord.items?.length ?? 0} รายการ
-                      </span>
+                      <span className="text-xs text-slate-400">{ord.itemCount ?? ord.items?.length ?? 0} รายการ</span>
                     </div>
                   </div>
                 );
               })
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       </div>
 
-      <CreditCustomersDialog open={creditOpen} onOpenChange={setCreditOpen} summary={credit} initialOverdueOnly={creditOverdueOnly} />
+      {/* ─── 6. STORE INVENTORY & MEMBER SNAPSHOT (4 CLEAN STAT TILES) ─── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+        <Link href="/products" className="stat-tile hover:border-slate-300 transition-colors">
+          <div className="flex items-center gap-2">
+            <div className="stat-tile-icon">
+              <Package className="h-4 w-4" />
+            </div>
+            <span className="stat-tile-label">สินค้าที่เปิดขาย:</span>
+          </div>
+          <span className="stat-tile-value">
+            {kpi.totalProductsCount.toLocaleString()} <span className="stat-tile-unit">รายการ</span>
+          </span>
+        </Link>
+
+        <Link href="/reports/inventory" className="stat-tile hover:border-slate-300 transition-colors">
+          <div className="flex items-center gap-2">
+            <div className="stat-tile-icon">
+              <Boxes className="h-4 w-4" />
+            </div>
+            <span className="stat-tile-label">{canSeeCost ? "มูลค่าสต็อก (ทุน):" : "มูลค่าสต็อก (ปลีก):"}</span>
+          </div>
+          <span className="stat-tile-value">
+            {formatCurrency(canSeeCost ? kpi.totalInventoryValue : kpi.totalInventoryRetailValue)}
+          </span>
+        </Link>
+
+        <Link href="/inventory" className="stat-tile hover:border-slate-300 transition-colors">
+          <div className="flex items-center gap-2">
+            <div className="stat-tile-icon">
+              <AlertTriangle className="h-4 w-4" />
+            </div>
+            <span className="stat-tile-label">สต็อกใกล้หมด / หมด:</span>
+          </div>
+          <span className={`stat-tile-value ${kpi.lowStockCount + kpi.outOfStockCount > 0 ? "is-danger" : ""}`}>
+            {(kpi.lowStockCount + kpi.outOfStockCount).toLocaleString()} <span className="stat-tile-unit">รายการ</span>
+          </span>
+        </Link>
+
+        <Link href="/customers" className="stat-tile hover:border-slate-300 transition-colors">
+          <div className="flex items-center gap-2">
+            <div className="stat-tile-icon">
+              <Users className="h-4 w-4" />
+            </div>
+            <span className="stat-tile-label">สมาชิกทั้งหมด:</span>
+          </div>
+          <span className="stat-tile-value">
+            {kpi.totalCustomers.toLocaleString()} <span className="stat-tile-unit">คน</span>
+          </span>
+        </Link>
+      </div>
+
+      {/* ─── 7. FINANCIAL OBLIGATIONS TO FOLLOW UP (DEBTORS / CREDITORS / UPCOMING EXPENSES) ─── */}
+      <ObligationPanels
+        ob={obligations}
+        debtors={overdueDebtors}
+        onOpenDebtors={() => {
+          setCreditOverdueOnly(true);
+          setCreditOpen(true);
+        }}
+      />
+
+      <CreditCustomersDialog
+        open={creditOpen}
+        onOpenChange={setCreditOpen}
+        summary={credit}
+        initialOverdueOnly={creditOverdueOnly}
+      />
     </div>
   );
 }

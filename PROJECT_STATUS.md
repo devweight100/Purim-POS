@@ -533,6 +533,23 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Found while taking the screenshots: in the quotation / back-office order editor, focus went to the page behind after a product or member was picked (F2 / Ctrl+S stopped working until a click); the pickers now give focus back to the editor (`finalFocus`) and the product picker starts each opening with an empty search (e2e 71 checks the focus).
 - Verified: frontend tsc clean; eslint 0 errors (75 warnings, as before); vitest 81 files / 576 tests; full Playwright suite 248 passed, 3 skipped, 0 failed (fresh DB, after the layout fixes; specs 13 / 21 / 27 / 64 / 65 / 71 re-run after the last changes — 13 BUG-08 and 15 QR need earlier specs' data and pass in the full run); backend build, jest 273/273, backend e2e 200/200, `prisma migrate diff` empty, desktop `npm test`; server installer compiled with makensis (new icon). BEFORE (e54bb8f) / AFTER screenshots at 1366x768, 1920x1080, 1093x614 checked (not committed). Known, unchanged: the cart row icon buttons on the POS list screen are 4 px apart (`PosListLayout` row actions), the e2e spacing checks are scoped around them. The POS list bottom bar has 2 px left at 1093x614 with the longest held-bill label ("บิลพัก · ออนไลน์ 99"), about 70 px with the usual one.
 
+## 2026-12-13 Round 1: Dashboard clarity redesign & Reports Tabs 1–6 upgrades (docs/dashboard-and-reports-round1.md)
+
+- Owner direction: execute report improvements in rounds ("ทำเป็นรอบโอเค"), permanently skip formal tax submission reports ("ไม่ได้ส่งรายงานภาษีเลย"), and redesign `/dashboard` around big summary numbers and clear charts above the fold ("เน้นเป็นข้อมูลสรุป กราฟ เลขชัดๆ").
+- **Dashboard (`/dashboard` + `GET /api/reports/dashboard`)**:
+  - 3 big hero summary cards (`รายได้สุทธิ`, `กำไรขั้นต้น` / `ยอดขายรวมก่อนหัก`, `ยอดคืนเงินและยกเลิก`) with `%` period-over-period `DeltaPill`s (`compare=1`, `previous.grossProfit`).
+  - Above-the-fold smart `BarChart` (Bangkok **hourly** bars `07:00`–`21:00` + peak hour badge on `วันนี้` instead of a 1-dot `AreaChart`; daily/monthly bars + average badge on multi-day ranges, using back-office blue `#2563eb`) + Payment Channels Donut & progress bars (`คืนสุทธิ ฿...` when channel refunds exceed sales, never `-฿...`).
+  - Preserved 2 equal action cards (`ออเดอร์สำเร็จ`, `ลูกค้าเงินเชื่อ` opening `CreditCustomersDialog`), Top 5 products, customer-first recent bills, 4 clickable `.stat-tile`s, and `ObligationPanels`.
+  - Enforced `canViewCost` masking on `GET /api/reports/dashboard` (`cogs`, `grossProfit`, `grossProfitInclVat`, `previous.grossProfit`, `stockCostValue`, `topProducts.cost`).
+- **Reports (`/reports/*` + `GET /api/reports/tabs` + `POST /api/exports/report`)**:
+  - Fixed hardcoded `'ทั่วไป'` supplier bug on Tab 3 (`inventoryCte` now resolves real suppliers via `productSupplierCte` from `backend/src/claims/claim-supplier.ts`, falling back to `'ไม่ระบุผู้จำหน่าย'`).
+  - Fixed `VIEW_COST` leakage in `salesTabSql`, `bestSellersSql`, `inventoryCte` / `inventoryTabSql`, and hid cost/profit cards, columns, sorts, and export columns when `!canViewCost`.
+  - Replaced misleading date-range buttons on Tab 3 (`inventory`) with a live FIFO snapshot banner (`inventory-snapshot-banner`).
+  - Added `reportFilterOptionsSql` + `SearchableSelect` category/supplier filters (`categoryId`, `supplierId`), `sort=margin` (`% กำไร`) on Tab 2, sort buttons on Tabs 2 & 5, supplier search on Tab 6, `filteredTotals` + `<tfoot>` summary rows across all tables, `salesPrevious` period comparison badges on Tab 1, drill-down links (`/orders?startDate=&endDate=`, `/inventory?product=&open=card`, `/debts?...`, `/payables`, `/purchase-orders`, `/claim-inventory`, `/shifts`), and `@media print` report header/sidebar hiding.
+  - Added `paymentDetailsSql` on Tab 4 (`payments-bank-breakdown` per-bank QR/transfer reconciliation + `payments-shift-list` per-shift cash discrepancy table), and forwarded filter/sort params + per-bank rows in `exports.service.ts`.
+- **No schema migration, no `desktop/` changes** in Round 1 (server update only; client PCs do not need a desktop reinstall for Round 1 itself).
+- **Verified**: `shared` tsc, `backend` tsc + jest 48/48 (273) + e2e 2/2 (fresh DB, incl. parity with real resolved suppliers + Round 1 filter/margin/paymentDetails/`VIEW_COST` suite), `frontend` tsc + eslint 0 errors + vitest + next build + Playwright full suite (incl. new `72-dashboard-reports-round1.spec.ts`), `desktop` test 35/35, and before/after screenshots across `1366×768`, `1920×1080`, `1093×614` (`deviceScaleFactor: 2`, zero horizontal overflow).
+
 ## Production Readiness Work In Progress
 
 ### Product Data

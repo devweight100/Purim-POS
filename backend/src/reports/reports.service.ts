@@ -6,7 +6,7 @@ import { grossPerUnit, unitFactorOf } from '../../../shared/src/po-calc';
 import { addDays, bangkokDayKey, bangkokDayStart, bangkokStartOfDay, bangkokStartOfMonth, dateRangeFilter, DAY_MS } from '../common/bangkok-date';
 import { DateRange, paymentChannels, previousPeriod, salesTotals, sqlRange } from './sales-math';
 import { round2 } from '../../../shared/src/money';
-import { REPORT_TIME_RANGES, reportRangeBounds, type ReportTimeRange } from '../../../shared/src/bangkok-date';
+import { bangkokDate, bangkokParts, REPORT_TIME_RANGES, reportRangeBounds, type ReportTimeRange } from '../../../shared/src/bangkok-date';
 import { quantitiesToNumbers } from '../common/qty';
 import { canViewCost } from '../products/cost-visibility';
 import { ClaimsService } from '../claims/claims.service';
@@ -20,8 +20,10 @@ import {
   inventorySnapshotSql,
   inventoryTabSql,
   parseListQuery,
+  paymentDetailsSql,
   paymentsTabSql,
   REPORT_MAX_ROWS,
+  reportFilterOptionsSql,
   salesTabSql,
 } from './report-sql';
 import { ORDER_ITEMS_IN_BILL_ORDER } from '../orders/order-item-order';
@@ -96,14 +98,15 @@ export class ReportsService {
    * Server-side aggregate for the dashboard page: no row limits, returns netted, Bangkok days,
    * one low-stock threshold. Legacy fields (todaySales, monthSales, salesChart ...) kept.
    */
-  async getDashboard(q: { range?: string; startDate?: string; endDate?: string; top?: string; compare?: string } = {}) {
+  async getDashboard(q: { range?: string; startDate?: string; endDate?: string; top?: string; compare?: string } = {}, user?: any) {
+    const canSeeCost = user ? canViewCost(user) : true;
     const period = this.dashboardPeriod(q);
-    // optional (mobile summary /m): top=N products (default 5, max 50), compare=1 adds the previous period
+    // optional (mobile summary /m & dashboard): top=N products (default 5, max 50), compare=1 adds the previous period
     const topParsed = parseInt(String(q.top ?? ''), 10);
     const topN = Number.isFinite(topParsed) && topParsed > 0 ? Math.min(topParsed, 50) : 5;
     const prevRange = q.compare === '1' || q.compare === 'true' ? previousPeriod(period.range, period.from, period.to) : null;
     const today = bangkokStartOfDay();
-    const [sales, channels, todayTotals, monthTotals, inventory, debt, customers, recent] = await Promise.all([
+    const [sales, channels, todayTotals, monthTotals, rawInventory, debt, customers, recent] = await Promise.all([
       salesTotals(this.prisma, period.filter),
       paymentChannels(this.prisma, period.filter),
       salesTotals(this.prisma, { gte: today }),
@@ -120,6 +123,7 @@ export class ReportsService {
         },
       }),
     ]);
+    const inventory = canSeeCost ? rawInventory : { ...rawInventory, stockCostValue: 0 };
 
     // ── timeline: one bucket per Bangkok day (per month when the range is longer than 92 days)
     const day = Prisma.sql`((o.created_at + interval '7 hours')::date)`;
@@ -172,7 +176,7 @@ export class ReportsService {
     }
 
     // ── previous period of the same length (compare=1)
-    let previous: { from: string; to: string; netSales: number; completedCount: number; averageBasket: number; returnsAmount: number } | null = null;
+    let previous: { from: string; to: string; netSales: number; completedCount: number; averageBasket: number; returnsAmount: number; grossProfit: number } | null = null;
     if (prevRange) {
       const p = await salesTotals(this.prisma, prevRange);
       previous = {
@@ -182,6 +186,7 @@ export class ReportsService {
         completedCount: p.completedCount,
         averageBasket: p.completedCount > 0 ? round2(p.netSales / p.completedCount) : 0,
         returnsAmount: p.returns.amount,
+        grossProfit: canSeeCost ? round2(p.netSales - p.cogs) : 0,
       };
     }
 
@@ -211,13 +216,31 @@ export class ReportsService {
     const topProducts = topRows
       .filter((r) => Number(r.qty) > 0 || Number(r.revenue) > 0)
       .slice(0, topN)
-      .map((r) => ({ productId: r.product_id, name: r.name, sku: r.sku, quantity: Number(r.qty), revenue: round2(Number(r.revenue)), cost: round2(Number(r.cost)) }));
+      .map((r) => ({
+        productId: r.product_id,
+        name: r.name,
+        sku: r.sku,
+        quantity: Number(r.qty),
+        revenue: round2(Number(r.revenue)),
+        cost: canSeeCost ? round2(Number(r.cost)) : 0,
+      }));
 
     const ch = (k: string) => round2(channels[k]?.amount || 0);
+    const maskedSales = canSeeCost
+      ? sales
+      : {
+          ...sales,
+          billsCogs: 0,
+          cogs: 0,
+          grossProfit: 0,
+          returns: { ...sales.returns, cogs: 0 },
+        };
     return {
+      canViewCost: canSeeCost,
       period: { range: period.range, from: period.from ? period.from.toISOString() : null, to: period.to.toISOString(), timezone: 'Asia/Bangkok', bucket: monthly ? 'month' : 'day' },
       sales: {
-        ...sales,
+        ...maskedSales,
+        grossProfitInclVat: canSeeCost ? round2(sales.netSales - sales.cogs) : 0,
         returnsAmount: sales.returns.amount,
         returnCount: sales.returns.count,
         unitsSoldNet: sales.unitsSold - sales.returns.units,
@@ -366,7 +389,23 @@ export class ReportsService {
    * sort (bestsellers: quantity | revenue | profit; customers: spent | debt | orders | name),
    * list (inventory: all | deadstock | lowstock). Totals and counts always cover everything.
    */
-  async getReportTabs(q: { range?: string; start?: string; end?: string; tab?: string; page?: string; limit?: string; q?: string; sort?: string; list?: string }, user?: any) {
+  async getReportTabs(
+    q: {
+      range?: string;
+      start?: string;
+      end?: string;
+      tab?: string;
+      page?: string;
+      limit?: string;
+      q?: string;
+      sort?: string;
+      list?: string;
+      categoryId?: string;
+      supplierId?: string;
+    },
+    user?: any,
+  ) {
+    const canSeeCost = user ? canViewCost(user) : true;
     const timeRange = (q.range || '30days') as ReportTimeRange;
     if (!REPORT_TIME_RANGES.includes(timeRange)) throw new BadRequestException(`ช่วงเวลาไม่ถูกต้อง (${REPORT_TIME_RANGES.join(', ')})`);
     const customStart = timeRange === 'custom' ? q.start || undefined : undefined;
@@ -377,7 +416,7 @@ export class ReportsService {
     if (tabs.some((t) => !REPORT_TABS.includes(t))) throw new BadRequestException(`tab ไม่ถูกต้อง (${REPORT_TABS.join(', ')})`);
     const want = (t: ReportTab) => tabs.includes(t);
     const single = tabs.length === 1;
-    // sort / list belong to one tab: with several tabs in one answer only page, limit and q apply
+    // sort / list / categoryId / supplierId belong to one tab: with several tabs in one answer only page, limit and q apply
     const lq = parseListQuery(single ? q : { page: q.page, limit: q.limit, q: q.q });
 
     const now = Date.now();
@@ -390,7 +429,25 @@ export class ReportsService {
       return isNaN(t) || (t >= start && t < end);
     };
 
+    const prevRange: DateRange = (() => {
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return undefined;
+      if (timeRange === 'today') return previousPeriod('today', new Date(start), new Date(Math.min(end, now))) ?? undefined;
+      if (timeRange === 'thisMonth') return previousPeriod('month', new Date(start), new Date(Math.min(end, now))) ?? undefined;
+      if (timeRange === 'lastMonth') {
+        const { year, month } = bangkokParts(start - 1);
+        return { gte: new Date(bangkokDate(year, month, 1)), lt: new Date(start) };
+      }
+      if (timeRange === 'thisYear') {
+        const { year } = bangkokParts(start);
+        const pf = bangkokDate(year - 1, 0, 1);
+        return { gte: new Date(pf), lt: new Date(Math.min(pf + (Math.min(end, now) - start), start)) };
+      }
+      const span = end - start;
+      return { gte: new Date(start - span), lt: new Date(start) };
+    })();
+
     const out: Record<string, any> = {
+      canViewCost: canSeeCost,
       period: {
         range: timeRange,
         start: Number.isFinite(start) ? new Date(start).toISOString() : null,
@@ -403,18 +460,47 @@ export class ReportsService {
     const jobs: Promise<void>[] = [];
     if (want('sales')) {
       jobs.push((async () => {
-        const [s, claim] = await Promise.all([salesTabSql(db, range), claimAccountingSql(db, range, true)]);
+        const [s, claim, prev] = await Promise.all([
+          salesTabSql(db, range, canSeeCost),
+          claimAccountingSql(db, range, true),
+          prevRange ? salesTabSql(db, prevRange, canSeeCost) : Promise.resolve(null),
+        ]);
         out.sales = s.sales;
-        out.claimsAndVat = { ...claim, claimNetCost: claim.replacementCost + claim.refundsPaid - claim.supplierRecovery, ...s.vat };
+        const replacementCost = canSeeCost ? claim.replacementCost : 0;
+        const claimNetCost = canSeeCost ? claim.replacementCost + claim.refundsPaid - claim.supplierRecovery : 0;
+        out.claimsAndVat = {
+          ...claim,
+          replacementCost,
+          claimNetCost,
+          ...s.vat,
+        };
+        out.salesPrevious = prev
+          ? {
+              totalOrders: prev.sales.totalOrders,
+              totalNetSales: prev.sales.totalNetSales,
+              totalGrossProfit: prev.sales.totalGrossProfit,
+              overallMargin: prev.sales.overallMargin,
+            }
+          : null;
       })());
     }
-    if (want('bestsellers')) jobs.push(bestSellersSql(db, range, lq).then((r) => { out.bestsellers = r; }));
+    if (want('bestsellers')) jobs.push(bestSellersSql(db, range, lq, canSeeCost).then((r) => { out.bestsellers = r; }));
     if (want('inventory')) {
       jobs.push((async () => {
-        out.inventory = await inventoryTabSql(db, { threshold: await this.lowStockThreshold(), canSeeCost: canViewCost(user), now }, lq);
+        out.inventory = await inventoryTabSql(db, { threshold: await this.lowStockThreshold(), canSeeCost, now }, lq);
       })());
     }
-    if (want('payments')) jobs.push(paymentsTabSql(db, range).then((r) => { out.payments = r; }));
+    if (want('bestsellers') || want('inventory')) {
+      jobs.push(reportFilterOptionsSql(db).then((r) => { out.filterOptions = r; }));
+    }
+    if (want('payments')) {
+      jobs.push(
+        Promise.all([paymentsTabSql(db, range), paymentDetailsSql(db, range)]).then(([r, details]) => {
+          out.payments = r;
+          out.paymentDetails = details;
+        }),
+      );
+    }
     if (want('customers')) jobs.push(customersTabSql(db, range, now, lq).then((r) => { out.customers = r; }));
     if (want('purchases')) {
       jobs.push((async () => {

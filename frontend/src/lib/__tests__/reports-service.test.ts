@@ -13,6 +13,14 @@ describe('reportTabsQuery', () => {
     expect(reportTabsQuery({ range: 'custom', start: '2026-01-01', end: '2026-01-31' })).toBe('range=custom&start=2026-01-01&end=2026-01-31');
     expect(reportTabsQuery({ range: 'today', start: '2026-01-01' })).toBe('range=today');
   });
+  it('includes sort, categoryId, and supplierId only when non-empty', () => {
+    expect(reportTabsQuery({ range: '7days', tab: 'bestsellers', sort: 'margin', categoryId: 'cat-1' })).toBe(
+      'range=7days&tab=bestsellers&sort=margin&categoryId=cat-1',
+    );
+    expect(reportTabsQuery({ range: 'all', tab: 'inventory', categoryId: '  ', supplierId: '__unknown__' })).toBe(
+      'range=all&tab=inventory&supplierId=__unknown__',
+    );
+  });
 });
 
 describe('collectAllPages (export fetches every page)', () => {

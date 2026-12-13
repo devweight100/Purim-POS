@@ -47,9 +47,21 @@ export default function OrdersPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusTab, setStatusTab] = useState<"all" | "completed" | "voided">("all");
-  // opens on today (Bangkok); presets / dates change it (docs/round-shift-today-bundle-replace.md)
-  const [startDate, setStartDate] = useState(() => todayKey());
-  const [endDate, setEndDate] = useState(() => todayKey());
+  // opens on today (Bangkok), or on a specific date drilled down from /reports/sales (?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD)
+  const [startDate, setStartDate] = useState(() => {
+    if (typeof window !== "undefined") {
+      const v = new URLSearchParams(window.location.search).get("startDate");
+      if (v && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+    }
+    return todayKey();
+  });
+  const [endDate, setEndDate] = useState(() => {
+    if (typeof window !== "undefined") {
+      const v = new URLSearchParams(window.location.search).get("endDate");
+      if (v && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+    }
+    return todayKey();
+  });
   const [isSyncingAll, setIsSyncingAll] = useState(false);
 
   // Pagination

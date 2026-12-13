@@ -536,12 +536,16 @@ export function calculateInventoryValuationReport(
       lowStockCount += 1;
     }
 
+    const entrySupplier = Array.isArray(p.supplierEntries)
+      ? (p.supplierEntries.find((s: any) => s.isPreferred && s.supplierName) || p.supplierEntries.find((s: any) => s.supplierName))?.supplierName
+      : undefined;
+
     return {
       id: p.id,
       name: p.name,
       sku: p.sku || '-',
       category: extractCategoryName(p.category),
-      supplierName: p.supplierName || (typeof p.supplier === 'object' ? p.supplier?.name : p.supplier) || 'ทั่วไป',
+      supplierName: p.supplierName || entrySupplier || (typeof p.supplier === 'object' ? p.supplier?.name : p.supplier) || 'ไม่ระบุผู้จำหน่าย',
       stock,
       unitName: p.unit || p.unitName || p.units?.[0]?.unitName || p.units?.[0]?.name || 'ชิ้น',
       costPrice: cost,

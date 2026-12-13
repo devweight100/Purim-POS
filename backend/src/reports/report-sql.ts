@@ -20,6 +20,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { round2n as round2 } from '../../../shared/src/money';
+import { productSupplierCte, UNKNOWN_SUPPLIER_ID, UNKNOWN_SUPPLIER_NAME } from '../claims/claim-supplier';
 import { DateRange, sqlRange } from './sales-math';
 
 type Db = { $queryRaw: <T = unknown>(query: Prisma.Sql) => Promise<T> };
@@ -42,9 +43,25 @@ export function assertRowLimit(count: number, what: string, max = REPORT_MAX_ROW
 // ─── paging of the long lists ───
 export const REPORT_PAGE_DEFAULT = 50;
 export const REPORT_PAGE_MAX = 500;
-export interface ListQuery { page: number; limit: number; q: string; sort: string; list: string }
+export interface ListQuery {
+  page: number;
+  limit: number;
+  q: string;
+  sort: string;
+  list: string;
+  categoryId: string;
+  supplierId: string;
+}
 
-export function parseListQuery(q: { page?: string; limit?: string; q?: string; sort?: string; list?: string }): ListQuery {
+export function parseListQuery(q: {
+  page?: string;
+  limit?: string;
+  q?: string;
+  sort?: string;
+  list?: string;
+  categoryId?: string;
+  supplierId?: string;
+}): ListQuery {
   const int = (v: string | undefined, name: string, def: number, max: number) => {
     if (v === undefined || v === '') return def;
     const n = Number(v);
@@ -57,6 +74,8 @@ export function parseListQuery(q: { page?: string; limit?: string; q?: string; s
     q: String(q.q ?? '').trim().slice(0, 100),
     sort: String(q.sort ?? '').trim(),
     list: String(q.list ?? '').trim(),
+    categoryId: String(q.categoryId ?? '').trim().slice(0, 64),
+    supplierId: String(q.supplierId ?? '').trim().slice(0, 64),
   };
 }
 
@@ -73,7 +92,7 @@ const jsonNum = (v: Prisma.Sql) => Prisma.sql`(CASE
   ELSE 0 END)`;
 
 // ─── 1. Sales & gross profit per Bangkok day + output VAT card ───
-export async function salesTabSql(db: Db, range: DateRange) {
+export async function salesTabSql(db: Db, range: DateRange, canSeeCost = true) {
   const [orderDays, returnDays] = await Promise.all([
     db.$queryRaw<{ d: string; n: number; gross: number; disc: number; net: number; cogs: number; vat: number; vat_sales: number }[]>(Prisma.sql`
       SELECT x.d, COUNT(*)::int AS n, SUM(x.gross)::float8 AS gross, SUM(x.gross - x.total)::float8 AS disc,
@@ -147,17 +166,17 @@ export async function salesTabSql(db: Db, range: DateRange) {
     row.grossSales = round2(row.grossSales);
     row.discounts = round2(row.discounts);
     row.netSales = round2(row.netSales);
-    row.cogs = round2(row.cogs);
-    row.grossProfit = round2(row.netSales - row.cogs);
-    row.profitMarginPercent = pct1(row.grossProfit, row.netSales);
+    row.cogs = canSeeCost ? round2(row.cogs) : 0;
+    row.grossProfit = canSeeCost ? round2(row.netSales - row.cogs) : 0;
+    row.profitMarginPercent = canSeeCost ? pct1(row.grossProfit, row.netSales) : 0;
     totalGrossSales += row.grossSales;
     totalDiscounts += row.discounts;
     totalNetSales += row.netSales;
     totalCogs += row.cogs;
   }
   totalNetSales = round2(totalNetSales);
-  totalCogs = round2(totalCogs);
-  const totalGrossProfit = round2(totalNetSales - totalCogs);
+  totalCogs = canSeeCost ? round2(totalCogs) : 0;
+  const totalGrossProfit = canSeeCost ? round2(totalNetSales - totalCogs) : 0;
   vatAmount = round2(vatAmount);
   vatSales = round2(vatSales);
   return {
@@ -169,7 +188,7 @@ export async function salesTabSql(db: Db, range: DateRange) {
       totalReturns: round2(totalReturns),
       totalCogs,
       totalGrossProfit,
-      overallMargin: pct1(totalGrossProfit, totalNetSales),
+      overallMargin: canSeeCost ? pct1(totalGrossProfit, totalNetSales) : 0,
       dailyBreakdown: [...days.values()].sort((a, b) => b.date.localeCompare(a.date)),
     },
     vat: { vatAmount, vatSales, vatBase: round2(vatSales - vatAmount) },
@@ -203,15 +222,23 @@ const BEST_SORTS: Record<string, Prisma.Sql> = {
   quantity: Prisma.sql`qty DESC`,
   revenue: Prisma.sql`rev2 DESC`,
   profit: Prisma.sql`(rev2 - cost2) DESC`,
+  margin: Prisma.sql`(CASE WHEN rev2 > 0 THEN round(((rev2 - cost2) / rev2 * 100)::numeric, 1) ELSE -1e9 END) DESC, rev2 DESC`,
 };
 
-export async function bestSellersSql(db: Db, range: DateRange, lq: ListQuery) {
-  const sort = lq.sort || 'quantity';
-  if (!BEST_SORTS[sort]) throw new BadRequestException(`sort ไม่ถูกต้อง (${Object.keys(BEST_SORTS).join(', ')})`);
+export async function bestSellersSql(db: Db, range: DateRange, lq: ListQuery, canSeeCost = true) {
+  const requestedSort = lq.sort || 'quantity';
+  if (!BEST_SORTS[requestedSort]) throw new BadRequestException(`sort ไม่ถูกต้อง (${Object.keys(BEST_SORTS).join(', ')})`);
+  const sort = !canSeeCost && (requestedSort === 'profit' || requestedSort === 'margin') ? 'revenue' : requestedSort;
   const tie = Prisma.sql`last_at DESC NULLS LAST, name, id`;
-  const search = lq.q
-    ? Prisma.sql`WHERE (name ILIKE ${likePattern(lq.q)} OR sku ILIKE ${likePattern(lq.q)} OR category ILIKE ${likePattern(lq.q)})`
-    : Prisma.empty;
+  const conds: Prisma.Sql[] = [];
+  if (lq.q) {
+    conds.push(Prisma.sql`(name ILIKE ${likePattern(lq.q)} OR sku ILIKE ${likePattern(lq.q)} OR category ILIKE ${likePattern(lq.q)})`);
+  }
+  if (lq.categoryId) {
+    if (lq.categoryId === 'NONE') conds.push(Prisma.sql`category_id IS NULL`);
+    else conds.push(Prisma.sql`category_id = ${lq.categoryId}`);
+  }
+  const search = conds.length ? Prisma.sql`WHERE ${Prisma.join(conds, ' AND ')}` : Prisma.empty;
   const cols = Prisma.sql`id, name, sku, category, unit, qty, revenue, cost, last_at, rev2, cost2`;
   const rows = await db.$queryRaw<any[]>(Prisma.sql`
     WITH sold AS MATERIALIZED (
@@ -234,6 +261,7 @@ export async function bestSellersSql(db: Db, range: DateRange, lq: ListQuery) {
       -- FULL JOIN (not a UNION of ids + 2 LEFT JOINs): keeps the row estimate right, so PostgreSQL does not
       -- pick JIT compilation (which alone cost ~1.5 s here)
       SELECT COALESCE(s.product_id, b.product_id) AS id, COALESCE(NULLIF(p.name, ''), 'สินค้า') AS name, COALESCE(NULLIF(p.sku, ''), 'SKU') AS sku,
+             p.category_id AS category_id,
              COALESCE(NULLIF(c.name, ''), 'ทั่วไป') AS category, NULLIF(p.unit, '') AS unit,
              (COALESCE(s.qty, 0) - COALESCE(b.qty, 0))::float8 AS qty,
              (COALESCE(s.revenue, 0) - COALESCE(b.revenue, 0)::float8)::float8 AS revenue,
@@ -252,7 +280,7 @@ export async function bestSellersSql(db: Db, range: DateRange, lq: ListQuery) {
       UNION ALL (SELECT 'profit', row_number() OVER (ORDER BY ${BEST_SORTS.profit}, ${tie}) AS ord, 0, ${cols} FROM r2 ORDER BY ord LIMIT 15)
       UNION ALL (SELECT 'revenue', row_number() OVER (ORDER BY ${BEST_SORTS.revenue}, ${tie}) AS ord, 0, ${cols} FROM r2 ORDER BY ord LIMIT 15)
       UNION ALL (SELECT 'totals', 0, COUNT(*), NULL, NULL, NULL, NULL, NULL, COALESCE(SUM(qty), 0), COALESCE(SUM(rev2), 0)::float8, COALESCE(SUM(cost2), 0)::float8, NULL, NULL, NULL FROM r2)
-      UNION ALL (SELECT 'matched', 0, COUNT(*), NULL, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, NULL, NULL FROM r2 ${search})
+      UNION ALL (SELECT 'matched', 0, COUNT(*), NULL, NULL, NULL, NULL, NULL, COALESCE(SUM(qty), 0), COALESCE(SUM(rev2), 0)::float8, COALESCE(SUM(cost2), 0)::float8, NULL, NULL, NULL FROM r2 ${search})
     ) x
     LEFT JOIN LATERAL (
       SELECT NULLIF(oi.unit_name, '') AS unit_name
@@ -262,28 +290,32 @@ export async function bestSellersSql(db: Db, range: DateRange, lq: ListQuery) {
 
   const toRow = (r: any) => {
     const totalRevenue = round2(r.revenue);
-    const totalCost = round2(r.cost);
-    const totalProfit = round2(totalRevenue - totalCost);
+    const totalCost = canSeeCost ? round2(r.cost) : 0;
+    const totalProfit = canSeeCost ? round2(totalRevenue - totalCost) : 0;
     return {
       id: r.id, name: r.name, sku: r.sku, category: r.category, unitName: r.unit_name || r.unit || 'ชิ้น',
-      quantitySold: num(r.qty), totalRevenue, totalCost, totalProfit, profitMarginPercent: pct1(totalProfit, totalRevenue),
+      quantitySold: num(r.qty), totalRevenue, totalCost, totalProfit, profitMarginPercent: canSeeCost ? pct1(totalProfit, totalRevenue) : 0,
     };
   };
   const pick = (k: string) => rows.filter((r) => r.k === k).sort((a, b) => Number(a.ord) - Number(b.ord)).map(toRow);
   const totals = rows.find((r) => r.k === 'totals');
+  const matched = rows.find((r) => r.k === 'matched');
   const revenue = round2(totals?.revenue);
-  const cost = round2(totals?.cost);
+  const cost = canSeeCost ? round2(totals?.cost) : 0;
+  const fRevenue = round2(matched?.revenue);
+  const fCost = canSeeCost ? round2(matched?.cost) : 0;
   return {
-    // the page of the list asked for (sort, q, page, limit); totals cover every product of the period
+    // the page of the list asked for (sort, q, categoryId, page, limit); totals cover every product of the period
     allProducts: pick('page'),
-    total: num(rows.find((r) => r.k === 'matched')?.n),
+    total: num(matched?.n),
     page: lq.page,
     limit: lq.limit,
     sort,
     productCount: num(totals?.n),
-    totals: { quantity: num(totals?.qty), revenue, cost, profit: round2(revenue - cost) },
+    totals: { quantity: num(totals?.qty), revenue, cost, profit: canSeeCost ? round2(revenue - cost) : 0 },
+    filteredTotals: { quantity: num(matched?.qty), revenue: fRevenue, cost: fCost, profit: canSeeCost ? round2(fRevenue - fCost) : 0 },
     topByQuantity: pick('quantity'),
-    topByProfit: pick('profit'),
+    topByProfit: canSeeCost ? pick('profit') : [],
     topByRevenue: pick('revenue'),
   };
 }
@@ -292,11 +324,12 @@ export async function bestSellersSql(db: Db, range: DateRange, lq: ListQuery) {
 export const DEADSTOCK_DAYS = 30;
 const INVENTORY_LISTS = ['all', 'deadstock', 'lowstock'] as const;
 
-/** Per product (bundles excluded): stock, FIFO cost value, retail value, days since last sale / receipt. */
+/** Per product (bundles excluded): stock, FIFO cost value, retail value, supplier, days since last sale / receipt. */
 function inventoryCte(nowIso: string, threshold: number, canSeeCost: boolean) {
   const days = (col: Prisma.Sql) =>
     Prisma.sql`CASE WHEN ${col} IS NULL THEN 999 ELSE floor(extract(epoch FROM (${nowIso}::timestamp - ${col})) / 86400)::int END`;
   return Prisma.sql`
+    ${productSupplierCte('pr', Prisma.sql`SELECT p.id AS product_id FROM products p WHERE NOT p.is_bundle AND NOT p.is_service`)},
     st AS (
       SELECT b.product_id, SUM(b.quantity_remaining) AS net,
              SUM(b.quantity_remaining::float8) FILTER (WHERE b.quantity_remaining > 0) AS pos_qty,
@@ -308,16 +341,21 @@ function inventoryCte(nowIso: string, threshold: number, canSeeCost: boolean) {
       FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE ${NOT_VOID} GROUP BY oi.product_id),
     base AS (
       SELECT p.id, COALESCE(NULLIF(p.name, ''), 'สินค้า') AS name, COALESCE(NULLIF(p.sku, ''), 'SKU') AS sku,
-             COALESCE(NULLIF(c.name, ''), 'ทั่วไป') AS category, COALESCE(NULLIF(p.unit, ''), 'ชิ้น') AS unit,
+             p.category_id AS category_id,
+             COALESCE(NULLIF(c.name, ''), 'ทั่วไป') AS category,
+             COALESCE(pr.sup_id, ${UNKNOWN_SUPPLIER_ID}) AS supplier_id,
+             COALESCE(pr.sup_name, ${UNKNOWN_SUPPLIER_NAME}) AS supplier_name,
+             COALESCE(NULLIF(p.unit, ''), 'ชิ้น') AS unit,
              GREATEST(0, COALESCE(st.net, 0))::float8 AS stock,
              p.min_stock_alert::float8 AS min_alert,
              ${canSeeCost ? Prisma.sql`p.cost_price::float8` : Prisma.sql`0::float8`} AS fallback,
              -- price level 1 when set (also when 0: the old code read the Decimal / string, which is truthy), else base price
              COALESCE(p.price_level_1, p.base_price, 0)::float8 AS retail,
-             CASE WHEN COALESCE(st.pos_qty, 0) > 0 THEN st.pos_val / st.pos_qty ELSE 0 END AS avg_cost,
+             ${canSeeCost ? Prisma.sql`CASE WHEN COALESCE(st.pos_qty, 0) > 0 THEN st.pos_val / st.pos_qty ELSE 0 END` : Prisma.sql`0::float8`} AS avg_cost,
              ${days(Prisma.sql`sale.last`)} AS days_sale, ${days(Prisma.sql`recv.last`)} AS days_recv
       FROM products p
       LEFT JOIN categories c ON c.id = p.category_id
+      LEFT JOIN pr ON pr.product_id = p.id
       LEFT JOIN st ON st.product_id = p.id
       LEFT JOIN recv ON recv.product_id = p.id
       LEFT JOIN sale ON sale.product_id = p.id
@@ -339,32 +377,44 @@ export async function inventoryTabSql(db: Db, opts: { threshold: number; canSeeC
   const conds: Prisma.Sql[] = [];
   if (list === 'deadstock') conds.push(Prisma.sql`dead`);
   if (list === 'lowstock') conds.push(Prisma.sql`low`);
-  // every row's supplier column reads 'ทั่วไป' (as before), so a search inside that word matches all rows
-  if (lq.q && !'ทั่วไป'.includes(lq.q.toLowerCase())) {
-    conds.push(Prisma.sql`(name ILIKE ${likePattern(lq.q)} OR sku ILIKE ${likePattern(lq.q)} OR category ILIKE ${likePattern(lq.q)})`);
+  if (lq.categoryId) {
+    if (lq.categoryId === 'NONE') conds.push(Prisma.sql`category_id IS NULL`);
+    else conds.push(Prisma.sql`category_id = ${lq.categoryId}`);
+  }
+  if (lq.supplierId) {
+    conds.push(Prisma.sql`supplier_id = ${lq.supplierId}`);
+  }
+  if (lq.q) {
+    conds.push(Prisma.sql`(name ILIKE ${likePattern(lq.q)} OR sku ILIKE ${likePattern(lq.q)} OR category ILIKE ${likePattern(lq.q)} OR supplier_name ILIKE ${likePattern(lq.q)})`);
   }
   const where = conds.length ? Prisma.sql`WHERE ${Prisma.join(conds, ' AND ')}` : Prisma.empty;
-  const order = list === 'lowstock' ? Prisma.sql`stock ASC, name, id` : Prisma.sql`cost_val DESC, name, id`;
+  const order = list === 'lowstock'
+    ? Prisma.sql`stock ASC, name, id`
+    : opts.canSeeCost
+      ? Prisma.sql`cost_val DESC, name, id`
+      : Prisma.sql`retail_val DESC, name, id`;
   const rows = await db.$queryRaw<any[]>(Prisma.sql`
     WITH ${inventoryCte(new Date(opts.now).toISOString(), opts.threshold, opts.canSeeCost)}
-    (SELECT 'page' AS k, row_number() OVER (ORDER BY ${order}) AS ord, id, name, sku, category, unit, stock, cost, retail, cost_val, retail_val, days_sale, days_recv, dead, low,
+    (SELECT 'page' AS k, row_number() OVER (ORDER BY ${order}) AS ord, id, name, sku, category, supplier_name, unit, stock, cost, retail, cost_val, retail_val, days_sale, days_recv, dead, low,
             0::bigint AS n, 0::bigint AS n_dead, 0::bigint AS n_low, 0::float8 AS dead_stock, 0::float8 AS dead_cost
      FROM inv ${where} ORDER BY ord LIMIT ${lq.limit} OFFSET ${(lq.page - 1) * lq.limit})
     UNION ALL
-    (SELECT 'totals', 0, NULL, NULL, NULL, NULL, NULL, COALESCE(SUM(stock), 0), NULL, NULL, COALESCE(SUM(cost_val), 0), COALESCE(SUM(retail_val), 0), NULL, NULL, NULL, NULL,
+    (SELECT 'totals', 0, NULL, NULL, NULL, NULL, NULL, NULL, COALESCE(SUM(stock), 0), NULL, NULL, COALESCE(SUM(cost_val), 0), COALESCE(SUM(retail_val), 0), NULL, NULL, NULL, NULL,
             COUNT(*), COUNT(*) FILTER (WHERE dead), COUNT(*) FILTER (WHERE low),
             COALESCE(SUM(stock) FILTER (WHERE dead), 0), COALESCE(SUM(cost_val) FILTER (WHERE dead), 0)
      FROM inv)
     UNION ALL
-    (SELECT 'matched', 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, COUNT(*), 0, 0, 0, 0 FROM inv ${where})`);
+    (SELECT 'matched', 0, NULL, NULL, NULL, NULL, NULL, NULL, COALESCE(SUM(stock), 0), NULL, NULL, COALESCE(SUM(cost_val), 0), COALESCE(SUM(retail_val), 0), NULL, NULL, NULL, NULL, COUNT(*), 0, 0, 0, 0 FROM inv ${where})`);
   const t = rows.find((r) => r.k === 'totals') || {};
+  const m = rows.find((r) => r.k === 'matched') || {};
   const items = rows
     .filter((r) => r.k === 'page')
     .sort((a, b) => Number(a.ord) - Number(b.ord))
     .map((r) => ({
-      id: r.id, name: r.name, sku: r.sku, category: r.category, supplierName: 'ทั่วไป',
+      id: r.id, name: r.name, sku: r.sku, category: r.category, supplierName: r.supplier_name || UNKNOWN_SUPPLIER_NAME,
       stock: num(r.stock), unitName: r.unit, costPrice: num(r.cost), retailPrice: num(r.retail),
-      totalCostValue: num(r.cost_val), totalRetailValue: num(r.retail_val), potentialProfit: num(r.retail_val) - num(r.cost_val),
+      totalCostValue: num(r.cost_val), totalRetailValue: num(r.retail_val),
+      potentialProfit: opts.canSeeCost ? num(r.retail_val) - num(r.cost_val) : 0,
       daysSinceLastSale: num(r.days_sale), daysSinceLastReceipt: num(r.days_recv), isDeadstock: !!r.dead, isLowStock: !!r.low,
     }));
   const totalCostVal = num(t.cost_val);
@@ -374,16 +424,21 @@ export async function inventoryTabSql(db: Db, opts: { threshold: number; canSeeC
     totalStockPieces: num(t.stock),
     totalCostVal,
     totalRetailVal,
-    totalPotentialProfit: totalRetailVal - totalCostVal,
+    totalPotentialProfit: opts.canSeeCost ? totalRetailVal - totalCostVal : 0,
     deadstockPieces: num(t.dead_stock),
     deadstockCostVal: num(t.dead_cost),
     lowStockCount: num(t.n_low),
     lowStockThreshold: opts.threshold,
-    // one page of the list asked for (list = all | deadstock | lowstock, q, page, limit)
+    // one page of the list asked for (list = all | deadstock | lowstock, q, categoryId, supplierId, page, limit)
     list,
     listCounts: { all: num(t.n), deadstock: num(t.n_dead), lowstock: num(t.n_low) },
+    filteredTotals: {
+      stock: num(m.stock),
+      costValue: num(m.cost_val),
+      retailValue: num(m.retail_val),
+    },
     items,
-    total: num(rows.find((r) => r.k === 'matched')?.n),
+    total: num(m.n),
     page: lq.page,
     limit: lq.limit,
   };
@@ -584,7 +639,7 @@ export async function customersTabSql(db: Db, range: DateRange, now: number, lq:
         ORDER BY ord LIMIT ${lq.limit} OFFSET ${(lq.page - 1) * lq.limit})
       UNION ALL (SELECT 'top', row_number() OVER (ORDER BY ${CUSTOMER_SORTS.spent}, ${tie}) AS ord, 0, ${cols} FROM list ORDER BY ord LIMIT 15)
       UNION ALL (SELECT 'totals', 0, COUNT(*), NULL, NULL, NULL, NULL, NULL, NULL, COALESCE(SUM(spent), 0), NULL, NULL, NULL, NULL FROM list)
-      UNION ALL (SELECT 'matched', 0, COUNT(*), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM list ${search})`),
+      UNION ALL (SELECT 'matched', 0, COUNT(*), NULL, NULL, NULL, NULL, COALESCE(SUM(points), 0), COALESCE(SUM(order_count), 0), COALESCE(SUM(spent), 0), COALESCE(SUM(debt), 0), NULL, NULL, NULL FROM list ${search})`),
     // unpaid bills by BILL AGE (days since the bill date)
     db.$queryRaw<{ b: number; n: number; amount: number }[]>(Prisma.sql`
       SELECT x.b, COUNT(*)::int AS n, SUM(x.remaining)::float8 AS amount
@@ -626,19 +681,196 @@ export async function customersTabSql(db: Db, range: DateRange, now: number, lq:
     unpaidBillsCount += num(a.n);
   }
   const totals = rows.find((r) => r.k === 'totals');
+  const matched = rows.find((r) => r.k === 'matched');
   return {
     totalOutstandingDebt,
     unpaidBillsCount,
     agingBuckets,
     // the page of the list asked for (sort, q, page, limit); the counts cover every customer of the period
     allCustomers: pick('page'),
-    total: num(rows.find((r) => r.k === 'matched')?.n),
+    total: num(matched?.n),
     page: lq.page,
     limit: lq.limit,
     sort,
     customerCount: num(totals?.n),
     totalSpentAll: round2(totals?.spent),
+    filteredTotals: {
+      orders: num(matched?.order_count),
+      spent: round2(matched?.spent),
+      debt: round2(matched?.debt),
+      points: num(matched?.points),
+    },
     topCustomers: pick('top'),
+  };
+}
+
+// ─── 4b. Payment details: per-bank QR/transfer breakdown + per-shift reconciliation list ───
+export async function paymentDetailsSql(db: Db, range: DateRange) {
+  const shiftWhen = range
+    ? Prisma.sql`AND ((s.closed_at IS NOT NULL ${sqlRange(Prisma.sql`s.closed_at`, range)}) OR (s.closed_at IS NULL ${sqlRange(Prisma.sql`s.opened_at`, range)}))`
+    : Prisma.empty;
+
+  const [banks, salesByBank, debtByBank, refundByBank, shiftListRows] = await Promise.all([
+    db.$queryRaw<{ id: string; bank_name: string; bank_code: string | null; account_name: string; is_default: boolean }[]>(Prisma.sql`
+      SELECT id, bank_name, bank_code, account_name, is_default
+      FROM bank_accounts
+      ORDER BY is_default DESC, created_at ASC`),
+    db.$queryRaw<{ bank_id: string | null; n: number; amount: number }[]>(Prisma.sql`
+      SELECT COALESCE(p.bank_account_id, led.bank_account_id) AS bank_id, COUNT(*)::int AS n, SUM(p.amount)::float8 AS amount
+      FROM payments p
+      JOIN orders o ON o.id = p.order_id
+      LEFT JOIN LATERAL (
+        SELECT ma.bank_account_id
+        FROM money_transactions mt
+        JOIN money_accounts ma ON ma.id = mt.account_id
+        WHERE p.bank_account_id IS NULL
+          AND mt.ref_type = 'ORDER' AND mt.ref_id = o.id
+          AND mt.type = 'SALE' AND mt.direction::text = 'IN' AND ma.type::text = 'BANK'
+          AND NOT EXISTS (SELECT 1 FROM money_transactions rev WHERE rev.reversal_of_id = mt.id)
+        ORDER BY mt.created_at ASC LIMIT 1
+      ) led ON true
+      WHERE ${NOT_VOID} AND p.method::text IN ('QR_PROMPTPAY', 'TRANSFER') ${sqlRange(Prisma.sql`o.created_at`, range)}
+      GROUP BY 1`),
+    db.$queryRaw<{ bank_id: string | null; n: number; amount: number }[]>(Prisma.sql`
+      SELECT led.bank_account_id AS bank_id, COUNT(*)::int AS n, SUM(d.amount)::float8 AS amount
+      FROM debt_payments d
+      LEFT JOIN LATERAL (
+        SELECT ma.bank_account_id
+        FROM money_transactions mt
+        JOIN money_accounts ma ON ma.id = mt.account_id
+        WHERE mt.ref_type = 'DEBT_PAYMENT' AND mt.ref_id = d.id
+          AND mt.type = 'DEBT_RECEIPT' AND mt.direction::text = 'IN' AND ma.type::text = 'BANK'
+          AND NOT EXISTS (SELECT 1 FROM money_transactions rev WHERE rev.reversal_of_id = mt.id)
+        ORDER BY mt.created_at ASC LIMIT 1
+      ) led ON true
+      WHERE d.cancelled_at IS NULL AND d.payment_method::text <> 'CASH' ${sqlRange(Prisma.sql`d.payment_date`, range)}
+      GROUP BY 1`),
+    db.$queryRaw<{ bank_id: string | null; n: number; amount: number }[]>(Prisma.sql`
+      SELECT COALESCE(r.bank_account_id, led.bank_account_id) AS bank_id, COUNT(*)::int AS n, SUM(r.refund_amount)::float8 AS amount
+      FROM order_returns r
+      JOIN orders o ON o.id = r.order_id AND ${NOT_VOID}
+      LEFT JOIN LATERAL (
+        SELECT ma.bank_account_id
+        FROM money_transactions mt
+        JOIN money_accounts ma ON ma.id = mt.account_id
+        WHERE r.bank_account_id IS NULL
+          AND mt.ref_type IN ('ORDER_RETURN', 'ORDER') AND mt.ref_id IN (r.id, o.id)
+          AND mt.type = 'SALE_REFUND' AND mt.direction::text = 'OUT' AND ma.type::text = 'BANK'
+          AND NOT EXISTS (SELECT 1 FROM money_transactions rev WHERE rev.reversal_of_id = mt.id)
+        ORDER BY mt.created_at DESC LIMIT 1
+      ) led ON true
+      WHERE r.refund_method = 'TRANSFER' ${sqlRange(Prisma.sql`r.created_at`, range)}
+      GROUP BY 1`),
+    db.$queryRaw<any[]>(Prisma.sql`
+      SELECT s.id, s.shift_number, s.terminal_id, s.status::text AS status, s.opened_at, s.closed_at,
+             COALESCE(NULLIF(u.full_name, ''), u.username, 'พนักงาน') AS cashier_name,
+             s.starting_cash::float8 AS starting_cash,
+             (s.starting_cash + COALESCE(cs.amount, 0) + COALESCE(cm.net, 0))::float8 AS expected_cash,
+             CASE WHEN s.status::text <> 'OPEN' AND s.actual_cash IS NOT NULL THEN s.actual_cash::float8 ELSE NULL END AS actual_cash
+      FROM shifts s
+      LEFT JOIN users u ON u.id = s.user_id
+      LEFT JOIN LATERAL (
+        SELECT SUM(p.amount) AS amount
+        FROM orders o JOIN payments p ON p.order_id = o.id
+        WHERE o.shift_id = s.id AND p.method = 'CASH'
+          AND (o.status = 'COMPLETED' OR (s.status::text = 'CLOSED' AND s.closed_at IS NOT NULL AND o.status = 'VOIDED' AND o.updated_at >= s.closed_at))
+      ) cs ON true
+      LEFT JOIN LATERAL (
+        SELECT SUM(CASE WHEN m.type::text = 'IN' THEN m.amount WHEN m.type::text = 'OUT' THEN -m.amount ELSE 0 END) AS net
+        FROM cash_movements m WHERE m.shift_id = s.id
+      ) cm ON true
+      WHERE true ${shiftWhen}
+      ORDER BY COALESCE(s.closed_at, s.opened_at) DESC, s.id DESC
+      LIMIT 100`),
+  ]);
+
+  const known = new Map(banks.map((b) => [b.id, b]));
+  const defaultId = banks.find((b) => b.is_default)?.id ?? null;
+  const sums = new Map<string, { salesAmount: number; debtAmount: number; refundAmount: number; count: number }>();
+  const bucket = (rawId: string | null) => {
+    const resolved = rawId || defaultId;
+    const key = resolved && known.has(resolved) ? resolved : '';
+    let cur = sums.get(key);
+    if (!cur) sums.set(key, (cur = { salesAmount: 0, debtAmount: 0, refundAmount: 0, count: 0 }));
+    return cur;
+  };
+  for (const s of salesByBank) {
+    const b = bucket(s.bank_id);
+    b.salesAmount += num(s.amount);
+    b.count += num(s.n);
+  }
+  for (const d of debtByBank) {
+    const b = bucket(d.bank_id);
+    b.debtAmount += num(d.amount);
+    b.count += num(d.n);
+  }
+  for (const r of refundByBank) {
+    const b = bucket(r.bank_id);
+    b.refundAmount += num(r.amount);
+  }
+
+  const buildRow = (key: string, b: (typeof banks)[number] | null) => {
+    const v = sums.get(key);
+    if (!v) return null;
+    const salesAmount = round2(v.salesAmount);
+    const debtAmount = round2(v.debtAmount);
+    const refundAmount = round2(v.refundAmount);
+    const netTotal = round2(salesAmount + debtAmount - refundAmount);
+    if (Math.abs(salesAmount) < 0.005 && Math.abs(debtAmount) < 0.005 && Math.abs(refundAmount) < 0.005) return null;
+    return {
+      bankAccountId: b?.id ?? null,
+      bankName: b?.bank_name ?? 'ไม่ระบุบัญชีธนาคาร',
+      bankCode: b?.bank_code ?? null,
+      accountName: b?.account_name ?? '',
+      txCount: v.count,
+      salesAmount,
+      debtAmount,
+      refundAmount,
+      netTotal,
+    };
+  };
+
+  const transferAccounts = banks.map((b) => buildRow(b.id, b)).filter((x): x is NonNullable<typeof x> => !!x);
+  const unknownRow = buildRow('', null);
+  if (unknownRow) transferAccounts.push(unknownRow);
+
+  const shiftList = shiftListRows.map((r) => {
+    const expectedCash = round2(r.expected_cash);
+    const actualCash = r.actual_cash !== null && r.actual_cash !== undefined ? round2(r.actual_cash) : null;
+    const discrepancy = actualCash !== null ? round2(actualCash - expectedCash) : null;
+    return {
+      id: r.id,
+      shiftNumber: r.shift_number,
+      cashierName: r.cashier_name,
+      terminalId: r.terminal_id || null,
+      status: r.status,
+      openedAt: r.opened_at ? new Date(r.opened_at).toISOString() : '',
+      closedAt: r.closed_at ? new Date(r.closed_at).toISOString() : null,
+      startingCash: round2(r.starting_cash),
+      expectedCash,
+      actualCash,
+      discrepancy,
+    };
+  });
+
+  return {
+    transferAccounts,
+    transferGrandTotal: round2(transferAccounts.reduce((s, a) => s + a.netTotal, 0)),
+    shiftList,
+  };
+}
+
+// ─── Filter dropdown options for Reports (categories & suppliers, usable with VIEW_REPORTS) ───
+export async function reportFilterOptionsSql(db: Db) {
+  const [categories, suppliers] = await Promise.all([
+    db.$queryRaw<{ id: string; name: string }[]>(Prisma.sql`
+      SELECT id, name FROM categories WHERE NULLIF(btrim(name), '') IS NOT NULL ORDER BY name ASC`),
+    db.$queryRaw<{ id: string; name: string }[]>(Prisma.sql`
+      SELECT id, name FROM suppliers WHERE is_active AND NULLIF(btrim(name), '') IS NOT NULL ORDER BY name ASC`),
+  ]);
+  return {
+    categories,
+    suppliers: [...suppliers, { id: UNKNOWN_SUPPLIER_ID, name: UNKNOWN_SUPPLIER_NAME }],
   };
 }
 

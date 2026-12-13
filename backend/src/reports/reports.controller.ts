@@ -17,13 +17,14 @@ export class ReportsController {
    */
   @Get('dashboard')
   async getDashboard(
+    @Request() req: any,
     @Query('range') range?: string,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
     @Query('top') top?: string,
     @Query('compare') compare?: string,
   ) {
-    return this.reportsService.getDashboard({ range, startDate, endDate, top, compare });
+    return this.reportsService.getDashboard({ range, startDate, endDate, top, compare }, req?.user);
   }
 
   @Get('sales-summary')
@@ -40,8 +41,8 @@ export class ReportsController {
    * &start=YYYY-MM-DD&end=YYYY-MM-DD (custom; Bangkok days, end inclusive)
    * &tab=sales|bestsellers|inventory|payments|customers|purchases (omit for all)
    * Long lists (best sellers, inventory, customers) are paged: &page=1&limit=50 (max 500)&q=search
-   * &sort=quantity|revenue|profit (bestsellers) or spent|debt|orders|name (customers)
-   * &list=all|deadstock|lowstock (inventory). sort / list need a single tab.
+   * &sort=quantity|revenue|profit|margin (bestsellers) or spent|debt|orders|name (customers)
+   * &list=all|deadstock|lowstock (inventory) &categoryId=... &supplierId=...
    */
   @Get('tabs')
   async getReportTabs(
@@ -55,8 +56,10 @@ export class ReportsController {
     @Query('q') q?: string,
     @Query('sort') sort?: string,
     @Query('list') list?: string,
+    @Query('categoryId') categoryId?: string,
+    @Query('supplierId') supplierId?: string,
   ) {
-    return this.reportsService.getReportTabs({ range, start, end, tab, page, limit, q, sort, list }, req?.user);
+    return this.reportsService.getReportTabs({ range, start, end, tab, page, limit, q, sort, list, categoryId, supplierId }, req?.user);
   }
 
   @Get('analytics')

@@ -546,3 +546,21 @@ html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .
 html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[11px\] { font-size: 11px; }
 html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[11\.5px\] { font-size: 11.5px; }
 html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .text-\[12px\] { font-size: 12px; }
+
+/* Reports page direct print (window.print() on /reports/*): hide back-office navigation chrome, expand report width */
+@media print {
+  body:has([data-report-print-root]) #backoffice-sidebar,
+  body:has([data-report-print-root]) [data-testid='mobile-backoffice-bar'] {
+    display: none !important;
+  }
+  body:has([data-report-print-root]) {
+    background: #ffffff !important;
+  }
+  [data-report-print-root] {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+  [data-report-print-root] tr {
+    break-inside: avoid;
+  }
+}

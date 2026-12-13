@@ -189,14 +189,24 @@ export class ExportsService {
     const tab = String(body?.tab || '');
     if (!(REPORT_TABS as readonly string[]).includes(tab)) throw new BadRequestException('รายงานที่ส่งออกไม่ถูกต้อง');
     const params = body?.params && typeof body.params === 'object' ? body.params : {};
-    const pick = (k: string) => (typeof params[k] === 'string' ? params[k] : undefined);
-    const q = { range: pick('range'), start: pick('start'), end: pick('end') };
+    const pick = (k: string) => (typeof params[k] === 'string' && params[k] ? params[k] : undefined);
+    const q = {
+      range: pick('range'),
+      start: pick('start'),
+      end: pick('end'),
+      sort: pick('sort'),
+      list: pick('list'),
+      categoryId: pick('categoryId'),
+      supplierId: pick('supplierId'),
+      q: pick('q'),
+    };
     const filters = { tab, params: body?.params ?? {} };
     const approval = await this.consume(approvalId, 'report', filters, user);
     const listKey = REPORT_LIST_KEY[tab];
     let data: any;
     if (!listKey) {
-      data = (await this.reports.getReportTabs({ ...q, tab }, user) as any)[tab];
+      const full = await this.reports.getReportTabs({ ...q, tab }, user) as any;
+      data = tab === 'payments' ? { ...full.payments, paymentDetails: full.paymentDetails } : full[tab];
     } else {
       const rows: any[] = [];
       for (let page = 1; page < 10_000; page++) {
@@ -210,7 +220,7 @@ export class ExportsService {
     }
     const rowCount = listKey ? data[listKey].length
       : tab === 'sales' ? (data?.dailyBreakdown || []).length
-      : tab === 'payments' ? (data?.channels || []).length + 2
+      : tab === 'payments' ? (data?.channels || []).length + 2 + (data?.paymentDetails?.transferAccounts?.length || 0)
       : (data?.supplierBreakdown || []).length;
     await this.audit(user, approval, 'report', filters, rowCount, { tab });
     return { tab, data, rowCount };

@@ -67,10 +67,11 @@ export interface ReportPage {
 }
 
 export interface BestSellersReport extends ReportPage {
-  allProducts: ProductPerformance[]; // one page (sort, q, page, limit)
+  allProducts: ProductPerformance[]; // one page (sort, q, categoryId, page, limit)
   sort: string;
   productCount: number; // every product sold in the period
   totals: { quantity: number; revenue: number; cost: number; profit: number };
+  filteredTotals?: { quantity: number; revenue: number; cost: number; profit: number };
   topByQuantity: ProductPerformance[];
   topByProfit: ProductPerformance[];
   topByRevenue: ProductPerformance[];
@@ -108,7 +109,8 @@ export interface InventoryReport {
   lowStockThreshold: number;
   list: InventoryList;
   listCounts: Record<InventoryList, number>;
-  items: InventoryValuationItem[]; // one page of `list` (q, page, limit)
+  filteredTotals?: { stock: number; costValue: number; retailValue: number };
+  items: InventoryValuationItem[]; // one page of `list` (q, categoryId, supplierId, page, limit)
   total: number;
   page: number;
   limit: number;
@@ -143,6 +145,38 @@ export interface PaymentsShiftsReport {
   };
 }
 
+export interface ReportTransferAccount {
+  bankAccountId: string | null;
+  bankName: string;
+  bankCode: string | null;
+  accountName: string;
+  txCount: number;
+  salesAmount: number;
+  debtAmount: number;
+  refundAmount: number;
+  netTotal: number;
+}
+
+export interface ReportShiftRow {
+  id: string;
+  shiftNumber: string;
+  cashierName: string;
+  terminalId: string | null;
+  status: string;
+  openedAt: string;
+  closedAt: string | null;
+  startingCash: number;
+  expectedCash: number;
+  actualCash: number | null;
+  discrepancy: number | null;
+}
+
+export interface PaymentDetailsReport {
+  transferAccounts: ReportTransferAccount[];
+  transferGrandTotal: number;
+  shiftList: ReportShiftRow[];
+}
+
 // ─── 5. Customers & debt aging ───
 export interface CustomerSpendingSummary {
   id: string;
@@ -172,6 +206,7 @@ export interface CustomerDebtsReport extends ReportPage {
   sort: string;
   customerCount: number; // every customer of the period
   totalSpentAll: number;
+  filteredTotals?: { orders: number; spent: number; debt: number; points: number };
   topCustomers: CustomerSpendingSummary[];
 }
 
@@ -196,16 +231,32 @@ export interface PurchasesClaimsReport {
   supplierBreakdown: SupplierPurchaseSummary[];
 }
 
+export interface SalesPreviousSummary {
+  totalOrders: number;
+  totalNetSales: number;
+  totalGrossProfit: number;
+  overallMargin: number;
+}
+
+export interface ReportFilterOptions {
+  categories: { id: string; name: string }[];
+  suppliers: { id: string; name: string }[];
+}
+
 /** GET /reports/tabs: only the requested tab is present (all tabs when no tab is given). */
 export interface ReportTabsResponse {
+  canViewCost?: boolean;
   period: { range: ReportTimeRange; start: string | null; end: string | null; endExclusive: boolean; timezone: string };
   sales?: SalesProfitReport;
+  salesPrevious?: SalesPreviousSummary | null;
   claimsAndVat?: ClaimsAndVat;
   bestsellers?: BestSellersReport;
   inventory?: InventoryReport;
   payments?: PaymentsShiftsReport;
+  paymentDetails?: PaymentDetailsReport;
   customers?: CustomerDebtsReport;
   purchases?: PurchasesClaimsReport;
+  filterOptions?: ReportFilterOptions;
 }
 
 export interface ReportTabsParams {
@@ -219,6 +270,8 @@ export interface ReportTabsParams {
   q?: string;
   sort?: string;
   list?: InventoryList;
+  categoryId?: string;
+  supplierId?: string;
 }
 
 /** Most rows the server sends per page. */
@@ -236,6 +289,8 @@ export function reportTabsQuery(params: ReportTabsParams): string {
   if (params.q?.trim()) q.set('q', params.q.trim());
   if (params.sort) q.set('sort', params.sort);
   if (params.list && params.list !== 'all') q.set('list', params.list);
+  if (params.categoryId?.trim()) q.set('categoryId', params.categoryId.trim());
+  if (params.supplierId?.trim()) q.set('supplierId', params.supplierId.trim());
   return q.toString();
 }
 
