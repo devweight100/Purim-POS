@@ -84,7 +84,10 @@ test('online order: cancel with a typed reason (keyboard only, unclaimed), the c
   await page.keyboard.press('Enter');
   const item = page.getByRole('menuitem', { name: 'ยกเลิกออเดอร์' });
   await expect(item).toBeVisible();
-  for (let i = 0; i < 5 && !(await item.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('ArrowDown');
+  // the open menu takes the keyboard focus first: arrows pressed before that are lost (seen on a slow CI runner)
+  const menu = page.getByRole('menu');
+  await expect.poll(() => menu.evaluate((m) => m.contains(document.activeElement))).toBe(true);
+  for (let i = 0; i < 6 && !(await item.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('ArrowDown');
   await expect(item).toBeFocused();
   await page.keyboard.press('Enter');
   const dlg = page.getByTestId('reason-dialog');

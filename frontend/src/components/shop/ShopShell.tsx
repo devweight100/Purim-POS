@@ -119,11 +119,20 @@ export function ShopShell({ children }: { children: React.ReactNode }) {
   // the product pages use the whole width of a tablet / PC; the other shop pages stay narrow
   const width = main ? 'max-w-6xl' : 'max-w-xl';
   const showNav = open && !joinOnly && !joinPage && !/^\/shop\/checkout/.test(path);
+  // On the product list the search button only moves to the search box: the chosen category / ♥ / ↻ stay, so the
+  // words are searched inside them (opening /shop/products?search=1 again used to drop the filter).
+  const toSearchBox = (e: React.MouseEvent) => {
+    const box = document.getElementById('shop-search');
+    if (!box) return;
+    e.preventDefault();
+    box.scrollIntoView({ block: 'center' });
+    box.focus({ preventScroll: true });
+  };
   const headerBtn = `flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-slate-800 shadow-[0_1px_6px_rgba(40,70,30,0.12)] active:bg-slate-100 ${shop.focus}`;
 
   return (
     <div className={`shop-root min-h-dvh w-full ${shop.bg} text-[18px] leading-relaxed text-slate-900`}>
-      <header className={`sticky top-0 z-30 ${shop.bg}/95 backdrop-blur`} data-testid="shop-header">
+      <header className={`sticky top-0 z-30 ${shop.bg}`} data-testid="shop-header">
         <div className={`mx-auto grid ${width} grid-cols-[auto_1fr_auto] items-center gap-2 px-4 py-2`}>
           {main ? (
             <button type="button" className={headerBtn} onClick={() => setMenu(true)} aria-label="เมนู" aria-expanded={menu} data-testid="shop-menu-button">
@@ -144,7 +153,7 @@ export function ShopShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2">
             {open && !joinOnly && (
               <>
-                <Link href="/shop/products?search=1" className={headerBtn} aria-label="ไปที่ช่องค้นหา" data-testid="shop-search-link">
+                <Link href="/shop/products?search=1" onClick={toSearchBox} className={headerBtn} aria-label="ไปที่ช่องค้นหา" data-testid="shop-search-link">
                   <ShopIcons.search />
                 </Link>
                 <Link href="/shop/orders" className={headerBtn} aria-label="ออเดอร์ของฉัน" data-testid="shop-orders-link">
@@ -217,7 +226,7 @@ function BottomNav() {
   ];
   return (
     <nav aria-label="เมนูร้าน" className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 pb-[max(env(safe-area-inset-bottom),12px)]" data-testid="shop-bottom-nav">
-      <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-1 rounded-full bg-white/95 p-1.5 shadow-[0_6px_24px_rgba(40,70,30,0.18)] backdrop-blur">
+      <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-1 rounded-full bg-white p-1.5 shadow-[0_6px_24px_rgba(40,70,30,0.18)]">
         {items.map(({ key, href, label, Icon, on }) => {
           const badge = key === 'cart' && hydrated && count > 0 ? count : 0;
           return (

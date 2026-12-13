@@ -511,6 +511,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   PCs needs the new desktop app; until then the picture is saved as a file.
 - Tests: e2e 68 (new), 17 / 30 / 64 adjusted; backend e2e "POS ส่ง LINE"; vitest; desktop `copy-image.test.js`.
 
+## 2026-12-12 LINE shop: search keeps the filter, solid bars (docs/online-shop-catalog-redesign.md)
+
+- Header 🔍 on the product list only moves to the search box (it reopened `/shop/products?search=1` and dropped the
+  category / ♥ / ↻ filter). The box says "ค้นในหมวดนี้" etc.; on phones it has its own row.
+- Header, category bar and bottom bar: solid, no `backdrop-blur` (slow scrolling on phones / LINE in-app browser).
+- Tests: e2e 56 (new test); 14 / 15 / 56 / 67 / 69 pass.
+
 ## 2026-12-11 Quotations -> back-office orders, picking check, POS ค่าส่ง, bill line order, rainbow P icon, debtor bubble (docs/quotations-and-picking-check.md, docs/order-item-line-order.md, docs/app-icon.md)
 
 - **ใบเสนอราคา** (`/quotations`, module `backend/src/quotations`, `QT…`): customer / contact, รับเอง or ร้านไปส่ง + ค่าส่ง, lines at the customer's level price (editable), ยืนราคาถึง, note; A4 print (`QuotationPrint.tsx`, fixed A4 frame); "เปลี่ยนเป็นบิลสั่งของ" makes a back-office order at the quoted prices (audit `QUOTATION_CONVERT` / `QUOTATION_CANCEL`).
@@ -522,7 +529,7 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - **Layout kept fitting** (the full suite caught it): the sales menu group had ~1 px to spare at 1366x768, so the two pages are one menu item "ใบเสนอราคา & บิลสั่งของ" with tabs (`OrderDocTabs`, `NavItem.also`), ออกจากระบบ sits in the user name row and the sidebar brand header is 48 px; on the POS list screen ค่าส่ง sits next to "ลด ฿", the bottom bar shows icons from 1536 px and เช็คของ is icon-only below 1280 px (e2e 27 / 64 / 21 / 13).
 - **Debtor bubble** on "ลูกหนี้ & ค้างชำระ" in the back-office menu (`/debts/credit-summary` customer count).
 - Migrations (additive): `20261226000000_order_item_line_no`, `20261227000000_quotations_backoffice_orders` (`quotations`, `quotation_items`, `online_orders.source`, `quotation_id`, nullable `line_user_id`).
-- **`desktop/` changed (icon)**: every PC needs the new desktop client from the next release (`v1.5.25`) to show the new icon; the server update alone brings everything else.
+- **`desktop/` changed (icon)**: every PC needs the new desktop client from the next release (`v1.5.26`) to show the new icon; the server update alone brings everything else.
 - Found while taking the screenshots: in the quotation / back-office order editor, focus went to the page behind after a product or member was picked (F2 / Ctrl+S stopped working until a click); the pickers now give focus back to the editor (`finalFocus`) and the product picker starts each opening with an empty search (e2e 71 checks the focus).
 - Verified: frontend tsc clean; eslint 0 errors (75 warnings, as before); vitest 81 files / 576 tests; full Playwright suite 248 passed, 3 skipped, 0 failed (fresh DB, after the layout fixes; specs 13 / 21 / 27 / 64 / 65 / 71 re-run after the last changes — 13 BUG-08 and 15 QR need earlier specs' data and pass in the full run); backend build, jest 273/273, backend e2e 200/200, `prisma migrate diff` empty, desktop `npm test`; server installer compiled with makensis (new icon). BEFORE (e54bb8f) / AFTER screenshots at 1366x768, 1920x1080, 1093x614 checked (not committed). Known, unchanged: the cart row icon buttons on the POS list screen are 4 px apart (`PosListLayout` row actions), the e2e spacing checks are scoped around them. The POS list bottom bar has 2 px left at 1093x614 with the longest held-bill label ("บิลพัก · ออนไลน์ 99"), about 70 px with the usual one.
 
