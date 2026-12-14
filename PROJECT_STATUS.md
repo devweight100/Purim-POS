@@ -565,7 +565,7 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   server validates in `staffLines`; carried by convert, order window (ส่วนลด column), POS cart, A4 quotation, delivery note.
   POS checkout leaves the order's agreed discount out of the cashier's discount-limit approval.
 - No desktop change (no new client needed). Release: v1.5.27 (server update; migration applies itself).
-- Verified: see the bottom line of this entry.
+- Verified: shared tsc + jest (online-shop 16/16); backend tsc + jest 48/48 (277) + e2e 201/201 (fresh DB) + `prisma migrate diff` empty; frontend tsc + eslint 0 errors + vitest 587/587 (new `order-doc-grid.test.ts`) + next build + Playwright full suite 253 passed / 3 skipped (fresh DB) and spec 71 8/8 again after the last change (spacing check of the new header / footer). Before/after screenshots at 1366x768, 1920x1080, 1093x614 (not committed).
 
 ## Production Readiness Work In Progress
 
