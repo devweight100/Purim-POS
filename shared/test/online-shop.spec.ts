@@ -1,6 +1,11 @@
 /** Online shop rules. Runs under backend jest and frontend vitest. */
 import {
+  checkOrderLineDiscount,
   deliveryFeeFor,
+  onlineLineDiscount,
+  onlineLineTotal,
+  orderLineDiscountText,
+  parseOrderLineDiscountText,
   levelNames,
   nextStatuses,
   normalizeLevel,
@@ -99,5 +104,41 @@ describe('misc', () => {
     expect(normalizeThaiPhone('+66 81 234 5678')).toBe('0812345678');
     expect(normalizeThaiPhone('02 123 4567')).toBe('021234567');
     expect(normalizeThaiPhone('12345')).toBeNull();
+  });
+});
+
+describe('line discount of quotations / back-office orders (POS rule)', () => {
+  it('no discount keeps the old total', () => {
+    expect(onlineLineTotal({ quantity: 3, unitPrice: 33.33 })).toBe(99.99);
+    expect(onlineLineTotal({ quantity: 3, unitPrice: 33.33, discountType: null, discountValue: null })).toBe(99.99);
+    expect(onlineLineDiscount({ quantity: 3, unitPrice: 10 })).toBe(0);
+  });
+  it('baht = off each unit, percent = of the line', () => {
+    expect(onlineLineTotal({ quantity: 3, unitPrice: 100, discountType: 'baht', discountValue: 5 })).toBe(285);
+    expect(onlineLineDiscount({ quantity: 3, unitPrice: 100, discountType: 'baht', discountValue: 5 })).toBe(15);
+    expect(onlineLineTotal({ quantity: 2, unitPrice: 99.5, discountType: 'percent', discountValue: 10 })).toBe(179.1);
+    expect(onlineLineTotal({ quantity: '2' as unknown as number, unitPrice: '50' as unknown as number, discountType: 'baht', discountValue: '50' })).toBe(0);
+    expect(onlineOrderTotals([{ quantity: 2, unitPrice: 100, discountType: 'percent', discountValue: 50 }, { quantity: 1, unitPrice: 10 }], 20).total).toBe(130);
+  });
+  it('check', () => {
+    expect(checkOrderLineDiscount(null, null, 10)).toEqual({ ok: true, type: null, value: null });
+    expect(checkOrderLineDiscount('baht', 0, 10)).toEqual({ ok: true, type: null, value: null });
+    expect(checkOrderLineDiscount('baht', '2.5', 10)).toEqual({ ok: true, type: 'baht', value: 2.5 });
+    expect(checkOrderLineDiscount('baht', 11, 10).ok).toBe(false);
+    expect(checkOrderLineDiscount('percent', 101, 10).ok).toBe(false);
+    expect(checkOrderLineDiscount('percent', 1.234, 10).ok).toBe(false);
+    expect(checkOrderLineDiscount('baht', -1, 10).ok).toBe(false);
+    expect(checkOrderLineDiscount('free', 1, 10).ok).toBe(false);
+  });
+  it('text', () => {
+    expect(parseOrderLineDiscountText('5')).toEqual({ type: 'baht', value: 5 });
+    expect(parseOrderLineDiscountText(' 7.5 % ')).toEqual({ type: 'percent', value: 7.5 });
+    expect(parseOrderLineDiscountText('')).toEqual({ type: null, value: null });
+    expect(parseOrderLineDiscountText('0%')).toEqual({ type: null, value: null });
+    expect(parseOrderLineDiscountText('abc')).toBeNull();
+    expect(parseOrderLineDiscountText('1.234')).toBeNull();
+    expect(orderLineDiscountText('percent', '7.50')).toBe('7.5%');
+    expect(orderLineDiscountText('baht', 5)).toBe('5');
+    expect(orderLineDiscountText(null, null)).toBe('');
   });
 });

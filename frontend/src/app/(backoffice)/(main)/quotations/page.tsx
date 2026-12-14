@@ -54,7 +54,7 @@ function QuotationsInner() {
     const id = open;
     setOpen(undefined);
     if (params.get('id')) router.replace('/quotations', { scroll: false });
-    if (id) setTimeout(() => document.querySelector<HTMLElement>(`[data-testid="quotation-row"][data-id="${id}"]`)?.focus({ preventScroll: true }), 50);
+    setTimeout(() => (id ? document.querySelector<HTMLElement>(`[data-testid="quotation-row"][data-id="${id}"]`) : document.querySelector<HTMLElement>('[data-testid="new-quotation"]'))?.focus({ preventScroll: true }), 50);
   };
   const rowKeys = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -66,6 +66,19 @@ function QuotationsInner() {
     all[next].focus();
     all[next].scrollIntoView({ block: 'nearest' });
   };
+
+  // the editor takes the whole main area, like the PO screen (owner 2026-12-14); Esc / กลับ comes back to the list
+  if (open !== undefined) {
+    return (
+      <QuotationEditor
+        key={open ?? 'new'}
+        id={open}
+        onClose={close}
+        onChanged={() => void load()}
+        onConverted={(orderId) => router.push(`/customer-orders?id=${encodeURIComponent(orderId)}`)}
+      />
+    );
+  }
 
   return (
     <div className="page-shell">
@@ -98,7 +111,7 @@ function QuotationsInner() {
         </div>
         {error && <p className="text-sm font-semibold text-rose-700">{error}</p>}
         {rows?.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-500">ไม่มีใบเสนอราคาในหัวข้อนี้</p>}
-        {!!rows?.length && <p className="text-sub text-muted-foreground">↑ ↓ เลือก · Enter เปิด · Esc ปิดหน้าต่าง</p>}
+        {!!rows?.length && <p className="text-sub text-muted-foreground">↑ ↓ เลือก · Enter เปิด · ในหน้าใบเสนอราคา Esc = กลับมาที่รายการ</p>}
         <ul className="space-y-2" onKeyDown={rowKeys}>
           {rows?.map((r) => (
             <li key={r.id}>
@@ -137,15 +150,6 @@ function QuotationsInner() {
         </ul>
       </section>
 
-      {open !== undefined && (
-        <QuotationEditor
-          key={open ?? 'new'}
-          id={open}
-          onClose={close}
-          onChanged={() => void load()}
-          onConverted={(orderId) => router.push(`/customer-orders?id=${encodeURIComponent(orderId)}`)}
-        />
-      )}
     </div>
   );
 }

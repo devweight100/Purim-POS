@@ -161,7 +161,7 @@ export interface OnlineDeliveryNotePayload {
   phone: string | null;
   address: string | null;
   note: string | null;
-  lines: { name: string; unitName: string; quantity: number; unitPrice: number; lineTotal: number; isService?: boolean }[];
+  lines: { name: string; unitName: string; quantity: number; unitPrice: number; lineTotal: number; isService?: boolean; discountText?: string }[];
   subtotal: number;
   deliveryFee: number | null;
   totalAmount: number;
@@ -176,6 +176,8 @@ export function onlineToDeliveryNote(p: OnlineDeliveryNotePayload, opts: { cashi
     unitName: l.unitName,
     unitPrice: l.unitPrice,
     discount: Math.max(0, round2(l.unitPrice * l.quantity - l.lineTotal)),
+    // the order's line discount ("5" = 5 baht off each unit, "5%")
+    discountNote: !l.discountText ? '' : l.discountText.endsWith('%') ? l.discountText : `฿${Number(l.discountText).toFixed(2)}/หน่วย`,
     lineTotal: l.lineTotal,
   }));
   const goodsTotal = round2(lines.reduce((s, l) => s + l.lineTotal, 0));

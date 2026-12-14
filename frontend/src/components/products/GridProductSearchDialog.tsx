@@ -2,33 +2,57 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Loader2, Search } from 'lucide-react';
-import { poUnitOptions, type PoUnitOption } from '@shared/po-calc';
+import { poUnitOptions } from '@shared/po-calc';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { searchProductPage } from '@/components/products/ProductSearchPicker';
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import { formatCurrency } from '@/lib/utils';
 import { formatQty } from '@/lib/qty';
-import type { PoGridProduct } from './po-grid';
 
-const barcodeText = (p: PoGridProduct) =>
+/** A search row as the grids read it (a GET /products/page row). */
+export interface GridSearchProduct {
+  id: string;
+  name: string;
+  sku: string;
+  unit?: string | null;
+  stock?: number | string | null;
+  costPrice?: number | string | null;
+  barcodes?: Array<string | { barcode?: string | null }>;
+  packagingUnits?: Array<{ id?: string | null; name?: string | null; qtyPerPrev?: number | string | null; barcode?: string | null }>;
+}
+
+/** A pack chip of a row: picks the row in that unit. */
+export interface GridSearchUnit { id: string | null; name: string; factor: number }
+
+const barcodeText = (p: GridSearchProduct) =>
   (p.barcodes || []).map((b) => (typeof b === 'string' ? b : b?.barcode || '')).filter(Boolean).slice(0, 2).join(', ');
 
 /**
- * Product search popup of the PO grid (docs/po-grid-entry.md): opened by Enter in a code / name cell with the typed
- * text already in the box; server search (GET /products/page, active products, the same search as the products
- * page). ↑/↓ move, Enter picks (base unit), a pack chip picks that pack, Esc goes back to the cell.
+ * Product search popup of the entry grids (PO grid, docs/po-grid-entry.md; ใบเสนอราคา / บิลสั่งของ,
+ * docs/quotations-and-picking-check.md): opened by Enter in a code / name cell with the typed text already in the box;
+ * server search (GET /products/page, active products, the same search as the products page). ↑/↓ move, Enter picks
+ * (base unit), a pack chip picks that pack, Esc goes back to the cell.
+ * Default (PO): every pack as a chip and the cost on the right. A sales grid passes `unitsOf` (the units it sells at
+ * the customer's price level), `priceOf` (the selling price shown) and `blocked` (rows that cannot be sold).
  */
-export function PoProductSearchDialog({ initialQuery, supplierId, supplierName, onPick, onClose }: {
+export function GridProductSearchDialog<P extends GridSearchProduct>({ initialQuery, supplierId = null, supplierName, onPick, onClose, unitsOf, priceOf, blocked, hint }: {
   initialQuery: string;
-  supplierId: string | null;
+  supplierId?: string | null;
   supplierName?: string | null;
-  onPick: (p: PoGridProduct, unit: PoUnitOption | null) => void;
+  onPick: (p: P, unit: GridSearchUnit | null) => void;
   onClose: () => void;
+  /** units of a row (base first); the chips are the units after the first */
+  unitsOf?: (p: P) => GridSearchUnit[];
+  /** price text on the right of a row (instead of the cost) */
+  priceOf?: (p: P) => string | null;
+  /** why a row cannot be picked (shown on the row), or null */
+  blocked?: (p: P) => string | null;
+  hint?: string;
 }) {
   const listId = useId();
   const [q, setQ] = useState(initialQuery);
   const [onlySupplier, setOnlySupplier] = useState(false);
-  const [rows, setRows] = useState<PoGridProduct[]>([]);
+  const [rows, setRows] = useState<P[]>([]);
   const [loading, setLoading] = useState(!!initialQuery.trim());
   const [active, setActive] = useState(0);
   const seq = useRef(0);
@@ -40,7 +64,7 @@ export function PoProductSearchDialog({ initialQuery, supplierId, supplierName, 
     if (!text) return;
     const my = ++seq.current;
     const t = setTimeout(() => {
-      searchProductPage<PoGridProduct>(text, { limit: 30, status: 'active', supplierId: onlySupplier ? supplierId : null })
+      searchProductPage<P>(text, { limit: 30, status: 'active', supplierId: onlySupplier ? supplierId : null })
         .then((data) => { if (my === seq.current) { setRows(data); setActive(0); } })
         .catch(() => { if (my === seq.current) setRows([]); })
         .finally(() => { if (my === seq.current) setLoading(false); });
@@ -81,7 +105,7 @@ export function PoProductSearchDialog({ initialQuery, supplierId, supplierName, 
       e.preventDefault();
       e.stopPropagation();
       const p = rows[active];
-      if (p && !loading) onPick(p, null);
+      if (p && !loading && !blocked?.(p)) onPick(p, null);
     } else if (e.altKey && (e.key === 's' || e.key === 'S' || e.key === 'ห')) {
       e.preventDefault();
       toggleScope();
@@ -98,7 +122,7 @@ export function PoProductSearchDialog({ initialQuery, supplierId, supplierName, 
       >
         <DialogHeader className="pr-10">
           <DialogTitle>ค้นหาสินค้า</DialogTitle>
-          <DialogDescription className="text-sub">↑/↓ เลือก · Enter ใส่ในแถว · คลิกหน่วยบรรจุเพื่อสั่งเป็นหน่วยนั้น · Esc กลับไปที่ช่อง</DialogDescription>
+          <DialogDescription className="text-sub">{hint ?? '↑/↓ เลือก · Enter ใส่ในแถว · คลิกหน่วยบรรจุเพื่อสั่งเป็นหน่วยนั้น · Esc กลับไปที่ช่อง'}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1 basis-64">
@@ -144,9 +168,11 @@ export function PoProductSearchDialog({ initialQuery, supplierId, supplierName, 
             </li>
           )}
           {rows.map((p, i) => {
-            const packs = poUnitOptions(p.unit, p.packagingUnits).slice(1);
+            const packs: GridSearchUnit[] = (unitsOf ? unitsOf(p) : poUnitOptions(p.unit, p.packagingUnits)).slice(1);
             const bc = barcodeText(p);
             const cost = Number(p.costPrice);
+            const why = blocked?.(p) ?? null;
+            const price = priceOf ? priceOf(p) : null;
             return (
               <li
                 key={p.id}
@@ -154,11 +180,12 @@ export function PoProductSearchDialog({ initialQuery, supplierId, supplierName, 
                 data-index={i}
                 role="option"
                 aria-selected={i === active}
+                aria-disabled={why ? true : undefined}
                 data-testid="po-search-option"
                 onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => setActive(i)}
-                onClick={() => onPick(p, null)}
-                className={`flex cursor-pointer items-start justify-between gap-3 rounded-lg px-3 py-2 ${i === active ? 'bg-sky-50 ring-1 ring-sky-300' : 'hover:bg-slate-50'}`}
+                onClick={() => { if (!why) onPick(p, null); }}
+                className={`flex items-start justify-between gap-3 rounded-lg px-3 py-2 ${why ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'} ${i === active ? 'bg-sky-50 ring-1 ring-sky-300' : 'hover:bg-slate-50'}`}
               >
                 <span className="min-w-0 flex-1">
                   <span className="block break-words font-medium text-fg">{p.name}</span>
@@ -166,17 +193,18 @@ export function PoProductSearchDialog({ initialQuery, supplierId, supplierName, 
                   <span className="block truncate text-sub text-muted-foreground">
                     {p.sku}{bc ? ` · ${bc}` : ''}
                   </span>
-                  {packs.length > 0 && (
+                  {why && <span className="block text-sub font-medium text-danger">{why}</span>}
+                  {!why && packs.length > 0 && (
                     <span className="mt-1 flex flex-wrap gap-1.5">
                       {packs.map((u) => (
                         <button
-                          key={`${u.name}-${u.factor}`}
+                          key={`${u.id}-${u.name}-${u.factor}`}
                           type="button"
                           tabIndex={-1}
                           data-testid="po-search-pack"
                           onClick={(e) => { e.stopPropagation(); onPick(p, u); }}
                           className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-sub text-fg hover:border-primary hover:text-primary"
-                          title={`สั่งเป็น${u.name} (${u.factor} ${p.unit || 'ชิ้น'})`}
+                          title={`เลือกเป็น${u.name} (${u.factor} ${p.unit || 'ชิ้น'})`}
                         >
                           {u.name} ×{u.factor}
                         </button>
@@ -186,7 +214,9 @@ export function PoProductSearchDialog({ initialQuery, supplierId, supplierName, 
                 </span>
                 <span className="shrink-0 text-right text-sub">
                   <span className="block text-fg">คงเหลือ {formatQty(Number(p.stock ?? 0))} {p.unit || 'ชิ้น'}</span>
-                  {Number.isFinite(cost) && cost > 0 && <span className="block text-muted-foreground">ทุน {formatCurrency(cost)}</span>}
+                  {priceOf
+                    ? price && <span className="block font-medium text-fg" data-testid="search-sell-price">{price}</span>
+                    : Number.isFinite(cost) && cost > 0 && <span className="block text-muted-foreground">ทุน {formatCurrency(cost)}</span>}
                 </span>
               </li>
             );

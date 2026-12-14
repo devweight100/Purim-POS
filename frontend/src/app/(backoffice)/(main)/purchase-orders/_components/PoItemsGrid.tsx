@@ -10,7 +10,7 @@ import { formatCurrency } from '@/lib/utils';
 import { formatQty } from '@/lib/qty';
 import { searchProductPage } from '@/components/products/ProductSearchPicker';
 import { PoLineName } from './PoLineName';
-import { PoProductSearchDialog } from './PoProductSearchDialog';
+import { GridProductSearchDialog } from '@/components/products/GridProductSearchDialog';
 import {
   exactCodeUnit, rowError, rowUnits, stepCell, unitIndex, withTrailingBlank,
   type GridCol, type PoGridProduct, type PoGridRow,
@@ -415,14 +415,15 @@ export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, ed
         </tbody>
       </table>
       {search && searchRow && (
-        <PoProductSearchDialog
+        <GridProductSearchDialog<PoGridProduct>
           initialQuery={search.q}
           supplierId={supplierId}
           supplierName={supplierName}
           onPick={(p, unit) => {
             const key = search.rowKey;
             setSearch(null);
-            choose(key, p, unit);
+            // a chip is one of poUnitOptions (barcode not needed once picked)
+            choose(key, p, unit ? { ...unit, barcode: null } : null);
           }}
           onClose={() => {
             const { rowKey, col } = search;

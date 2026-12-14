@@ -6,7 +6,7 @@ export interface PosPayload {
   customer: { id: string; name: string } | null;
   contactName: string;
   note: string;
-  lines: { productId: string; sku: string; name: string; unitId: string | null; unitName: string; factor: number; quantity: number; unitPrice: number; isBundle: boolean }[];
+  lines: { productId: string; sku: string; name: string; unitId: string | null; unitName: string; factor: number; quantity: number; unitPrice: number; discountType?: string | null; discountValue?: number | null; isBundle: boolean }[];
   fulfillment?: 'PICKUP' | 'DELIVERY';
   /** "จัดของเสร็จ" (null = not picked yet: the POS warns, it never blocks the payment) */
   picked?: { userId: string | null; name: string; at: string } | null;
@@ -39,8 +39,10 @@ export function onlineOrderCartItems(p: PosPayload, products: { id: string; hasV
       unitId: l.unitId || `u-${l.productId}-base`,
       unitName: l.unitName,
       conversionFactor: l.factor || 1,
-      discountType: 'none',
-      discountValue: 0,
+      // the line discount agreed on the quotation / order (same per-unit / percent rule as the POS)
+      discountType: l.discountType === 'baht' || l.discountType === 'percent' ? l.discountType : 'none',
+      discountValue: l.discountType === 'baht' || l.discountType === 'percent' ? Number(l.discountValue) || 0 : 0,
+      discountPerUnit: true,
       hasVat: prod?.hasVat !== false,
       isBundle: l.isBundle,
       bundleData: bundle,

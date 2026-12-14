@@ -22,7 +22,10 @@ import {
   ONLINE_PAYABLE_STATUSES,
   ONLINE_PICKABLE_STATUSES,
   ONLINE_STATUS_LABELS,
+  checkOrderLineDiscount,
+  onlineLineDiscount,
   onlineLineTotal,
+  orderLineDiscountText,
   onlineOrderTotals,
   OnlineOrderStatus,
   parseDeliveryFee,
@@ -603,7 +606,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       contactName: o.contactName, contactPhone: o.contactPhone, address: o.address, note: o.note,
       subtotal: money(o.subtotal), deliveryFee: fee, feePending: fee === null, totalAmount: money(o.totalAmount),
       rejectReason: o.rejectReason, paid: !!o.paidAt, createdAt: o.createdAt, updatedAt: o.updatedAt,
-      items: (o.items || []).map((i: any) => ({ productId: i.productId, name: i.productName, unitName: i.unitName, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), total: money(i.total) })),
+      items: (o.items || []).map((i: any) => ({ productId: i.productId, name: i.productName, unitName: i.unitName, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), discountText: orderLineDiscountText(i.discountType, i.discountValue), total: money(i.total) })),
     };
     if (!withPayment) return base;
     return { ...base, payment: PAYABLE.includes(status) && !o.paidAt && fee !== null ? await this.paymentFor(money(o.totalAmount)) : null };
@@ -793,7 +796,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       nextStatuses: nextStatuses(o.status as OnlineOrderStatus, o.fulfillment as Fulfillment),
       staffAlerts: { count: o.staffAlertCount, nextAt: o.staffAlertNextAt, log: await this.staffAlerts.logs(o.id) },
       claim: claimOf(o), picked: pickedOf(o), posTerminalId: o.posTerminalId, posOpenedAt: o.posOpenedAt, pickingPrintCount: o.pickingPrintCount, pickingPrintedAt: o.pickingPrintedAt,
-      items: o.items.map((i) => ({ id: i.id, productId: i.productId, sku: i.product.sku, name: i.productName, unitId: i.unitId, unitName: i.unitName, factor: i.factor, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), total: money(i.total), active: i.product.isActive, hasPhoto: !!i.product.imageUrl || i.product._count.images > 0 })),
+      items: o.items.map((i) => ({ id: i.id, productId: i.productId, sku: i.product.sku, name: i.productName, unitId: i.unitId, unitName: i.unitName, factor: i.factor, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), discountType: i.discountType, discountValue: i.discountValue === null ? null : money(i.discountValue), discount: onlineLineDiscount({ quantity: Number(i.quantity), unitPrice: Number(i.unitPrice), discountType: i.discountType, discountValue: i.discountValue === null ? null : Number(i.discountValue) }), total: money(i.total), active: i.product.isActive, hasPhoto: !!i.product.imageUrl || i.product._count.images > 0 })),
     };
   }
 
@@ -839,13 +842,13 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       fee = f.value;
     }
     if (fulfillment === 'PICKUP') fee = 0;
-    let lines: { productId: string; productName: string; unitId: string | null; unitName: string; factor: number; quantity: number; unitPrice: number }[] | null = null;
+    let lines: { productId: string; productName: string; unitId: string | null; unitName: string; factor: number; quantity: number; unitPrice: number; discountType: string | null; discountValue: number | null }[] | null = null;
     if (body?.items !== undefined) {
       lines = await this.staffLines(tx, body.items, level);
       await tx.onlineOrderItem.deleteMany({ where: { onlineOrderId: o.id } });
       await tx.onlineOrderItem.createMany({ data: lines.map((l, i) => ({ ...l, onlineOrderId: o.id, total: onlineLineTotal(l), sortOrder: i })) });
     }
-    const current = lines ?? (await tx.onlineOrderItem.findMany({ where: { onlineOrderId: o.id } })).map((i) => ({ quantity: Number(i.quantity), unitPrice: Number(i.unitPrice) }));
+    const current = lines ?? (await tx.onlineOrderItem.findMany({ where: { onlineOrderId: o.id } })).map((i) => ({ quantity: Number(i.quantity), unitPrice: Number(i.unitPrice), discountType: i.discountType, discountValue: i.discountValue === null ? null : Number(i.discountValue) }));
     const totals = onlineOrderTotals(current, fee);
     data.subtotal = totals.subtotal;
     data.deliveryFee = totals.deliveryFee;
@@ -863,13 +866,24 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   async staffLines(db: Prisma.TransactionClient | PrismaService, raw: unknown, level: PriceLevel) {
     const priced = await this.priceLines(db, raw, level, { requireStock: false, maxLines: STAFF_MAX_LINES });
     const typed = new Map<string, number>();
+    const discounts = new Map<string, { type: unknown; value: unknown }>();
     for (const it of Array.isArray(raw) ? raw : []) {
+      const key = `${it?.productId}|${it?.unitId || ''}`;
+      if (it?.discountType !== undefined) discounts.set(key, { type: it.discountType, value: it.discountValue });
       if (it?.unitPrice === undefined || it.unitPrice === null || it.unitPrice === '') continue;
       const pr = Number(it.unitPrice);
       if (!Number.isFinite(pr) || pr < 0 || pr > 1_000_000 || Math.abs(pr * 100 - Math.round(pr * 100)) > 1e-6) throw new BadRequestException('ราคาต่อหน่วยไม่ถูกต้อง');
-      typed.set(`${it.productId}|${it.unitId || ''}`, pr);
+      typed.set(key, pr);
     }
-    return priced.map((l) => ({ ...l, unitPrice: typed.get(`${l.productId}|${l.unitId ?? ''}`) ?? l.unitPrice }));
+    return priced.map((l) => {
+      const key = `${l.productId}|${l.unitId ?? ''}`;
+      const unitPrice = typed.get(key) ?? l.unitPrice;
+      // Line discount (POS rule, shared/src/online-shop.ts): checked against the line's final unit price
+      const d = discounts.get(key);
+      const c = checkOrderLineDiscount(d?.type ?? null, d?.value ?? null, unitPrice);
+      if (!c.ok) throw new BadRequestException(`${l.productName}: ${c.error}`);
+      return { ...l, unitPrice, discountType: c.type, discountValue: c.value };
+    });
   }
 
   /**
@@ -1051,6 +1065,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       unitName: i.unitName,
       quantity: Number(i.quantity),
       unitPrice: money(i.unitPrice),
+      discount: onlineLineDiscount({ quantity: Number(i.quantity), unitPrice: Number(i.unitPrice), discountType: i.discountType, discountValue: i.discountValue === null ? null : Number(i.discountValue) }),
+      discountText: orderLineDiscountText(i.discountType, i.discountValue),
       lineTotal: money(i.total),
       isService: i.product.isService === true,
     }));
@@ -1194,10 +1210,10 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       });
     }, { timeout: 15000 });
     const fee = money(o.deliveryFee);
-    const lines = o.items.map((i) => ({ productId: i.productId, sku: i.product.sku, name: i.product.name, unitId: i.unitId, unitName: i.unitName, factor: i.factor, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), isBundle: i.product.isBundle }));
+    const lines = o.items.map((i) => ({ productId: i.productId, sku: i.product.sku, name: i.product.name, unitId: i.unitId, unitName: i.unitName, factor: i.factor, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), discountType: i.discountType, discountValue: i.discountValue === null ? null : money(i.discountValue), isBundle: i.product.isBundle }));
     if (fee > 0) {
       const p = await this.ensureDeliveryProduct();
-      lines.push({ productId: p.id, sku: p.sku, name: p.name, unitId: null, unitName: p.unit || 'ครั้ง', factor: 1, quantity: 1, unitPrice: fee, isBundle: false });
+      lines.push({ productId: p.id, sku: p.sku, name: p.name, unitId: null, unitName: p.unit || 'ครั้ง', factor: 1, quantity: 1, unitPrice: fee, discountType: null, discountValue: null, isBundle: false });
     }
     return {
       id: o.id, orderNo: o.orderNo, customer: o.customer, contactName: o.contactName, totalAmount: money(o.totalAmount),

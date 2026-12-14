@@ -2,7 +2,8 @@
  * Online shop (LINE LIFF) rules shared by the server (order prices, delivery fee) and the screens
  * (shop page, back-office online orders). Pure functions, no dependencies. docs/online-shop.md.
  */
-import { round2 } from './money';
+import { round2, roundSatang } from './money';
+import { cartLineDiscount, cartLineTotal, type CartLineInput } from './pricing';
 import { pickLevelPrice, productUnitPrices, type PriceLevel } from './price-level';
 
 export { PRICE_LEVELS, DEFAULT_LEVEL_NAMES, normalizeLevel, levelNames } from './price-level';
@@ -87,10 +88,74 @@ export function deliveryFeeFor(fulfillment: Fulfillment, memberFee: unknown): nu
 export interface OnlineLine {
   quantity: number;
   unitPrice: number;
+  /**
+   * Line discount of a staff-priced line (quotations, back-office orders, order edits; owner 2026-12-14), the POS
+   * rule (docs/pos-line-discount-per-unit.md): 'baht' = baht off EACH unit, 'percent' = percent of the line.
+   * null / absent = no discount (every order placed from the LINE shop).
+   */
+  discountType?: string | null;
+  discountValue?: number | string | null;
 }
 
+export type OrderLineDiscountType = 'baht' | 'percent';
+
+const orderDiscountInput = (l: OnlineLine): CartLineInput => ({
+  unitPrice: Number(l.unitPrice) || 0,
+  quantity: Number(l.quantity) || 0,
+  discountType: l.discountType === 'baht' || l.discountType === 'percent' ? l.discountType : 'none',
+  discountValue: Number(l.discountValue) || 0,
+});
+
+/** Baht taken off the line by its discount (0 without one), to the satang. */
+export function onlineLineDiscount(l: OnlineLine): number {
+  if (l.discountType !== 'baht' && l.discountType !== 'percent') return 0;
+  return roundSatang(cartLineDiscount(orderDiscountInput(l)));
+}
+
+/** Line amount: qty x price, minus the line discount (the same rounding as the POS cart). */
 export function onlineLineTotal(l: OnlineLine): number {
-  return round2(Number(l.quantity) * Number(l.unitPrice));
+  if (l.discountType !== 'baht' && l.discountType !== 'percent') return round2(Number(l.quantity) * Number(l.unitPrice));
+  return cartLineTotal(orderDiscountInput(l));
+}
+
+/**
+ * Checked line discount of a staff-priced line: `{ type, value }` (null = no discount) or a Thai error. Baht per unit
+ * up to the unit price, percent up to 100, at most 2 decimals; 0 = no discount. Used by the server for every line it
+ * stores and by the editor before saving.
+ */
+export function checkOrderLineDiscount(rawType: unknown, rawValue: unknown, unitPrice: number):
+  { ok: true; type: OrderLineDiscountType | null; value: number | null } | { ok: false; error: string } {
+  if (rawType === null || rawType === undefined || rawType === '' || rawType === 'none') return { ok: true, type: null, value: null };
+  if (rawType !== 'baht' && rawType !== 'percent') return { ok: false, error: 'ชนิดส่วนลดไม่ถูกต้อง' };
+  const v = typeof rawValue === 'number' ? rawValue : Number(String(rawValue ?? '').trim());
+  if (!Number.isFinite(v) || v < 0) return { ok: false, error: 'ส่วนลดต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป' };
+  if (Math.abs(v * 100 - Math.round(v * 100)) > 1e-6) return { ok: false, error: 'ส่วนลดมีทศนิยมได้ไม่เกิน 2 ตำแหน่ง' };
+  if (v === 0) return { ok: true, type: null, value: null };
+  if (rawType === 'percent' && v > 100) return { ok: false, error: 'ส่วนลดเปอร์เซ็นต์ต้องไม่เกิน 100%' };
+  if (rawType === 'baht' && v > (Number(unitPrice) || 0) + 1e-9) return { ok: false, error: 'ส่วนลดต่อหน่วยมากกว่าราคาต่อหน่วย' };
+  return { ok: true, type: rawType, value: round2(v) };
+}
+
+/**
+ * The editor's discount cell: "5" = 5 baht off each unit, "5%" = 5 percent, "" = none (the PO grid's way of typing).
+ * null = not a discount.
+ */
+export function parseOrderLineDiscountText(text: string): { type: OrderLineDiscountType | null; value: number | null } | null {
+  const t = String(text ?? '').replace(/[,\s฿]/g, '').replace(/บาท$/, '');
+  if (t === '') return { type: null, value: null };
+  const m = /^(\d+(?:\.\d{0,2})?|\.\d{1,2})(%)?$/.exec(t);
+  if (!m) return null;
+  const v = Number(m[1]);
+  if (!Number.isFinite(v)) return null;
+  if (v === 0) return { type: null, value: null };
+  return { type: m[2] ? 'percent' : 'baht', value: round2(v) };
+}
+
+/** Text of a stored line discount for the editor's cell / documents: "5", "5%", "" (none). */
+export function orderLineDiscountText(type: unknown, value: unknown): string {
+  const v = Number(value) || 0;
+  if (!(v > 0) || (type !== 'baht' && type !== 'percent')) return '';
+  return `${round2(v)}${type === 'percent' ? '%' : ''}`;
 }
 
 /** Order totals; the grand total leaves out a fee the shop has not told yet (feePending). */

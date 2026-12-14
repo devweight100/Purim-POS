@@ -30,7 +30,11 @@ export function quotationRowLines(items: QuotationDetail['items']): number[] {
   return items.map((l) => estimateLines(l.name, cpl, 3));
 }
 
-export const QuotationA4 = React.forwardRef<HTMLDivElement, { q: QuotationDetail; settings: StoreSettings }>(({ q, settings }, ref) => (
+export const QuotationA4 = React.forwardRef<HTMLDivElement, { q: QuotationDetail; settings: StoreSettings }>(({ q, settings }, ref) => {
+  // a discount column only when a line has a discount (the usual quotation keeps its layout)
+  const hasDiscount = q.items.some((l) => (l.discount ?? 0) > 0);
+  const discountSum = q.items.reduce((s, l) => s + (l.discount ?? 0), 0);
+  return (
   <div ref={ref} data-quotation="a4">
     <A4PagedDocument
       layout={quotationA4Layout(q)}
@@ -76,6 +80,7 @@ export const QuotationA4 = React.forwardRef<HTMLDivElement, { q: QuotationDetail
           <th className="border border-slate-400 px-1.5 py-0 text-right" style={{ width: 64 }}>จำนวน</th>
           <th className="border border-slate-400 px-1.5 py-0" style={{ width: 64 }}>หน่วย</th>
           <th className="border border-slate-400 px-1.5 py-0 text-right" style={{ width: 92 }}>ราคา/หน่วย</th>
+          {hasDiscount && <th className="border border-slate-400 px-1.5 py-0 text-right" style={{ width: 72 }}>ส่วนลด</th>}
           <th className="border border-slate-400 px-1.5 py-0 text-right" style={{ width: 100 }}>จำนวนเงิน</th>
         </>
       )}
@@ -88,11 +93,16 @@ export const QuotationA4 = React.forwardRef<HTMLDivElement, { q: QuotationDetail
             <td className="border border-slate-300 px-1.5 py-1 align-top text-right tabular-nums">{formatQty(l.quantity, { grouping: true })}</td>
             <td className="border border-slate-300 px-1.5 py-1 align-top text-center truncate">{l.unitName}</td>
             <td className="border border-slate-300 px-1.5 py-1 align-top text-right tabular-nums">{slipMoney(l.unitPrice)}</td>
+            {hasDiscount && (
+              <td className="border border-slate-300 px-1.5 py-1 align-top text-right tabular-nums" data-testid="quotation-a4-discount">
+                {l.discountType === 'percent' ? `${l.discountValue}%` : (l.discount ?? 0) > 0 ? slipMoney(l.discount ?? 0) : ''}
+              </td>
+            )}
             <td className="border border-slate-300 px-1.5 py-1 align-top text-right tabular-nums">{slipMoney(l.total)}</td>
           </>
         );
       }}
-      fillerCells={Array.from({ length: 6 }, () => 'border-x border-slate-300')}
+      fillerCells={Array.from({ length: hasDiscount ? 7 : 6 }, () => 'border-x border-slate-300')}
       footer={(page) => (
         <div className="space-y-2 pt-3">
           <div className="grid grid-cols-2 gap-4 break-inside-avoid">
@@ -102,6 +112,12 @@ export const QuotationA4 = React.forwardRef<HTMLDivElement, { q: QuotationDetail
             </div>
             {!page.isLast ? <A4CarriedForward page={page} className="self-start" label="รวมยกไป (Carried Forward)" /> : (
               <div className="space-y-1">
+                {discountSum > 0 && (
+                  <>
+                    <div className="flex justify-between"><span>รวมเป็นเงิน</span><span className="tabular-nums">{slipMoney(q.subtotal + discountSum)}</span></div>
+                    <div className="flex justify-between"><span>ส่วนลดรายการ</span><span className="tabular-nums">-{slipMoney(discountSum)}</span></div>
+                  </>
+                )}
                 <div className="flex justify-between"><span>รวมค่าสินค้า ({q.items.length} รายการ)</span><span className="tabular-nums">{slipMoney(q.subtotal)}</span></div>
                 {q.fulfillment === 'DELIVERY' && <div className="flex justify-between"><span>ค่าส่ง</span><span className="tabular-nums">{slipMoney(q.deliveryFee)}</span></div>}
                 <div className="flex justify-between border-t-2 border-slate-800 pt-1 text-[15px] font-bold">
@@ -127,7 +143,8 @@ export const QuotationA4 = React.forwardRef<HTMLDivElement, { q: QuotationDetail
       )}
     />
   </div>
-));
+  );
+});
 QuotationA4.displayName = 'QuotationA4';
 
 /** Preview + print of one quotation on A4 (Enter = print, Esc = close). */

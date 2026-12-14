@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { OnlineShopService } from '../online-shop/online-shop.service';
 import type { StaffUser } from '../online-shop/online-order-claim';
 import { nextDocNumber } from '../common/doc-number';
-import { onlineLineTotal, onlineOrderTotals } from '../../../shared/src/online-shop';
+import { onlineLineDiscount, onlineLineTotal, onlineOrderTotals } from '../../../shared/src/online-shop';
 import { bangkokDayStart, DATE_ONLY, DAY_MS } from '../../../shared/src/bangkok-date';
 import { round2 } from '../../../shared/src/money';
 
@@ -79,7 +79,7 @@ export class QuotationsService {
       order: r.order,
       items: r.items.map((i) => ({
         id: i.id, productId: i.productId, sku: i.product?.sku || i.sku, name: i.productName, unitId: i.unitId, unitName: i.unitName, factor: i.factor,
-        quantity: Number(i.quantity), unitPrice: money(i.unitPrice), total: money(i.total), active: i.product ? i.product.isActive : false,
+        quantity: Number(i.quantity), unitPrice: money(i.unitPrice), discountType: i.discountType, discountValue: i.discountValue === null ? null : money(i.discountValue), discount: onlineLineDiscount({ quantity: Number(i.quantity), unitPrice: Number(i.unitPrice), discountType: i.discountType, discountValue: i.discountValue === null ? null : Number(i.discountValue) }), total: money(i.total), active: i.product ? i.product.isActive : false,
       })),
     };
   }
@@ -156,7 +156,7 @@ export class QuotationsService {
       const order = await this.shop.createBackofficeOrder(tx, {
         customerId: q.customerId, priceLevel: q.priceLevel, contactName: q.contactName, contactPhone: q.contactPhone, address: q.address,
         fulfillment: q.fulfillment, deliveryFee: money(q.deliveryFee), note: [q.note, `จากใบเสนอราคา ${q.quotationNo}`].filter(Boolean).join(' · '),
-        items: q.items.map((i) => ({ productId: i.productId, unitId: i.unitId, quantity: Number(i.quantity), unitPrice: money(i.unitPrice) })),
+        items: q.items.map((i) => ({ productId: i.productId, unitId: i.unitId, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), discountType: i.discountType, discountValue: i.discountValue === null ? null : money(i.discountValue) })),
       }, user, { quotationId: id });
       await tx.quotation.update({ where: { id }, data: { status: 'CONVERTED', convertedAt: new Date() } });
       await tx.auditLog.create({ data: { userId: user?.id || null, action: 'QUOTATION_CONVERT', entity: 'Quotation', entityId: id, details: { quotationNo: q.quotationNo, orderNo: order.orderNo, orderId: order.id } } });

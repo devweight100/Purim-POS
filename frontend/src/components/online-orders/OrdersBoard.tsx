@@ -144,6 +144,23 @@ function OrdersBoardInner({ source }: { source: 'LINE' | 'BACKOFFICE' }) {
     void refreshCounts();
   };
 
+  // "สร้างบิลสั่งของ" takes the whole main area, like the PO screen (owner 2026-12-14); Esc / กลับ = back to the list
+  if (creating && !line) {
+    return (
+      <BackofficeOrderEditor
+        onClose={() => {
+          setCreating(false);
+          setTimeout(() => document.querySelector<HTMLElement>('[data-testid="new-backoffice-order"]')?.focus(), 50);
+        }}
+        onCreated={(id) => {
+          setCreating(false);
+          changed();
+          openOrder(id);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="page-shell">
       <div className="flex flex-wrap items-center justify-between gap-btn">
@@ -243,16 +260,6 @@ function OrdersBoardInner({ source }: { source: 'LINE' | 'BACKOFFICE' }) {
             })}
           </ul>
           {selected && <OnlineOrderDetail id={selected} onBack={closeOrder} onChanged={changed} />}
-          {creating && (
-            <BackofficeOrderEditor
-              onClose={() => setCreating(false)}
-              onCreated={(id) => {
-                setCreating(false);
-                changed();
-                openOrder(id);
-              }}
-            />
-          )}
         </section>
       )}
     </div>

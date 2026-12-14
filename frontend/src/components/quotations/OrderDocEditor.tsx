@@ -1,30 +1,31 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Ban, FileText, Plus, Printer, Send, Store, Trash2, Truck, UserRound } from 'lucide-react';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Ban, ChevronLeft, FileText, Printer, Save, Send, Store, Truck, UserRound, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { CustomerPicker, ProductPicker, type DetailItem } from '@/components/online-orders/OnlineOrderDetail';
-import { useProductStore } from '@/lib/store/product-store';
-import { unitPriceAt } from '@/lib/pos/price-level';
+import { CustomerPicker } from '@/components/online-orders/OnlineOrderDetail';
+import { searchProductPage } from '@/components/products/ProductSearchPicker';
 import { askConfirm } from '@/lib/ask-dialog';
 import { formatCurrency, formatDocDate, cn } from '@/lib/utils';
-import { normalizeLevel } from '@shared/price-level';
-import { onlineLineTotal, onlineOrderTotals, parseDeliveryFee } from '@shared/online-shop';
+import { normalizeLevel, onlineOrderTotals, parseDeliveryFee } from '@shared/online-shop';
 import { bangkokDayKey, DAY_MS } from '@shared/bangkok-date';
 import { quotationsApi, QUOTATION_STATUS_LABELS, type OrderDocBody, type QuotationDetail } from '@/lib/quotations';
 import { QuotationPrintDialog } from './QuotationPrint';
+import { OrderDocGrid, type OrderDocGridHandle } from './OrderDocGrid';
+import {
+  docRowDiscount, docRowError, docRowLine, docRowsFromLines, duplicateOf, repriceDocRows, toDocApiItems, withBlankDocRow,
+  type DocProduct, type DocRow,
+} from './order-doc-grid';
 
 /**
- * One form for ใบเสนอราคา and บิลสั่งของ keyed in the back office (owner 2026-12-11, docs/quotations-and-picking-check.md):
- * customer (member or a name), รับเอง / ร้านไปส่ง + ค่าส่ง, lines (price at the customer's level, editable), note, and for
- * a quotation the "ยืนราคาถึง" date. Keys: F2 = add product, Ctrl+S = save, Esc = close.
+ * One full-page form for ใบเสนอราคา and บิลสั่งของ keyed in the back office (owner 2026-12-11 / 2026-12-14,
+ * docs/quotations-and-picking-check.md), laid out like the PO screen: a header strip (customer, รับเอง / ร้านไปส่ง +
+ * ค่าส่ง + ที่อยู่, ยืนราคาถึง, หมายเหตุ), the line grid (OrderDocGrid: typed like the PO grid, price at the customer's
+ * level, line discount) filling the window, a slim footer with the totals and save.
+ * Keys: F2 = new line, F3 = member, F4 = รับเอง / ร้านไปส่ง, Ctrl+S / Ctrl+Enter = save, Esc = back to the list.
  */
 type Kind = 'quotation' | 'order';
-
-type Line = DetailItem;
 
 interface Customer {
   id: string;
@@ -43,7 +44,7 @@ interface FormState {
   fee: string;
   note: string;
   validUntil: string;
-  items: Line[];
+  rows: DocRow[];
 }
 
 const in7days = () => bangkokDayKey(Date.now() + 7 * DAY_MS);
@@ -58,21 +59,17 @@ function fromQuotation(q: QuotationDetail): FormState {
     fee: q.fulfillment === 'DELIVERY' ? String(q.deliveryFee) : '',
     note: q.note || '',
     validUntil: q.validUntil ? bangkokDayKey(q.validUntil) : '',
-    items: q.items.map((i) => ({ ...i, productId: i.productId || '' })),
+    rows: withBlankDocRow(docRowsFromLines(q.items)),
   };
 }
 
 const EMPTY = (kind: Kind): FormState => ({
   customer: null, contactName: '', contactPhone: '', address: '', fulfillment: 'PICKUP', fee: '', note: '',
-  validUntil: kind === 'quotation' ? in7days() : '', items: [],
+  validUntil: kind === 'quotation' ? in7days() : '', rows: withBlankDocRow([]),
 });
 
-/** Price of a picked unit at the customer's level (the catalogue in memory), else the picker's retail price. */
-function priceAtLevel(it: Line, level: number): number {
-  const p = useProductStore.getState().products.find((x) => x.id === it.productId);
-  if (!p) return it.unitPrice;
-  return unitPriceAt(p, { id: it.unitId, unitName: it.unitName, factor: it.factor }, normalizeLevel(level))?.price ?? it.unitPrice;
-}
+/** A dialog (search, member picker, confirm, print) is open: the page keys stay out of its way. */
+const dialogOpen = () => !!document.querySelector('[role="dialog"], [role="alertdialog"]');
 
 function OrderDocForm({
   kind, title, initial, readOnly, extraActions, onSave, onClose, saveLabel, header,
@@ -90,11 +87,14 @@ function OrderDocForm({
   const [f, setF] = useState<FormState>(initial);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [pick, setPick] = useState<'product' | 'customer' | null>(null);
+  const [pickCustomer, setPickCustomer] = useState(false);
   const nameRef = useRef<HTMLInputElement | null>(null);
-  // focus goes back into this window after a picker (it went to the page behind; F2 / Ctrl+S stopped working)
-  const addRef = useRef<HTMLButtonElement | null>(null);
+  const phoneRef = useRef<HTMLInputElement | null>(null);
+  const feeRef = useRef<HTMLInputElement | null>(null);
+  const addressRef = useRef<HTMLInputElement | null>(null);
   const memberRef = useRef<HTMLButtonElement | null>(null);
+  const backRef = useRef<HTMLButtonElement | null>(null);
+  const grid = useRef<OrderDocGridHandle | null>(null);
   const [prevInitial, setPrevInitial] = useState(initial);
   if (prevInitial !== initial) {
     setPrevInitial(initial);
@@ -106,16 +106,43 @@ function OrderDocForm({
     setF((x) => ({ ...x, ...patch }));
     setDirty(true);
   };
-  const level = f.customer?.priceLevel ?? 1;
+  const setRows = useCallback((update: (prev: DocRow[]) => DocRow[]) => {
+    setF((x) => ({ ...x, rows: update(x.rows) }));
+    setDirty(true);
+  }, []);
+  const level = normalizeLevel(f.customer?.priceLevel ?? 1);
   const feeParsed = parseDeliveryFee(f.fee.trim() === '' ? 0 : f.fee);
   const fee = f.fulfillment === 'DELIVERY' ? (feeParsed.ok ? feeParsed.value ?? 0 : 0) : 0;
-  const totals = useMemo(() => onlineOrderTotals(f.items, fee), [f.items, fee]);
+  const filled = f.rows.filter((r) => r.productId);
+  const totals = useMemo(() => onlineOrderTotals(f.rows.filter((r) => r.productId).map(docRowLine), fee), [f.rows, fee]);
+  const discountSum = filled.reduce((s, r) => s + docRowDiscount(r), 0);
 
-  const change = (idx: number, patch: Partial<Line>) => {
-    set({
-      items: f.items.map((it, i) => (i === idx ? { ...it, ...patch, total: onlineLineTotal({ quantity: patch.quantity ?? it.quantity, unitPrice: patch.unitPrice ?? it.unitPrice }) } : it)),
-    });
-  };
+  // stored lines: their products (units, level prices, stock) for the unit cell and a later member change
+  useEffect(() => {
+    const need = initial.rows.filter((r) => r.productId && !r.product);
+    if (!need.length) return;
+    let live = true;
+    const bySku = new Map(need.map((r) => [r.productId!, r.sku]));
+    void Promise.all([...bySku].map(([id, sku]) => searchProductPage<DocProduct>(sku, { exact: true, status: 'all', limit: 5 })
+      .then((list) => list.find((p) => p.id === id) ?? null).catch(() => null)))
+      .then((found) => {
+        if (!live) return;
+        const byId = new Map(found.filter((p): p is DocProduct => !!p).map((p) => [p.id, p]));
+        // not a user change: dirty stays as it is
+        setF((x) => ({ ...x, rows: x.rows.map((r) => (!r.product && r.productId && byId.has(r.productId) ? { ...r, product: byId.get(r.productId)! } : r)) }));
+      });
+    return () => { live = false; };
+  }, [initial]);
+
+  // where the cursor starts: the customer name of a new document, else the new line
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (readOnly) backRef.current?.focus();
+      else if (!initial.contactName && !initial.customer) nameRef.current?.focus();
+      else grid.current?.focusNewRow();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [initial, readOnly]);
 
   const save = async () => {
     if (busy || readOnly) return;
@@ -124,8 +151,31 @@ function OrderDocForm({
       nameRef.current?.focus();
       return;
     }
-    if (!f.items.length) return void toast.error('ยังไม่มีสินค้า — กด "เพิ่มสินค้า (F2)"');
-    if (f.fulfillment === 'DELIVERY' && !feeParsed.ok) return void toast.error(feeParsed.error);
+    if (!filled.length) {
+      toast.error('ยังไม่มีสินค้า — พิมพ์รหัส / บาร์โค้ด / ชื่อสินค้าในแถวว่าง (F2)');
+      grid.current?.focusNewRow();
+      return;
+    }
+    for (let i = 0; i < f.rows.length; i++) {
+      const r = f.rows[i];
+      const err = docRowError(r);
+      if (err) {
+        toast.error(`แถว ${i + 1}: ${err.message}`);
+        grid.current?.focusCell(i, err.col);
+        return;
+      }
+      const dup = duplicateOf(f.rows, i);
+      if (dup >= 0 && dup < i) {
+        toast.error(`แถว ${i + 1}: สินค้าและหน่วยซ้ำกับแถว ${dup + 1} — รวมเป็นแถวเดียว`);
+        grid.current?.focusCell(i, 'unit');
+        return;
+      }
+    }
+    if (f.fulfillment === 'DELIVERY' && !feeParsed.ok) {
+      toast.error(feeParsed.error);
+      feeRef.current?.focus();
+      return;
+    }
     setBusy(true);
     try {
       await onSave({
@@ -137,7 +187,7 @@ function OrderDocForm({
         deliveryFee: fee,
         note: f.note.trim(),
         ...(kind === 'quotation' ? { validUntil: f.validUntil || null } : {}),
-        items: f.items.map((i) => ({ productId: i.productId, unitId: i.unitId, quantity: i.quantity, unitPrice: i.unitPrice })),
+        items: toDocApiItems(f.rows),
       });
       setDirty(false);
     } catch (e) {
@@ -148,221 +198,188 @@ function OrderDocForm({
   };
 
   const close = async () => {
-    if (dirty && !(await askConfirm({ title: 'ยังไม่ได้บันทึก', description: 'ปิดหน้าต่างและทิ้งการแก้ไข?', confirmLabel: 'ทิ้งการแก้ไข', danger: true }))) return;
+    if (dirty && !readOnly && !(await askConfirm({ title: 'ยังไม่ได้บันทึก', description: 'กลับไปที่รายการและทิ้งการแก้ไข?', confirmLabel: 'ทิ้งการแก้ไข', danger: true }))) return;
     onClose();
   };
 
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (pick) return;
-    if (e.key === 'F2' && !readOnly) {
-      e.preventDefault();
-      setPick('product');
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      void save();
-    }
+  const setFulfillment = (to: 'PICKUP' | 'DELIVERY') => {
+    if (to === 'PICKUP') set({ fulfillment: 'PICKUP' });
+    else set({ fulfillment: 'DELIVERY', fee: f.fee || (f.customer?.deliveryFee != null ? String(f.customer.deliveryFee) : '') });
   };
 
+  // page keys (the grid's own Enter / Ctrl+Delete stay in its cells)
+  const keysRef = useRef({ save, close, setFulfillment, f, readOnly });
+  useEffect(() => { keysRef.current = { save, close, setFulfillment, f, readOnly }; });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || dialogOpen()) return;
+      const k = keysRef.current;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        void k.close();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'Enter' || e.code === 'KeyS')) {
+        e.preventDefault();
+        void k.save();
+        return;
+      }
+      if (k.readOnly || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'F2') {
+        e.preventDefault();
+        grid.current?.focusNewRow();
+      } else if (e.key === 'F3') {
+        e.preventDefault();
+        setPickCustomer(true);
+      } else if (e.key === 'F4') {
+        e.preventDefault();
+        const to = k.f.fulfillment === 'PICKUP' ? 'DELIVERY' : 'PICKUP';
+        k.setFulfillment(to);
+        if (to === 'DELIVERY') setTimeout(() => feeRef.current?.focus(), 0);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  /** Enter in a header field: the next field, or the grid's new line */
+  const enterTo = (e: React.KeyboardEvent<HTMLInputElement>, next: () => void) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    e.preventDefault();
+    next();
+  };
+  const toGrid = () => grid.current?.focusNewRow();
+
+  const fieldCls = 'h-9 rounded-md border border-slate-300 bg-white px-2 text-body text-fg outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-slate-50 disabled:text-slate-600';
+  const labelCls = 'flex min-w-0 items-center gap-1.5 whitespace-nowrap text-sub text-muted-foreground';
+
   return (
-    <Dialog open onOpenChange={(o) => !o && void close()}>
-      <DialogContent
-        showCloseButton={false}
-        initialFocus={nameRef}
-        onKeyDown={onKeyDown}
-        data-testid={kind === 'quotation' ? 'quotation-editor' : 'backoffice-order-editor'}
-        className="flex flex-col gap-0 p-0 w-[calc(100vw-2rem)] sm:max-w-[1100px] h-[calc(100dvh-2rem)] bg-white text-slate-900"
-      >
-        <DialogHeader className="flex flex-row flex-wrap items-start justify-between gap-btn border-b border-slate-200 bg-slate-50 px-edge py-3">
-          <div className="min-w-0">
-            <DialogTitle className="flex items-center gap-2 text-xl font-semibold">
-              <FileText className="h-5 w-5 text-sky-600" /> {title}
-            </DialogTitle>
-            <DialogDescription className="text-sub text-muted-foreground">
-              {readOnly ? 'ดูอย่างเดียว' : 'F2 เพิ่มสินค้า · Ctrl+S บันทึก · Esc ปิด'} · ราคาตามระดับราคาของลูกค้า (แก้ราคาได้)
-            </DialogDescription>
-          </div>
+    <div
+      data-testid={kind === 'quotation' ? 'quotation-editor' : 'backoffice-order-editor'}
+      className="flex h-[calc(100dvh-3.5rem)] w-full max-w-full flex-col overflow-hidden bg-slate-50 lg:h-dvh"
+    >
+      {/* header strip */}
+      <div className="shrink-0 border-b border-slate-200 bg-white px-edge py-2" data-testid="doc-header">
+        <div className="flex min-w-0 flex-wrap items-center gap-btn">
+          <Button ref={backRef} variant="outline" size="sm" onClick={() => void close()} title="กลับไปที่รายการ (Esc)" data-testid="doc-back">
+            <ChevronLeft /> กลับ <span className="hidden text-sub opacity-70 xl:inline">Esc</span>
+          </Button>
+          <h1 className="flex min-w-0 items-center gap-2 text-section font-semibold text-fg">
+            <FileText className="h-5 w-5 shrink-0 text-sky-600" /> <span className="truncate">{title}</span>
+          </h1>
           {header}
-        </DialogHeader>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-edge py-3 space-y-4">
-          <section className="grid gap-3 md:grid-cols-2" aria-label="ลูกค้า">
-            <div className="space-y-2 rounded-xl border border-slate-200 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-btn">
-                <span className="font-semibold text-slate-700">ลูกค้า</span>
-                {!readOnly && (
-                  <div className="flex flex-wrap gap-btn">
-                    <Button ref={memberRef} size="sm" variant="outline" onClick={() => setPick('customer')} className="gap-1">
-                      <UserRound className="h-4 w-4" /> {f.customer ? 'เปลี่ยนสมาชิก' : 'เลือกสมาชิก'}
-                    </Button>
-                    {f.customer && <Button size="sm" variant="outline" onClick={() => set({ customer: null })}>ไม่ใช้สมาชิก</Button>}
-                  </div>
-                )}
-              </div>
-              {f.customer && (
-                <p data-testid="doc-customer" className="rounded-lg bg-emerald-50 px-2 py-1 text-sm font-semibold text-emerald-900">
-                  สมาชิก: {f.customer.name} · ราคาระดับ {f.customer.priceLevel}
-                </p>
-              )}
-              <label className="block text-sm text-slate-600" htmlFor="doc-contact-name">ชื่อลูกค้า / ผู้ติดต่อ</label>
-              <Input id="doc-contact-name" ref={nameRef} disabled={readOnly} value={f.contactName} onChange={(e) => set({ contactName: e.target.value })} placeholder={f.customer?.name || 'ชื่อลูกค้า'} />
-              <label className="block text-sm text-slate-600" htmlFor="doc-contact-phone">เบอร์โทร</label>
-              <Input id="doc-contact-phone" disabled={readOnly} value={f.contactPhone} onChange={(e) => set({ contactPhone: e.target.value })} inputMode="tel" />
-            </div>
-            <div className="space-y-2 rounded-xl border border-slate-200 p-3">
-              <span className="font-semibold text-slate-700">การรับของ</span>
-              <div className="flex flex-wrap gap-btn" role="group" aria-label="การรับของ">
-                <Button type="button" disabled={readOnly} variant={f.fulfillment === 'PICKUP' ? 'default' : 'outline'} aria-pressed={f.fulfillment === 'PICKUP'} onClick={() => set({ fulfillment: 'PICKUP' })} className="gap-1">
-                  <Store className="h-4 w-4" /> รับเองที่ร้าน
-                </Button>
-                <Button
-                  type="button"
-                  disabled={readOnly}
-                  variant={f.fulfillment === 'DELIVERY' ? 'default' : 'outline'}
-                  aria-pressed={f.fulfillment === 'DELIVERY'}
-                  onClick={() => set({ fulfillment: 'DELIVERY', fee: f.fee || (f.customer?.deliveryFee != null ? String(f.customer.deliveryFee) : '') })}
-                  className="gap-1"
-                >
-                  <Truck className="h-4 w-4" /> ร้านไปส่ง
-                </Button>
-              </div>
-              {f.fulfillment === 'DELIVERY' && (
-                <>
-                  <label className="block text-sm text-slate-600" htmlFor="doc-fee">ค่าส่ง (บาท)</label>
-                  <Input id="doc-fee" disabled={readOnly} type="number" min={0} value={f.fee} onChange={(e) => set({ fee: e.target.value })} aria-invalid={!feeParsed.ok} />
-                  <label className="block text-sm text-slate-600" htmlFor="doc-address">ที่อยู่จัดส่ง</label>
-                  <textarea id="doc-address" disabled={readOnly} value={f.address} onChange={(e) => set({ address: e.target.value })} rows={2} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-                </>
-              )}
-              {kind === 'quotation' && (
-                <>
-                  <label className="block text-sm text-slate-600" htmlFor="doc-valid-until">ยืนราคาถึงวันที่</label>
-                  <Input id="doc-valid-until" disabled={readOnly} type="date" value={f.validUntil} onChange={(e) => set({ validUntil: e.target.value })} />
-                </>
-              )}
-            </div>
-          </section>
-
-          <section aria-label="รายการสินค้า" className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-btn">
-              <h3 className="font-semibold text-slate-700">รายการสินค้า ({f.items.length})</h3>
-              {!readOnly && (
-                <Button ref={addRef} data-testid="doc-add-product" variant="outline" onClick={() => setPick('product')} className="gap-1">
-                  <Plus className="h-4 w-4" /> เพิ่มสินค้า (F2)
-                </Button>
-              )}
-            </div>
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[640px] text-sm">
-                <thead className="bg-slate-100 text-slate-600">
-                  <tr>
-                    <th className="w-10 px-2 py-2 text-center">#</th>
-                    <th className="px-2 py-2 text-left">สินค้า</th>
-                    <th className="w-24 px-2 py-2 text-right">จำนวน</th>
-                    <th className="w-20 px-2 py-2 text-left">หน่วย</th>
-                    <th className="w-32 px-2 py-2 text-right">ราคา/หน่วย</th>
-                    <th className="w-28 px-2 py-2 text-right">รวม</th>
-                    {!readOnly && <th className="w-12 px-2 py-2" aria-label="ลบ" />}
-                  </tr>
-                </thead>
-                <tbody>
-                  {f.items.length === 0 && (
-                    <tr><td colSpan={7} className="px-2 py-6 text-center text-slate-500">ยังไม่มีสินค้า — กด “เพิ่มสินค้า (F2)”</td></tr>
-                  )}
-                  {f.items.map((it, i) => (
-                    <tr key={`${it.productId}|${it.unitId}`} data-testid="doc-line" className={cn('border-t border-slate-100', it.active === false && 'bg-rose-50')}>
-                      <td className="px-2 py-1.5 text-center text-slate-500">{i + 1}</td>
-                      <td className="px-2 py-1.5">
-                        <span className="font-semibold">{it.name}</span> <span className="text-xs text-slate-500">{it.sku}</span>
-                        {it.active === false && <span className="block text-xs font-bold text-rose-700">ปิดขาย/ถูกลบแล้ว — ลบออกก่อนเปลี่ยนเป็นบิล</span>}
-                      </td>
-                      <td className="px-2 py-1.5 text-right">
-                        {readOnly ? it.quantity : (
-                          <Input aria-label={`จำนวน ${it.name}`} type="number" min={1} step={1} value={it.quantity} className="h-9 text-right"
-                            onChange={(e) => change(i, { quantity: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} />
-                        )}
-                      </td>
-                      <td className="px-2 py-1.5">{it.unitName}</td>
-                      <td className="px-2 py-1.5 text-right">
-                        {readOnly ? formatCurrency(it.unitPrice) : (
-                          <Input aria-label={`ราคา ${it.name}`} type="number" min={0} step="0.01" value={it.unitPrice} className="h-9 text-right"
-                            onChange={(e) => change(i, { unitPrice: Math.max(0, Math.round((Number(e.target.value) || 0) * 100) / 100) })} />
-                        )}
-                      </td>
-                      <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{formatCurrency(it.total)}</td>
-                      {!readOnly && (
-                        <td className="px-2 py-1.5 text-center">
-                          <Button size="icon" variant="ghost" aria-label={`ลบ ${it.name}`} onClick={() => set({ items: f.items.filter((_, k) => k !== i) })}>
-                            <Trash2 className="h-4 w-4 text-rose-600" />
-                          </Button>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section className="grid gap-3 md:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="space-y-1">
-              <label className="block text-sm text-slate-600" htmlFor="doc-note">หมายเหตุ</label>
-              <textarea id="doc-note" disabled={readOnly} value={f.note} onChange={(e) => set({ note: e.target.value })} rows={2} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-            </div>
-            <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm" data-testid="doc-totals">
-              <div className="flex justify-between"><span>รวมค่าสินค้า</span><span className="tabular-nums">{formatCurrency(totals.subtotal)}</span></div>
-              {f.fulfillment === 'DELIVERY' && <div className="flex justify-between"><span>ค่าส่ง</span><span className="tabular-nums">{formatCurrency(fee)}</span></div>}
-              <div className="flex justify-between border-t border-slate-300 pt-1 text-lg font-bold"><span>ยอดรวม</span><span className="tabular-nums">{formatCurrency(totals.total)}</span></div>
-            </div>
-          </section>
+          <div className="ml-auto flex flex-wrap items-center gap-btn">{extraActions?.(dirty)}</div>
         </div>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="ลูกค้าและการรับของ" role="group">
+          {!readOnly && (
+            <Button ref={memberRef} size="sm" variant="outline" onClick={() => setPickCustomer(true)} className="gap-1" data-testid="doc-pick-member">
+              <UserRound className="h-4 w-4" /> {f.customer ? 'เปลี่ยนสมาชิก' : 'เลือกสมาชิก'} <span className="text-sub opacity-70">F3</span>
+            </Button>
+          )}
+          {f.customer && (
+            <span data-testid="doc-customer" className="flex min-w-0 items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 text-sub font-semibold text-emerald-900">
+              <span className="truncate">สมาชิก: {f.customer.name} · ราคาระดับ {f.customer.priceLevel}</span>
+              {!readOnly && (
+                <button type="button" className="ml-1 rounded px-1 text-emerald-700 hover:bg-emerald-100" onClick={() => set({ customer: null })} title="ไม่ใช้สมาชิก" aria-label="ไม่ใช้สมาชิก">
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </span>
+          )}
+          <label className={labelCls} htmlFor="doc-contact-name">ชื่อลูกค้า
+            <input id="doc-contact-name" ref={nameRef} disabled={readOnly} value={f.contactName} autoComplete="off"
+              onChange={(e) => set({ contactName: e.target.value })} onKeyDown={(e) => enterTo(e, () => phoneRef.current?.focus())}
+              placeholder={f.customer?.name || 'ชื่อลูกค้า / ผู้ติดต่อ'} className={fieldCls + ' w-44 xl:w-56'} />
+          </label>
+          <label className={labelCls} htmlFor="doc-contact-phone">โทร
+            <input id="doc-contact-phone" ref={phoneRef} disabled={readOnly} value={f.contactPhone} inputMode="tel" autoComplete="off"
+              onChange={(e) => set({ contactPhone: e.target.value })} onKeyDown={(e) => enterTo(e, toGrid)} className={fieldCls + ' w-32'} />
+          </label>
+          <div className="flex items-center gap-2 rounded-lg bg-slate-100 p-0.5" role="group" aria-label="การรับของ (F4)" title="F4 สลับรับเอง / ร้านไปส่ง">
+            {([['PICKUP', 'รับเองที่ร้าน', Store], ['DELIVERY', 'ร้านไปส่ง', Truck]] as const).map(([v, label, Icon]) => (
+              <button key={v} type="button" disabled={readOnly} aria-pressed={f.fulfillment === v} onClick={() => setFulfillment(v)}
+                className={cn('flex h-8 items-center gap-1 rounded-md px-2.5 text-sub', f.fulfillment === v ? 'bg-white font-semibold text-fg shadow-sm' : 'text-muted-foreground hover:text-fg')}>
+                <Icon className="h-4 w-4" /> {label}
+              </button>
+            ))}
+            {!readOnly && <span className="px-1 text-sub text-subtle">F4</span>}
+          </div>
+          {f.fulfillment === 'DELIVERY' && (
+            <>
+              <label className={labelCls} htmlFor="doc-fee">ค่าส่ง
+                <input id="doc-fee" ref={feeRef} disabled={readOnly} inputMode="decimal" value={f.fee} autoComplete="off" aria-invalid={!feeParsed.ok}
+                  onChange={(e) => set({ fee: e.target.value })} onKeyDown={(e) => enterTo(e, () => addressRef.current?.focus())}
+                  className={fieldCls + ' w-20 text-right tabular-nums' + (feeParsed.ok ? '' : ' border-rose-400 bg-rose-50')} />
+              </label>
+              <label className={labelCls + ' flex-1 basis-64'} htmlFor="doc-address">ที่อยู่ส่ง
+                <input id="doc-address" ref={addressRef} disabled={readOnly} value={f.address} autoComplete="off"
+                  onChange={(e) => set({ address: e.target.value })} onKeyDown={(e) => enterTo(e, toGrid)} className={fieldCls + ' min-w-0 flex-1'} />
+              </label>
+            </>
+          )}
+          {kind === 'quotation' && (
+            <label className={labelCls} htmlFor="doc-valid-until">ยืนราคาถึง
+              <input id="doc-valid-until" type="date" disabled={readOnly} value={f.validUntil}
+                onChange={(e) => set({ validUntil: e.target.value })} onKeyDown={(e) => enterTo(e, toGrid)} className={fieldCls} />
+            </label>
+          )}
+          <label className={labelCls + ' flex-1 basis-56'} htmlFor="doc-note">หมายเหตุ
+            <input id="doc-note" disabled={readOnly} value={f.note} maxLength={500} autoComplete="off"
+              onChange={(e) => set({ note: e.target.value })} onKeyDown={(e) => enterTo(e, toGrid)} className={fieldCls + ' min-w-0 flex-1'} />
+          </label>
+        </div>
+      </div>
 
-        <footer className="flex flex-wrap items-center justify-between gap-btn border-t border-slate-200 bg-white px-edge py-3">
-          <div className="flex flex-wrap gap-btn">{extraActions?.(dirty)}</div>
-          <div className="flex flex-wrap gap-btn">
-            <Button variant="outline" onClick={() => void close()}>ปิด (Esc)</Button>
+      {/* the grid */}
+      <div className="flex min-h-0 w-full flex-1 flex-col px-edge py-2">
+        <OrderDocGrid ref={grid} rows={f.rows} setRows={setRows} level={level} readOnly={readOnly} />
+      </div>
+
+      {/* slim footer */}
+      <div className="shrink-0 border-t border-slate-200 bg-white px-edge py-2" data-testid="doc-footer">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="whitespace-nowrap text-sub text-muted-foreground" data-testid="doc-line-count">{filled.length} รายการ</span>
+          {!readOnly && (
+            <span className="hidden whitespace-nowrap text-sub text-subtle xl:inline">
+              Enter ช่องถัดไป · Shift+Enter ย้อน · Ctrl+Delete ลบแถว · ส่วนลด 5 = ลด 5 บาท/หน่วย, 5% = ลด 5%
+            </span>
+          )}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-2 text-sub" data-testid="doc-totals">
+            <span className="whitespace-nowrap text-muted-foreground">รวมค่าสินค้า <b className="font-medium text-fg tabular-nums">{formatCurrency(totals.subtotal + discountSum)}</b></span>
+            {discountSum > 0 && (
+              <span className="whitespace-nowrap text-muted-foreground" data-testid="doc-discount-total">ส่วนลด <b className="font-medium text-emerald-700 tabular-nums">-{formatCurrency(discountSum)}</b></span>
+            )}
+            {f.fulfillment === 'DELIVERY' && (
+              <span className="whitespace-nowrap text-muted-foreground">ค่าส่ง <b className="font-medium text-fg tabular-nums">{formatCurrency(fee)}</b></span>
+            )}
+            <span className="whitespace-nowrap text-muted-foreground">ยอดรวม <b className="text-lg font-semibold text-fg tabular-nums" data-testid="doc-total">{formatCurrency(totals.total)}</b></span>
             {!readOnly && (
-              <Button data-testid="doc-save" disabled={busy} onClick={() => void save()}>{saveLabel} (Ctrl+S)</Button>
+              <Button data-testid="doc-save" disabled={busy} onClick={() => void save()} title="บันทึก (Ctrl+S หรือ Ctrl+Enter)">
+                <Save /> {saveLabel} <span className="hidden text-sub opacity-80 xl:inline">Ctrl+S</span>
+              </Button>
             )}
           </div>
-        </footer>
+        </div>
+      </div>
 
-        <ProductPicker
-          open={pick === 'product'}
-          onClose={() => setPick(null)}
-          finalFocus={addRef}
-          onPick={(it) => {
-            const priced = { ...it, unitPrice: priceAtLevel(it, level) };
-            priced.total = onlineLineTotal(priced);
-            const k = f.items.findIndex((p) => p.productId === it.productId && p.unitId === it.unitId);
-            set({
-              items: k >= 0
-                ? f.items.map((p, i) => (i === k ? { ...p, quantity: p.quantity + 1, total: onlineLineTotal({ quantity: p.quantity + 1, unitPrice: p.unitPrice }) } : p))
-                : [...f.items, priced],
-            });
-          }}
-        />
-        <CustomerPicker
-          open={pick === 'customer'}
-          onClose={() => setPick(null)}
-          finalFocus={memberRef}
-          defaultName={f.contactName}
-          defaultPhone={f.contactPhone}
-          onPick={(c) => {
-            // a member: the lines follow the member's price level
-            set({
-              customer: c,
-              contactName: f.contactName || c.name,
-              contactPhone: f.contactPhone || c.phone || '',
-              fee: f.fulfillment === 'DELIVERY' && !f.fee && c.deliveryFee != null ? String(c.deliveryFee) : f.fee,
-              items: f.items.map((it) => {
-                const unitPrice = priceAtLevel(it, c.priceLevel);
-                return { ...it, unitPrice, total: onlineLineTotal({ quantity: it.quantity, unitPrice }) };
-              }),
-            });
-          }}
-        />
-      </DialogContent>
-    </Dialog>
+      <CustomerPicker
+        open={pickCustomer}
+        onClose={() => setPickCustomer(false)}
+        finalFocus={memberRef}
+        defaultName={f.contactName}
+        defaultPhone={f.contactPhone}
+        onPick={(c) => {
+          // a member: the lines follow the member's price level (typed prices stay)
+          set({
+            customer: c,
+            contactName: f.contactName || c.name,
+            contactPhone: f.contactPhone || c.phone || '',
+            fee: f.fulfillment === 'DELIVERY' && !f.fee && c.deliveryFee != null ? String(c.deliveryFee) : f.fee,
+            rows: repriceDocRows(f.rows, normalizeLevel(c.priceLevel)),
+          });
+        }}
+      />
+    </div>
   );
 }
 

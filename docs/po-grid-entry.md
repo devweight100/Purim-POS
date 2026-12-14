@@ -25,7 +25,7 @@ Headers are shortened below 1536 px (รหัส/บาร์โค้ด, ร�
 - Code cell + Enter: `GET /products/page?exact=1&status=active&q=` (new `exact` flag: SKU any case, barcode or pack
   barcode, whole code only). One hit -> the product (a pack barcode also selects that pack); otherwise the search popup
   opens with the typed text. Name cell + Enter -> the popup with the typed text.
-- Popup (`PoProductSearchDialog.tsx`): server search `GET /products/page` (active products, the products page search:
+- Popup (`components/products/GridProductSearchDialog.tsx`, shared with the quotation / back-office order grid): server search `GET /products/page` (active products, the products page search:
   name, SKU, ชื่อผู้ผลิต, barcodes, pack barcodes, supplier names / codes, with the "รหัสผู้ขาย: ..." hint), ↑/↓, Enter
   picks (base unit), a pack chip picks that pack, Alt+S = only this supplier's products, Esc = back to the cell.
   `ProductSearchPicker` (bundle round) is an inline combobox, so it was not reused as is; its request is now the

@@ -226,26 +226,128 @@ for (const mode of ['list_view', 'touch_screen'] as const) {
   });
 }
 
+test('agreed line discount of a บิลสั่งของ: carried to the POS and not the cashier\'s own discount (no approval)', async () => {
+  const order = await api<{ id: string; orderNo: string }>('POST', '/online-shop/backoffice-orders', A, {
+    customerId: null, contactName: `ลดตามบิล ${TAG}`, contactPhone: '', address: '', fulfillment: 'PICKUP', deliveryFee: 0, note: '',
+    items: [{ productId: ids.p2, unitId: null, quantity: 2, unitPrice: 45, discountType: 'percent', discountValue: 50 }],
+  });
+  // invalid discounts are refused
+  await expect(api('POST', '/online-shop/backoffice-orders', A, {
+    customerId: null, contactName: 'x', fulfillment: 'PICKUP', deliveryFee: 0,
+    items: [{ productId: ids.p2, unitId: null, quantity: 1, unitPrice: 45, discountType: 'baht', discountValue: 46 }],
+  })).rejects.toThrow(/ส่วนลดต่อหน่วยมากกว่าราคาต่อหน่วย/);
+  const pos = await api<{ lines: { productId: string; quantity: number; unitPrice: number; unitId: string | null; unitName: string; factor: number; discountType: string | null; discountValue: number | null }[] }>(
+    'POST', `/online-shop/orders/${order.id}/pos`, A, { terminalId: `pw-qtd-${TAG}` });
+  expect(pos.lines.map((l) => [l.quantity, l.unitPrice, l.discountType, l.discountValue])).toEqual([[2, 45, 'percent', 50]]);
+  // 50 % is far above a cashier's limit (10 %), but it was agreed on the order: paid without a manager
+  const C = await apiLogin(CASHIER);
+  let shift = (await api<{ shift?: { id: string } } | null>('GET', `/shifts/current?terminalId=pw-qtd-${TAG}`, C))?.shift;
+  if (!shift) shift = (await api<{ shift: { id: string } }>('POST', '/shifts/open', C, { startingCash: 0, terminalId: `pw-qtd-${TAG}` })).shift;
+  const paid = await api<{ totalAmount: number | string }>('POST', '/orders/checkout', C, {
+    clientOrderId: randomUUID(), shiftId: shift.id, onlineOrderId: order.id,
+    items: pos.lines.map((l) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice, unitId: l.unitId, unitName: l.unitName, conversionFactor: l.factor, discountType: 'percent', discountValue: 50, discountAmount: 45 })),
+    payments: [{ method: 'CASH', amount: 45 }],
+  });
+  expect(Number(paid.totalAmount)).toBe(45);
+  // the same 50 % on a walk-in bill still needs the manager
+  await expect(api('POST', '/orders/checkout', C, {
+    clientOrderId: randomUUID(), shiftId: shift.id,
+    items: [{ productId: ids.p2, quantity: 2, unitPrice: 45, discountType: 'percent', discountValue: 50, discountAmount: 45 }],
+    payments: [{ method: 'CASH', amount: 45 }],
+  })).rejects.toThrow(/อนุมัติ/);
+  await api('POST', `/shifts/${shift.id}/close`, C, { actualCash: 45 });
+});
+
+test('บิลสั่งของ: full-page editor like the PO screen, keys, line discount, no sideways scroll', async ({ page }) => {
+  await uiLogin(page, ADMIN.username, ADMIN.password, { start: 'stay' });
+  await page.goto('/customer-orders');
+  await page.getByTestId('new-backoffice-order').click();
+  const ed = page.getByTestId('backoffice-order-editor');
+  await expect(ed).toBeVisible();
+  // the editor takes the main area (the list is gone until Esc / กลับ)
+  await expect(page.getByTestId('new-backoffice-order')).toHaveCount(0);
+  await expect(ed.locator('#doc-contact-name')).toBeFocused();
+  await ed.locator('#doc-contact-name').fill(`ลูกค้าบิล ${TAG}`);
+  await page.keyboard.press('F2');
+  await expect(ed.getByTestId('doc-cell-code-0')).toBeFocused();
+  await ed.getByTestId('doc-cell-code-0').fill(P[0].barcode);
+  await page.keyboard.press('Enter');
+  await expect(ed.getByTestId('doc-cell-qty-0')).toBeFocused();
+  await ed.getByTestId('doc-cell-qty-0').fill('2');
+  // F4 = ร้านไปส่ง: the cursor goes to ค่าส่ง -> ที่อยู่ -> back to the grid
+  await page.keyboard.press('F4');
+  await expect(ed.locator('#doc-fee')).toBeFocused();
+  await ed.locator('#doc-fee').fill('40');
+  await page.keyboard.press('Enter');
+  await expect(ed.locator('#doc-address')).toBeFocused();
+  await ed.locator('#doc-address').fill('ที่อยู่ทดสอบ');
+  await page.keyboard.press('Enter');
+  await expect(ed.getByTestId('doc-cell-code-1')).toBeFocused();
+  // 2 baht off each unit: 2 x (20 - 2) + 40
+  await ed.getByTestId('doc-cell-discount-0').fill('2');
+  await expect(ed.getByTestId('doc-total')).toContainText('76.00');
+  await expect(ed.getByTestId('doc-cell-total-0')).toContainText('ลด ฿4.00');
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    await page.waitForTimeout(250);
+    expect(await horizontalOverflow(page), `${size.width}x${size.height}`).toEqual([]);
+    expect(await spacingIssues(page, '[data-testid="doc-header"]'), `header ${size.width}x${size.height}`).toEqual([]);
+    expect(await spacingIssues(page, '[data-testid="doc-footer"]'), `footer ${size.width}x${size.height}`).toEqual([]);
+  }
+  // Esc with unsaved changes asks first; Esc again stays in the editor
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('confirm-dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('confirm-dialog')).toBeHidden();
+  await expect(ed).toBeVisible();
+  await page.keyboard.press('Control+s');
+  const order = page.getByRole('dialog').filter({ has: page.getByTestId('step-actions') });
+  await expect(order).toContainText(/SO/);
+  await expect(order.getByTestId('order-line-discount')).toHaveText('2');
+  await expect(order).toContainText('76.00');
+});
+
 test('ใบเสนอราคา -> บิลสั่งของ -> เช็คของ in the order window; debtor bubble on the menu', async ({ page }) => {
   await uiLogin(page, ADMIN.username, ADMIN.password, { start: 'stay' });
   await page.goto('/quotations');
   await page.getByTestId('new-quotation').click();
   const ed = page.getByTestId('quotation-editor');
   await expect(ed).toBeVisible();
+  // full-page editor like the PO screen, keyboard only: name -> phone -> the grid
+  await expect(ed.locator('#doc-contact-name')).toBeFocused();
   await ed.locator('#doc-contact-name').fill(`ลูกค้าเสนอราคา ${TAG}`);
-  await page.keyboard.press('F2');
-  const picker = page.getByRole('dialog').filter({ hasText: 'เพิ่มสินค้าในออเดอร์' });
-  await picker.getByLabel('ค้นหาสินค้า').fill(P[0].name);
-  await picker.getByRole('button', { name: /ชิ้น/ }).first().click();
-  await page.keyboard.press('F2');
-  await picker.getByLabel('ค้นหาสินค้า').fill(P[1].name);
-  await picker.getByRole('button', { name: /ชิ้น/ }).first().click();
+  await page.keyboard.press('Enter');
+  await expect(ed.locator('#doc-contact-phone')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(ed.getByTestId('doc-cell-code-0')).toBeFocused();
+  // an exact barcode picks the product -> qty -> unit -> price -> discount -> next row
+  await ed.getByTestId('doc-cell-code-0').fill(P[0].barcode);
+  await page.keyboard.press('Enter');
+  await expect(ed.getByTestId('doc-cell-qty-0')).toBeFocused();
+  await ed.getByTestId('doc-cell-qty-0').fill('3');
+  for (let k = 0; k < 4; k++) await page.keyboard.press('Enter');
+  await expect(ed.getByTestId('doc-cell-code-1')).toBeFocused();
+  // any other text opens the PO grid's product search (Enter picks)
+  await ed.getByTestId('doc-cell-code-1').fill(P[1].name);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('po-search-dialog')).toBeVisible();
+  await expect(page.getByTestId('po-search-option').first()).toContainText(P[1].name);
+  await expect(page.getByTestId('search-sell-price').first()).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(ed.getByTestId('doc-cell-qty-1')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(ed.getByTestId('doc-cell-price-1')).toBeFocused();
+  await ed.getByTestId('doc-cell-price-1').fill('28');
+  await page.keyboard.press('Enter');
+  // the line discount: 10% of the line
+  await expect(ed.getByTestId('doc-cell-discount-1')).toBeFocused();
+  await ed.getByTestId('doc-cell-discount-1').fill('10%');
+  await page.keyboard.press('Enter');
+  await expect(ed.getByTestId('doc-cell-code-2')).toBeFocused();
   await expect(ed.getByTestId('doc-line')).toHaveCount(2);
-  // focus comes back into the editor (it went to the page behind, F2 / Ctrl+S stopped working)
-  await expect(ed.getByTestId('doc-add-product')).toBeFocused();
-  await ed.getByLabel(`จำนวน ${P[0].name}`).fill('3');
-  await ed.getByLabel(`ราคา ${P[1].name}`).fill('28');
-  await expect(ed.getByTestId('doc-totals')).toContainText('88.00');
+  await expect(ed.getByTestId('doc-discount-total')).toContainText('2.80');
+  await expect(ed.getByTestId('doc-total')).toContainText('85.20');
   await page.keyboard.press('Control+s');
   await expect(page.getByTestId('quotation-status')).toContainText('รออนุมัติ');
   const qt = await ed.getByRole('heading').first().textContent();
@@ -284,8 +386,11 @@ test('ใบเสนอราคา -> บิลสั่งของ -> เช
   await expect(dlg).toBeHidden();
   await expect(order).toContainText(P[2].name);
   const id = new URL(page.url()).searchParams.get('id')!;
-  const saved = await api<{ items: { name: string; quantity: number; unitPrice: number }[] }>('GET', `/online-shop/orders/${id}`, A);
+  const saved = await api<{ items: { name: string; quantity: number; unitPrice: number; discountType: string | null; discountValue: number | null; total: number }[] }>('GET', `/online-shop/orders/${id}`, A);
   expect(saved.items.map((i) => [i.name, i.quantity, i.unitPrice])).toEqual([[P[2].name, 3, P[2].price], [P[1].name, 1, 28]]);
+  // the quotation's line discount came along (and stayed when the other line was replaced)
+  expect(saved.items.map((i) => [i.discountType, i.discountValue, i.total])).toEqual([[null, null, 3 * P[2].price], ['percent', 10, 25.2]]);
+  await expect(order.getByTestId('order-line-discount').last()).toHaveText('10%');
 
   // the quotation is CONVERTED and read only
   await page.keyboard.press('Escape');

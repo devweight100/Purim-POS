@@ -14,6 +14,7 @@ import { validateCheckoutInput, lineAmounts, checkPointsDiscount, claimableBaseQ
 import { linkOnlineOrder, unlinkOnlineOrder } from '../online-shop/online-order-payment';
 import { billTotals, normVatRate, recordedLineDiscount, vatIncluded } from '../../../shared/src/pricing';
 import { lineUnitCandidates, normalizeLevel, pickLevelPrice, type PriceLevel } from '../../../shared/src/price-level';
+import { onlineLineDiscount } from '../../../shared/src/online-shop';
 import { addQty, decimalQtyAllowed, hasMax2Decimals, mulQty, parseQty, qn, subQty } from '../common/qty';
 import { nextDocNumber } from '../common/doc-number';
 import { ORDER_ITEMS_IN_BILL_ORDER } from './order-item-order';
@@ -122,11 +123,16 @@ export class OrdersService {
         : walkInLevel > 1 && (settings as any)?.walkInLevelNeedsDiscount && !canOverridePrice ? 1 : walkInLevel;
       // agreed prices of the online order this bill pays (priced by the shop with the same rule when it was accepted)
       const agreed = new Map<string, number>();
+      // line discount agreed on the order (quotation / บิลสั่งของ), baht per unit: not the cashier's own discount
+      const agreedDiscount = new Map<string, number>();
       if (data.onlineOrderId) {
-        const lines = await tx.onlineOrderItem.findMany({ where: { onlineOrderId: String(data.onlineOrderId) }, select: { productId: true, factor: true, unitPrice: true } });
+        const lines = await tx.onlineOrderItem.findMany({ where: { onlineOrderId: String(data.onlineOrderId) }, select: { productId: true, factor: true, unitPrice: true, quantity: true, discountType: true, discountValue: true } });
         for (const l of lines) {
           const k = `${l.productId}|${l.factor}`;
           agreed.set(k, Math.min(agreed.get(k) ?? Infinity, Number(l.unitPrice)));
+          const qty = Number(l.quantity);
+          const off = qty > 0 ? onlineLineDiscount({ quantity: qty, unitPrice: Number(l.unitPrice), discountType: l.discountType, discountValue: l.discountValue === null ? null : Number(l.discountValue) }) / qty : 0;
+          if (off > 0) agreedDiscount.set(k, Math.max(agreedDiscount.get(k) ?? 0, off));
         }
       }
 
@@ -408,6 +414,8 @@ export class OrdersService {
             return { ...l, qty, lineDiscount, netPerBase: qty > 0 ? (qty * l.unitPrice - lineDiscount) / (qty * l.factor) : 0 };
           })
           .filter((l) => l.qty > 0);
+        // the discount limit judges the cashier's own discount: the order's agreed line discount is left out
+        const ownDiscount = (l: (typeof sale)[number]) => Math.max(0, l.lineDiscount - (agreedDiscount.get(`${l.productId}|${l.factor}`) ?? 0) * l.qty - 0.005);
         if (rules.belowCostNeedsApproval) {
           for (const l of sale) {
             if (l.costPerBase > 0 && l.netPerBase + 0.005 < l.costPerBase) {
@@ -420,7 +428,7 @@ export class OrdersService {
         }
         const gross = sale.reduce((sum, l) => sum + l.qty * l.unitPrice, 0);
         const billDiscount = Math.max(0, discountAmount - pointsDiscount - verifiedClaimDiscount);
-        const discountPct = gross > 0 ? ((sale.reduce((sum, l) => sum + l.lineDiscount, 0) + billDiscount) / gross) * 100 : 0;
+        const discountPct = gross > 0 ? ((sale.reduce((sum, l) => sum + ownDiscount(l), 0) + billDiscount) / gross) * 100 : 0;
         const limit = rules.maxDiscountPercent[cashierUser?.role || 'CASHIER'] ?? 0;
         if (discountPct > limit + 0.0001) {
           approvalReasons.push({ code: 'DISCOUNT_LIMIT', message: `ส่วนลด ${discountPct.toFixed(1)}% เกินที่ตำแหน่งนี้ให้ได้ (${limit}%)` });

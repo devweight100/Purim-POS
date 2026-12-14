@@ -550,6 +550,23 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - **No schema migration, no `desktop/` changes** in Round 1 (server update only; client PCs do not need a desktop reinstall for Round 1 itself).
 - **Verified**: `shared` tsc, `backend` tsc + jest 48/48 (273) + e2e 2/2 (fresh DB, incl. parity with real resolved suppliers + Round 1 filter/margin/paymentDetails/`VIEW_COST` suite), `frontend` tsc + eslint 0 errors + vitest + next build + Playwright full suite (incl. new `72-dashboard-reports-round1.spec.ts`), `desktop` test 35/35, and before/after screenshots across `1366×768`, `1920×1080`, `1093×614` (`deviceScaleFactor: 2`, zero horizontal overflow).
 
+## 2026-12-14 Quotation / back-office order editor = full page like the PO screen + line discount (docs/quotations-and-picking-check.md)
+
+- Owner: the editor should work like the PO document (full main area, the PO product search), keep the nice table, add a
+  discount per line, keyboard first.
+- `OrderDocEditor` is now a full-page screen on `/quotations` and `/customer-orders` (replaces the list; Esc / กลับ back,
+  asks when unsaved). New `OrderDocGrid` + pure `order-doc-grid.ts`: PO-grid typing (Enter through cells, exact code /
+  barcode / pack barcode, search popup, ↑/↓ unit, Ctrl+Delete), prices = shared `shopUnits` at the customer's level.
+  Page keys F2 new line, F3 member, F4 รับเอง ↔ ร้านไปส่ง, Ctrl+S / Ctrl+Enter save.
+- PO search popup moved to `components/products/GridProductSearchDialog.tsx` (PO unchanged; for these documents it shows
+  the selling price, the units sold at the level, and greys out unsellable products).
+- Line discount (POS rule: "5" baht per unit / "5%"), one place in `shared/src/online-shop.ts`; additive migration
+  `20261228000000_order_doc_line_discount` (`discount_type`, `discount_value` on `quotation_items`, `online_order_items`);
+  server validates in `staffLines`; carried by convert, order window (ส่วนลด column), POS cart, A4 quotation, delivery note.
+  POS checkout leaves the order's agreed discount out of the cashier's discount-limit approval.
+- No desktop change (no new client needed). Release: v1.5.27 (server update; migration applies itself).
+- Verified: see the bottom line of this entry.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

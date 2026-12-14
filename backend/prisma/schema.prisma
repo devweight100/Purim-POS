@@ -1581,19 +1581,23 @@ model Quotation {
 }
 
 model QuotationItem {
-  id          String  @id @default(uuid())
-  quotationId String  @map("quotation_id")
+  id            String   @id @default(uuid())
+  quotationId   String   @map("quotation_id")
   /// NULL = the product was deleted later (the line keeps its name)
-  productId   String? @map("product_id")
-  productName String  @map("product_name")
-  sku         String  @default("")
-  unitId      String? @map("unit_id") // packaging unit id; null = base unit
-  unitName    String  @map("unit_name")
-  factor      Int     @default(1)
-  quantity    Decimal @db.Decimal(12, 2)
-  unitPrice   Decimal @map("unit_price") @db.Decimal(10, 2)
-  total       Decimal @db.Decimal(12, 2)
-  sortOrder   Int     @default(0) @map("sort_order")
+  productId     String?  @map("product_id")
+  productName   String   @map("product_name")
+  sku           String   @default("")
+  unitId        String?  @map("unit_id") // packaging unit id; null = base unit
+  unitName      String   @map("unit_name")
+  factor        Int      @default(1)
+  quantity      Decimal  @db.Decimal(12, 2)
+  unitPrice     Decimal  @map("unit_price") @db.Decimal(10, 2)
+  total         Decimal  @db.Decimal(12, 2)
+  sortOrder     Int      @default(0) @map("sort_order")
+  /// Line discount (docs/quotations-and-picking-check.md): 'baht' off each unit / 'percent' of the line; null = none.
+  /// total is the amount after it.
+  discountType  String?  @map("discount_type")
+  discountValue Decimal? @map("discount_value") @db.Decimal(12, 2)
 
   quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
   product   Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
@@ -1604,19 +1608,22 @@ model QuotationItem {
 }
 
 model OnlineOrderItem {
-  id            String  @id @default(uuid())
-  onlineOrderId String  @map("online_order_id")
-  productId     String  @map("product_id")
-  productName   String  @map("product_name")
-  unitId        String? @map("unit_id") // packaging unit id; null = base unit
-  unitName      String  @map("unit_name")
-  factor        Int     @default(1)
-  quantity      Decimal @db.Decimal(12, 2)
-  unitPrice     Decimal @map("unit_price") @db.Decimal(10, 2)
-  total         Decimal @db.Decimal(12, 2)
-  sortOrder     Int     @default(0) @map("sort_order")
-  snapshotName  String? @map("snapshot_name") // name / code when the line was written, set when its product was replaced
-  snapshotSku   String? @map("snapshot_sku")
+  id            String   @id @default(uuid())
+  onlineOrderId String   @map("online_order_id")
+  productId     String   @map("product_id")
+  productName   String   @map("product_name")
+  unitId        String?  @map("unit_id") // packaging unit id; null = base unit
+  unitName      String   @map("unit_name")
+  factor        Int      @default(1)
+  quantity      Decimal  @db.Decimal(12, 2)
+  unitPrice     Decimal  @map("unit_price") @db.Decimal(10, 2)
+  total         Decimal  @db.Decimal(12, 2)
+  sortOrder     Int      @default(0) @map("sort_order")
+  /// Line discount of a staff-priced line ('baht' each unit / 'percent'); null = none. total is after it.
+  discountType  String?  @map("discount_type")
+  discountValue Decimal? @map("discount_value") @db.Decimal(12, 2)
+  snapshotName  String?  @map("snapshot_name") // name / code when the line was written, set when its product was replaced
+  snapshotSku   String?  @map("snapshot_sku")
 
   onlineOrder OnlineOrder @relation(fields: [onlineOrderId], references: [id], onDelete: Cascade)
   product     Product     @relation(fields: [productId], references: [id])

@@ -33,6 +33,11 @@ export interface QuotationItem {
   factor: number;
   quantity: number;
   unitPrice: number;
+  /** line discount: 'baht' off each unit / 'percent' of the line; null = none */
+  discountType?: 'baht' | 'percent' | null;
+  discountValue?: number | null;
+  /** baht taken off by the discount */
+  discount?: number;
   total: number;
   active?: boolean;
 }
@@ -70,7 +75,7 @@ export interface OrderDocBody {
   deliveryFee: number;
   note: string;
   validUntil?: string | null;
-  items: Array<{ productId: string; unitId: string | null; quantity: number; unitPrice: number }>;
+  items: Array<{ productId: string; unitId: string | null; quantity: number; unitPrice: number; discountType?: 'baht' | 'percent' | null; discountValue?: number | null }>;
 }
 
 export const quotationsApi = {

@@ -9,7 +9,7 @@ import { formatCurrency, formatListDateTime, cn } from '@/lib/utils';
 import { useCartStore } from '@/lib/store/cart-store';
 import { useProductStore } from '@/lib/store/product-store';
 import { acquirePosData, usePosDataDemand } from '@/lib/pos-data-policy';
-import { onlineLineTotal, onlineOrderTotals, ONLINE_STATUS_LABELS, parseDeliveryFee, type OnlineOrderStatus } from '@shared/online-shop';
+import { onlineLineDiscount, onlineLineTotal, onlineOrderTotals, ONLINE_STATUS_LABELS, orderLineDiscountText, parseDeliveryFee, parseOrderLineDiscountText, type OnlineOrderStatus } from '@shared/online-shop';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -34,6 +34,9 @@ export interface DetailItem {
   factor: number;
   quantity: number;
   unitPrice: number;
+  /** line discount (quotations / back-office orders / staff edits): 'baht' off each unit, 'percent' of the line */
+  discountType?: 'baht' | 'percent' | null;
+  discountValue?: number | null;
   total: number;
   active?: boolean;
 }
@@ -324,7 +327,7 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
   }
 
   const body = () => ({
-    items: items.map((i) => ({ productId: i.productId, unitId: i.unitId, quantity: i.quantity, unitPrice: i.unitPrice })),
+    items: items.map((i) => ({ productId: i.productId, unitId: i.unitId, quantity: i.quantity, unitPrice: i.unitPrice, discountType: i.discountType ?? null, discountValue: i.discountValue ?? null })),
     ...(d.fulfillment === 'DELIVERY' ? { deliveryFee: fee.trim() === '' ? null : Number(fee) } : {}),
     customerId: customer?.id ?? null,
     usePriceLevel: false,
@@ -345,7 +348,7 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
         const items = cur.items.map((it) =>
           `${it.productId}|${it.unitId ?? ''}` === line.key
             ? { productId: product.id, unitId: orderUnitId(product, unit), quantity: it.quantity }
-            : { productId: it.productId, unitId: it.unitId, quantity: it.quantity, unitPrice: it.unitPrice },
+            : { productId: it.productId, unitId: it.unitId, quantity: it.quantity, unitPrice: it.unitPrice, discountType: it.discountType ?? null, discountValue: it.discountValue ?? null },
         );
         const x = await apiFetch<Detail>(`/online-shop/orders/${d.id}`, {
           method: 'PATCH',
@@ -469,10 +472,11 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
   };
 
   const change = (idx: number, patch: Partial<DetailItem>) => {
-    setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch, total: onlineLineTotal({ quantity: patch.quantity ?? it.quantity, unitPrice: patch.unitPrice ?? it.unitPrice }) } : it)));
+    setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch, total: onlineLineTotal({ ...it, ...patch }) } : it)));
     setDirty(true);
   };
   const editRows = editable && editing;
+  const showDiscount = editRows || items.some((it) => onlineLineDiscount(it) > 0);
   const primary = step.primary;
   const primaryLocked = !!primary && isPickingAction(primary.action) && heldByOther;
   const PrimaryIcon = primary ? STEP_ICON[primary.action] : Check;
@@ -621,6 +625,7 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
                 <th className="text-left">สินค้า ({items.length} รายการ)</th>
                 <th className="text-right w-24">จำนวน</th>
                 <th className="text-right w-28">ราคา/หน่วย</th>
+                {showDiscount && <th className="text-right w-24" title="5 = ลด 5 บาทต่อหน่วย, 5% = ลด 5%">ส่วนลด</th>}
                 <th className="text-right w-28">รวม</th>
                 {editRows && <th className="w-12"><span className="sr-only">ลบ</span></th>}
               </tr>
@@ -646,7 +651,19 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
                       <span className="tabular-nums">{formatCurrency(it.unitPrice)}</span>
                     )}
                   </td>
-                  <td className="text-right tabular-nums font-medium">{formatCurrency(it.total)}</td>
+                  {showDiscount && (
+                    <td className="text-right">
+                      {editRows ? (
+                        <DiscountCell item={it} onChange={(d) => change(i, d)} />
+                      ) : (
+                        <span className="tabular-nums text-emerald-700" data-testid="order-line-discount">{orderLineDiscountText(it.discountType, it.discountValue) || '-'}</span>
+                      )}
+                    </td>
+                  )}
+                  <td className="text-right tabular-nums font-medium">
+                    {formatCurrency(it.total)}
+                    {onlineLineDiscount(it) > 0 && <span className="block text-xs font-normal text-emerald-700">ลด {formatCurrency(onlineLineDiscount(it))}</span>}
+                  </td>
                   {editRows && (
                     <td className="text-right">
                       <Button size="sm" variant="ghost" aria-label={`ลบ ${it.name}`} disabled={items.length <= 1} onClick={() => { setItems((p) => p.filter((_, k) => k !== i)); setDirty(true); }}>
@@ -841,7 +858,7 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
       <ProductPicker open={pickOpen === 'product'} onClose={() => setPickOpen(null)} onPick={(it) => {
         setItems((prev) => {
           const k = prev.findIndex((p) => p.productId === it.productId && p.unitId === it.unitId);
-          if (k >= 0) return prev.map((p, i) => (i === k ? { ...p, quantity: p.quantity + 1, total: onlineLineTotal({ quantity: p.quantity + 1, unitPrice: p.unitPrice }) } : p));
+          if (k >= 0) return prev.map((p, i) => (i === k ? { ...p, quantity: p.quantity + 1, total: onlineLineTotal({ ...p, quantity: p.quantity + 1 }) } : p));
           return [...prev, it];
         });
         setDirty(true);
@@ -855,6 +872,27 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
   );
 }
 
+
+/** Line discount typed in the order window: "5" = 5 baht off each unit, "5%" = 5 percent, "" = none. */
+function DiscountCell({ item, onChange }: { item: DetailItem; onChange: (d: Pick<DetailItem, 'discountType' | 'discountValue'>) => void }) {
+  const [text, setText] = useState(() => orderLineDiscountText(item.discountType, item.discountValue));
+  const d = parseOrderLineDiscountText(text);
+  const bad = !d || (d.type === 'baht' && (d.value ?? 0) > item.unitPrice) || (d.type === 'percent' && (d.value ?? 0) > 100);
+  return (
+    <Input
+      aria-label={`ส่วนลด ${item.name}`}
+      title="5 = ลด 5 บาทต่อหน่วย, 5% = ลด 5%"
+      placeholder="0"
+      className={`h-9 w-20 text-right ml-auto tabular-nums ${bad ? 'border-rose-400 bg-rose-50' : ''}`}
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        const v = parseOrderLineDiscountText(e.target.value);
+        if (v) onChange({ discountType: v.type, discountValue: v.value });
+      }}
+    />
+  );
+}
 
 /** Add a product line (POS catalogue in memory; price = the unit's retail price, editable after). */
 /** `finalFocus`: where focus goes when the picker closes (inside a parent window, so its keys keep working). */
