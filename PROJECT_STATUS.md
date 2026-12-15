@@ -567,6 +567,22 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - No desktop change (no new client needed). Release: v1.5.27 (server update; migration applies itself).
 - Verified: shared tsc + jest (online-shop 16/16); backend tsc + jest 48/48 (277) + e2e 201/201 (fresh DB) + `prisma migrate diff` empty; frontend tsc + eslint 0 errors + vitest 587/587 (new `order-doc-grid.test.ts`) + next build + Playwright full suite 253 passed / 3 skipped (fresh DB) and spec 71 8/8 again after the last change (spacing check of the new header / footer). Before/after screenshots at 1366x768, 1920x1080, 1093x614 (not committed).
 
+## 2026-12-15 Every back-office page complete on a phone (docs/mobile-view-layout.md "Phone table cards")
+
+- Owner: on a phone things disappear (product names on /products and more); fix every page, cutting / shrinking allowed.
+- Survey of 34 routes + main dialogs at 390x844 / 360x800: `/products` name column 0 px (table-fixed), most tables
+  squeezed or scrolling sideways, `/shifts` page overflow, cut-off buttons in dialogs, PO / quotation grids unusable.
+- Phone table cards: below 640 px every back-office `table.tbl` with 4+ columns shows one card per row (title = the
+  row's main cell, other cells "column name ... value" from the header via `data-label`; columns hidden on narrow
+  tables come back). Pure rules `lib/phone-table-cards.ts` (+ tests), `components/layout/PhoneTableCards.tsx` in the
+  back-office layout, CSS in `globals.css`. Entry grids (`table.entry-grid`: PO items, quotation / order lines) become
+  one small card per line on a phone and their editors scroll with the page. Dialog / page fixes: dialog header clear
+  of the X, finance account grid, claims filter, member tabs, multi-bill payment footer, claim dialog title, PO header.
+- Desktop 1093x614 / 1366x768 / 1920x1080 unchanged (before/after screenshots pixel-identical except a clock text).
+- No migration, no desktop change. Release: part of v1.5.27 (server update only).
+- Verified: frontend tsc + eslint 0 errors + vitest 593/593 + next build; new Playwright spec 73 5/5 (30 routes at
+  390 and 360 px, products card, dialogs, desktop tables); Playwright full suite: see below.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

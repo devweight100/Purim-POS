@@ -256,6 +256,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
   - POS `Ctrl+M` member shortcut fix, live debtor & held-bill count badges, A4 Receipt / Billing Note (`ใบวางบิล`) printing, and multi-page PO A4 preview (`docs/pos-debt-a4-po-preview.md`).
   - Shift multi-bank transfer breakdown + shift-assigned debt collection transfers (`docs/shift-transfer-breakdown.md`).
   - Mobile `/m` & phone viewport readability overhaul + sticky mobile back-office bar (`docs/mobile-view-layout.md`).
+  - `2026-12-15`: phone table cards — below 640 px every back-office `table.tbl` (4+ columns) is one card per row, labels from the header (`lib/phone-table-cards.ts`, `components/layout/PhoneTableCards.tsx`, globals.css); PO / quotation entry grids (`table.entry-grid`) one card per line (`docs/mobile-view-layout.md`).
   - Sales bill history visual priority (`ลูกค้า · ยอดเงิน · วันที่/เวลา` first, `เลขที่บิล` muted) across `/m`, `/orders`, and POS `Ctrl+H` (`docs/bill-history-priority.md`).
   - **Round 6 (`docs/round6-pos-stock-barcode-shifts.md`)**:
     1. POS unknown-barcode centered sticky alert + Web Audio buzzer (`PosUnknownScanAlert.tsx`) without blocking subsequent valid scans.

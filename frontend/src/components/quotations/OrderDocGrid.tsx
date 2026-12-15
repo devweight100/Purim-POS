@@ -206,7 +206,7 @@ export const OrderDocGrid = forwardRef<OrderDocGridHandle, Props>(function Order
 
   return (
     <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-slate-200 bg-white" data-testid="doc-grid">
-      <table className="w-full table-fixed border-collapse text-body">
+      <table className="entry-grid w-full table-fixed border-collapse text-body">
         <colgroup>
           <col className="w-12" />
           <col className="w-[13%]" />
@@ -246,10 +246,11 @@ export const OrderDocGrid = forwardRef<OrderDocGridHandle, Props>(function Order
               <tr
                 key={r.key}
                 data-testid={has ? 'doc-line' : 'doc-line-new'}
+                data-empty={has ? undefined : 'true'}
                 className={cn('h-12 border-b border-slate-100 align-middle hover:bg-slate-50/60', !r.active && 'bg-rose-50')}
               >
-                <td className="px-2 text-center text-slate-500 tabular-nums">{has ? i + 1 : ''}</td>
-                <td className="px-1">
+                <td className="px-2 text-center text-slate-500 tabular-nums" data-cell="no">{has ? i + 1 : ''}</td>
+                <td className="px-1" data-cell="code" data-label="รหัส/บาร์โค้ด">
                   <input
                     ref={ref(r.key, 'code')}
                     data-testid={`doc-cell-code-${i}`}
@@ -264,7 +265,7 @@ export const OrderDocGrid = forwardRef<OrderDocGridHandle, Props>(function Order
                     onBlur={() => { const now = rowsRef.current.find((x) => x.key === r.key); if (now?.productId && !now.code.trim()) patchRow(r.key, { code: now.sku }); }}
                   />
                 </td>
-                <td className="min-w-0 px-1">
+                <td className="min-w-0 px-1" data-cell="name">
                   {has ? (
                     <div className="flex min-w-0 items-center gap-2 px-2" title={r.productName}>
                       <span className="min-w-0 flex-1">
@@ -293,7 +294,7 @@ export const OrderDocGrid = forwardRef<OrderDocGridHandle, Props>(function Order
                     />
                   )}
                 </td>
-                <td className="px-1">
+                <td className="px-1" data-cell="qty" data-label="จำนวน">
                   <input
                     ref={ref(r.key, 'qty')}
                     data-testid={`doc-cell-qty-${i}`}
@@ -307,7 +308,7 @@ export const OrderDocGrid = forwardRef<OrderDocGridHandle, Props>(function Order
                     onKeyDown={onCellKey(i, 'qty')}
                   />
                 </td>
-                <td className="px-1">
+                <td className="px-1" data-cell="unit" data-label="หน่วย">
                   <select
                     ref={ref(r.key, 'unit')}
                     data-testid={`doc-cell-unit-${i}`}
@@ -326,7 +327,7 @@ export const OrderDocGrid = forwardRef<OrderDocGridHandle, Props>(function Order
                     ))}
                   </select>
                 </td>
-                <td className="px-1">
+                <td className="px-1" data-cell="price" data-label="ราคา/หน่วย">
                   <input
                     ref={ref(r.key, 'price')}
                     data-testid={`doc-cell-price-${i}`}
@@ -340,7 +341,7 @@ export const OrderDocGrid = forwardRef<OrderDocGridHandle, Props>(function Order
                     onKeyDown={onCellKey(i, 'price')}
                   />
                 </td>
-                <td className="px-1">
+                <td className="px-1" data-cell="disc" data-label="ส่วนลด">
                   <input
                     ref={ref(r.key, 'discount')}
                     data-testid={`doc-cell-discount-${i}`}
@@ -355,7 +356,7 @@ export const OrderDocGrid = forwardRef<OrderDocGridHandle, Props>(function Order
                     onKeyDown={onCellKey(i, 'discount')}
                   />
                 </td>
-                <td className="px-2 text-right tabular-nums" data-testid={`doc-cell-total-${i}`}>
+                <td className="px-2 text-right tabular-nums" data-cell="total" data-label="รวม" data-testid={`doc-cell-total-${i}`}>
                   {has && (
                     <>
                       <span className="block font-semibold">{formatCurrency(docRowTotal(r))}</span>
@@ -363,7 +364,7 @@ export const OrderDocGrid = forwardRef<OrderDocGridHandle, Props>(function Order
                     </>
                   )}
                 </td>
-                <td className="px-1 text-center">
+                <td className="px-1 text-center" data-cell="del">
                   {!readOnly && (has || r.code || r.name) && (
                     <button
                       type="button"

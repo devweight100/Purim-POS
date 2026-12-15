@@ -229,7 +229,7 @@ export function PoCreateView({
   const labelCls = 'flex items-center gap-1.5 whitespace-nowrap text-sub text-muted-foreground';
 
   return (
-    <div className="flex h-[calc(100dvh-3.5rem)] w-full max-w-full flex-col overflow-hidden bg-slate-50 lg:h-dvh">
+    <div className="flex h-[calc(100dvh-3.5rem)] w-full max-w-full flex-col overflow-hidden bg-slate-50 lg:h-dvh max-sm:h-auto max-sm:min-h-[calc(100dvh-3.5rem)] max-sm:overflow-visible">
       {createStep === 'supplier' ? (
         <PoSupplierStep
           editingPo={editingPo}
@@ -245,11 +245,11 @@ export function PoCreateView({
           {/* Bill header strip */}
           <div className="z-10 shrink-0 border-b border-slate-200 bg-white px-4 py-2" data-testid="po-header">
             {/* row 1: supplier, name mode, actions */}
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
               <Button variant="outline" size="sm" onClick={() => setCreateStep('supplier')} title="เปลี่ยนผู้จำหน่าย">
                 <ChevronLeft /> ผู้จำหน่าย
               </Button>
-              <span className="min-w-0 flex-1 truncate text-section font-semibold text-fg" title={selectedSupplier?.name} data-testid="po-supplier-name">
+              <span className="min-w-0 flex-1 truncate text-section font-semibold text-fg max-sm:min-w-[10rem]" title={selectedSupplier?.name} data-testid="po-supplier-name">
                 {selectedSupplier?.name || 'ยังไม่เลือกผู้จำหน่าย'}
               </span>
               {editingPo && <span className="shrink-0 text-sub text-warn">แก้ไข {editingPo.poNumber}</span>}

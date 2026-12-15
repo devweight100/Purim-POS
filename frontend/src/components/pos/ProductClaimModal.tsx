@@ -352,7 +352,7 @@ export function ProductClaimModal({
         className="w-[85vw] max-w-6xl h-[75vh] max-h-[75vh] bg-white border-slate-200 text-slate-900 rounded-3xl p-5 sm:p-6 shadow-2xl flex flex-col overflow-hidden"
       >
         <DialogHeader className="pb-3 border-b border-slate-100 shrink-0">
-          <DialogTitle className="text-xl font-extrabold flex items-center justify-between pr-6">
+          <DialogTitle className="text-xl font-extrabold flex flex-wrap items-center justify-between gap-2 pr-6">
             <div className="flex items-center gap-2.5 text-slate-900">
               <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
                 <ShieldAlert className="w-5 h-5" />

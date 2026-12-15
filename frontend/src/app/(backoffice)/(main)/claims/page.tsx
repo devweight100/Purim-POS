@@ -248,7 +248,7 @@ export default function ClaimsPage() {
             />
           </div>
 
-          <div className="flex items-center gap-2 w-full md:w-auto">
+          <div className="flex flex-wrap md:flex-nowrap items-center gap-2 w-full md:w-auto">
             <select
               value={resolutionFilter}
               onChange={(e) => setResolutionFilter(e.target.value)}
@@ -274,14 +274,14 @@ export default function ClaimsPage() {
               <option value="value_asc">มูลค่าเคลมน้อยไปมาก</option>
             </select>
 
-            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-2xl px-2.5 h-10 text-xs">
+            <div className="flex max-w-full max-md:w-full items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-2xl px-2.5 h-10 text-xs">
               <Calendar className="w-3.5 h-3.5 text-slate-400" />
               <input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
                 onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch {} }}
-                className="bg-transparent text-xs text-slate-700 outline-none cursor-pointer"
+                className="min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none cursor-pointer"
               />
               <span className="text-slate-400">-</span>
               <input
@@ -289,7 +289,7 @@ export default function ClaimsPage() {
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
                 onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch {} }}
-                className="bg-transparent text-xs text-slate-700 outline-none cursor-pointer"
+                className="min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none cursor-pointer"
               />
             </div>
           </div>

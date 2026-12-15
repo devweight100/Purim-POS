@@ -398,6 +398,163 @@ html[data-area='backoffice'] .tbl > thead > tr > th [class*='text-[1'] { font-si
   .tbl > * > tr > [data-narrow='hide']:first-child + * { padding-left: var(--tbl-edge); }
 }
 
+/* Phone table cards (owner 2026-12-15, docs/mobile-view-layout.md): below 640 px a back-office table with 4+ columns
+   shows one card per row instead of squeezing its columns. PhoneTableCards (components/layout) marks the table
+   `data-phone-card` and copies the column names onto the cells as `data-label`; the row's main cell is
+   `data-phone-title`. Columns hidden on narrow tables (data-mid / data-narrow) come back as card lines: a card has
+   room for every field. Unlayered and specific enough to beat the table rules above; `.hidden` cells stay hidden unless they show on wider screens ("hidden xl:table-cell"). */
+@media (max-width: 639.98px) {
+  html[data-area='backoffice'] .tbl[data-phone-card] {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: auto;
+  }
+  html[data-area='backoffice'] .tbl[data-phone-card] > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  html[data-area='backoffice'] .tbl[data-phone-card] > tbody,
+  html[data-area='backoffice'] .tbl[data-phone-card] > tfoot {
+    display: block;
+  }
+  html[data-area='backoffice'] .tbl[data-phone-card] > tbody > tr,
+  html[data-area='backoffice'] .tbl[data-phone-card] > tfoot > tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.5rem;
+    row-gap: 0.25rem;
+    padding: 0.75rem var(--tbl-edge);
+  }
+  html[data-area='backoffice'] .tbl[data-phone-card] > * > tr > :is(td, th):not(.hidden:not([class*=':table-cell'])) {
+    display: block;
+    flex: 1 1 100%;
+    min-width: 0;
+    width: auto !important;
+    max-width: none !important;
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  html[data-area='backoffice'] .tbl[data-phone-card] > * > tr > :is(td, th)[data-narrow='hide']:not(.hidden:not([class*=':table-cell'])),
+  html[data-area='backoffice'] .tbl[data-phone-card] > * > tr > :is(td, th)[data-mid='hide']:not(.hidden:not([class*=':table-cell'])),
+  html[data-area='backoffice'] .tbl[data-phone-card] > * > tr > :is(td, th).hidden[class*=':table-cell']:not([data-phone-index]) {
+    display: block !important;
+  }
+  /* "column name ... value": the name in the left 40 %, the value right-aligned */
+  html[data-area='backoffice'] .tbl[data-phone-card] > * > tr > :is(td, th)[data-label]:not(.hidden:not([class*=':table-cell'])) {
+    position: relative;
+    padding-left: 42%;
+    text-align: right;
+    min-height: 1.5rem;
+  }
+  html[data-area='backoffice'] .tbl[data-phone-card] > * > tr > :is(td, th)[data-label]::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 40%;
+    text-align: left;
+    font-size: var(--text-sub);
+    font-weight: 400;
+    line-height: 1.5rem;
+    color: var(--muted-foreground);
+    white-space: normal;
+  }
+  html[data-area='backoffice'] .tbl[data-phone-card] > * > tr > :is(td, th)[data-label] > :is(div, span, button, a) {
+    max-width: 100%;
+  }
+  /* the card title: the name / customer / document number, beside the checkbox / chevron if the row has them */
+  html[data-area='backoffice'] .tbl[data-phone-card] > * > tr > [data-phone-title]:not(.hidden:not([class*=':table-cell'])) {
+    flex: 1 1 0;
+    font-weight: 500;
+    font-size: var(--text-body);
+  }
+  /* helper cells without a column name (checkbox, chevron, row actions) sit on the title line or at the card's end */
+  html[data-area='backoffice'] .tbl[data-phone-card] > * > tr > .cell-tight:not([data-label]):not([data-phone-title]):not(.hidden:not([class*=':table-cell'])) {
+    flex: 0 0 auto;
+  }
+  html[data-area='backoffice'] .tbl[data-phone-card] > * > tr > :is(td, th):last-child:not([data-label]):not([data-phone-title]):not([colspan]):not(.hidden:not([class*=':table-cell'])) {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+  html[data-area='backoffice'] .tbl[data-phone-card] > * > tr > td:empty:not([data-phone-title]):not(.hidden:not([class*=':table-cell'])),
+  html[data-area='backoffice'] .tbl[data-phone-card] > * > tr > [data-phone-index][data-phone-index]:not(.hidden:not([class*=':table-cell'])) {
+    display: none !important;
+  }
+  /* empty-state / loading rows and spanning cells ("รวม") read across the card */
+  html[data-area='backoffice'] .tbl[data-phone-card] > * > tr > :is(td, th)[colspan]:not([colspan='1']):not(.hidden:not([class*=':table-cell'])) {
+    flex: 1 1 100%;
+  }
+  html[data-area='backoffice'] .tbl[data-phone-card] > tbody > tr > td.tbl-empty:not(.hidden:not([class*=':table-cell'])) {
+    height: auto;
+    padding: 2rem 0;
+    text-align: center;
+  }
+}
+
+/* Phone entry grids (PO items, quotation / back-office order lines: table.entry-grid, cells carry data-cell / data-label):
+   below 640 px each line is a small card - the product name across, then code / qty / unit, then price / discount /
+   total, every input with its column name above it - instead of nine squeezed columns. Keyboard flow is unchanged. */
+@media (max-width: 639.98px) {
+  table.entry-grid, table.entry-grid > tbody { display: block; width: 100%; }
+  table.entry-grid > colgroup, table.entry-grid > thead { display: none; }
+  table.entry-grid > tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-areas:
+      'name name name name name del'
+      'code code qty qty unit unit'
+      'price price disc disc total total'
+      'vat vat vat vat vat vat';
+    gap: 0.375rem 0.5rem;
+    height: auto;
+    padding: 0.625rem 0.75rem;
+  }
+  table.entry-grid > tbody > tr > td { display: block; padding: 0; min-width: 0; height: auto; }
+  table.entry-grid > tbody > tr > td[colspan] { grid-column: 1 / -1; }
+  table.entry-grid > tbody > tr > td[data-cell='no'] { display: none; }
+  table.entry-grid > tbody > tr > td[data-cell='name'] { grid-area: name; }
+  table.entry-grid > tbody > tr > td[data-cell='del'] { grid-area: del; justify-self: end; align-self: start; }
+  table.entry-grid > tbody > tr > td[data-cell='code'] { grid-area: code; }
+  table.entry-grid > tbody > tr > td[data-cell='qty'] { grid-area: qty; }
+  table.entry-grid > tbody > tr > td[data-cell='unit'] { grid-area: unit; }
+  table.entry-grid > tbody > tr > td[data-cell='price'] { grid-area: price; }
+  table.entry-grid > tbody > tr > td[data-cell='disc'] { grid-area: disc; }
+  table.entry-grid > tbody > tr > td[data-cell='total'] { grid-area: total; text-align: right; }
+  table.entry-grid > tbody > tr > td[data-cell='vat'] { grid-area: vat; }
+  table.entry-grid > tbody > tr > td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.125rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    color: var(--muted-foreground);
+    text-align: left;
+  }
+  table.entry-grid > tbody > tr > td[data-cell='total']::before { text-align: right; }
+  /* the empty line at the end: only the code / name boxes (price, qty ... have nothing to show yet) */
+  table.entry-grid > tbody > tr[data-empty='true'] > td:is([data-cell='qty'], [data-cell='unit'], [data-cell='price'], [data-cell='disc'], [data-cell='vat'], [data-cell='total'], [data-cell='del']) { display: none; }
+  table.entry-grid > tbody > tr[data-empty='true'] { grid-template-areas: 'name name name name name name' 'code code code code code code'; }
+  /* a full-page editor scrolls with the page on a phone, so its grid is not an inner box */
+  [data-testid='doc-grid'], [data-testid='po-grid'] { overflow: visible; flex: none; }
+}
+
+/* Phone dialogs: the header keeps clear of the round close button (top-4 right-4, 36 px), so a status chip or document
+   number at the header's right end is not covered by the X (owner 2026-12-15, docs/mobile-view-layout.md). */
+@media (max-width: 639.98px) {
+  [data-slot='dialog-content']:has(> [data-slot='dialog-close']) [data-slot='dialog-header'] {
+    padding-right: 2.25rem;
+  }
+}
+
 @layer components {
   .pos-last-added {
     background-color: #ecfdf5; /* emerald-50 */

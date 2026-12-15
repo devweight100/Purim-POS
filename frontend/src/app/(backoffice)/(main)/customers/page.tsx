@@ -617,7 +617,7 @@ export default function CustomersPage() {
           </DialogHeader>
 
           {/* Form Tabs */}
-          <div className="flex border-b border-slate-200 bg-slate-100/70 px-7 shrink-0 gap-2 pt-2">
+          <div className="grid grid-cols-2 sm:flex border-b border-slate-200 bg-slate-100/70 px-4 sm:px-7 shrink-0 gap-2 pt-2">
             {[
               { id: 'general', label: '1. ข้อมูลทั่วไป', icon: User },
               { id: 'tax', label: '2. นิติบุคคล & ใบกำกับภาษี', icon: Receipt },

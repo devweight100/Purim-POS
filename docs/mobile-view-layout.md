@@ -45,3 +45,44 @@ Scope confirmed with owner:
 - No database schema changes or migrations.
 - No changes under `desktop/` (no desktop client update required on shop PCs).
 - Online shop (`/shop`) untouched per owner's selection.
+
+## 2026-12-15 Every back-office page complete on a phone ("Phone table cards")
+
+Owner: "อยากให้ช่วยแก้ไข ทุกหน้า เวลาเปิดใช้บนมือถือต้องการให้แสดงผลครบถ้วน ตอนนี้บางอย่างมันหายไปเช่นชื่อสินค้าในตารางสินค้าหน้า
+รายการสินค้า และอื่นๆอีก" (cutting / shrinking allowed).
+
+### What was wrong (survey of 34 routes at 390x844 and 360x800, plus the main dialogs)
+
+- Wide tables were squeezed into 356 px: `/products` is `table-fixed` with fixed columns adding up to more than the
+  phone, so the **name column got 0 px** (gone). Other tables (`/orders`, `/debts`, `/shifts`, `/purchase-orders`,
+  `/suppliers`, `/finance`, `/users`, `/inventory`, `/categories`, `/claims`, `/claim-inventory`, every report) scrolled
+  sideways inside their card, with dates / amounts squeezed to 40-56 px or off-screen, and columns hidden by the
+  narrow-table rules (`data-mid` / `data-narrow`, `hidden xl:table-cell`).
+- `/shifts` overflowed the page by 276 px; `/finance` account cards and `/claims` date filter ran off the right edge.
+- Entry grids (PO items, quotation / back-office order lines) squeezed 9-10 columns into the phone.
+- Dialogs: the status chip under the round X; new member tab 4 cut off; multi-bill payment save button cut off; claim
+  dialog badge cut off; PO editor header buttons and supplier name off-screen.
+
+### What changed (desktop 1093x614 / 1366x768 / 1920x1080 unchanged: before/after screenshots pixel-identical)
+
+1. **Phone table cards** (`lib/phone-table-cards.ts` pure rules + unit tests, `components/layout/PhoneTableCards.tsx`
+   mounted in the back-office layout, CSS "Phone table cards" in `globals.css`). Below 640 px every `table.tbl` with 4+
+   columns shows **one card per row**: the row's main cell (first labelled, non-tight cell that is not a running number:
+   product / customer / document) is the card title; every other cell is a line "column name ... value" (the name is
+   copied from the table header onto the cell as `data-label`). Columns hidden on narrow tables come back as card lines
+   (a card has room for every field); running-number columns (`#`, `ลำดับ`) are left out; checkbox / chevron / action
+   cells sit on the title line or at the card's end. The header row is hidden (sorting is a desktop thing). A table can
+   opt out with `data-phone="table"` or force cards with `data-phone="card"`. Above 640 px the component does nothing.
+2. **Phone entry grids** (`table.entry-grid`, cells with `data-cell` / `data-label` in `OrderDocGrid` and `PoItemsGrid`):
+   one small card per line - name across, code / qty / unit, then price / discount / total, each input with its column
+   name above it; the empty typing line shows only the code / name boxes. The quotation / order editor and the PO editor
+   scroll with the page on a phone (no inner box); the PO header row wraps.
+3. Dialog headers keep clear of the round close button on a phone; `/finance` account grid `grid-cols-1`; `/claims`
+   filter row wraps; new member tabs 2x2 on a phone; multi-bill payment narrower padding and a shorter save label
+   ("บันทึกชำระหนี้ & พิมพ์") on a phone; claim dialog title wraps.
+
+### Checks
+
+- `e2e/73-phone-every-page.spec.ts`: 30 back-office routes at 390x844 and 360x800 - no sideways scroll, nothing cut off,
+  no squeezed cell (`cutContent` in `e2e/layout.ts`); products card has the full name and labelled prices; member /
+  payment dialogs and the quotation editor fit; 1366x768 keeps the ordinary tables.

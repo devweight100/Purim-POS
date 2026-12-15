@@ -101,3 +101,35 @@ export function spacingIssues(page: Page, within?: string): Promise<string[]> {
     return Array.from(new Set(issues));
   }, within);
 }
+
+/**
+ * Phone check (owner 2026-12-15, docs/mobile-view-layout.md "Phone table cards"): visible text, buttons and inputs
+ * that are cut off - past the window's edge or past a box that clips them - and table cells squeezed narrower than
+ * 56 px. Content inside a sideways scroller is left out (it can be reached), as are hidden table headers of
+ * phone cards. Returns readable descriptions.
+ */
+export function cutContent(page: Page, within?: string): Promise<string[]> {
+  return page.evaluate((sel) => {
+    const root: ParentNode = (sel && document.querySelector(sel)) || document.body;
+    const vw = document.documentElement.clientWidth;
+    const out: string[] = [];
+    const txt = (e: Element) => ((e as HTMLElement).innerText || (e as HTMLInputElement).value || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+    for (const e of Array.from(root.querySelectorAll('*'))) {
+      if (e.closest('.sr-only, table[data-phone-card] > thead, [data-sonner-toaster], nextjs-portal')) continue;
+      const own = Array.from(e.childNodes).some((n) => n.nodeType === 3 && (n.textContent || '').trim()) || e.matches('button, input, select, a');
+      const r = e.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4 || getComputedStyle(e).visibility === 'hidden') continue;
+      if (r.right <= 0) continue; // parked off-screen on purpose (print sheets at left -9999px)
+      if ((e.tagName === 'TD' || e.tagName === 'TH') && r.width < 56 && txt(e).length > 6) out.push(`squeezed ${Math.round(r.width)}px "${txt(e)}"`);
+      if (!own) continue;
+      let left = 0, right = vw, scroller = false;
+      for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+        const cs = getComputedStyle(p);
+        if (/(auto|scroll)/.test(cs.overflowX) && p.tagName !== 'MAIN' && p.tagName !== 'BODY') { scroller = true; break; }
+        if (cs.overflowX !== 'visible') { const c = p.getBoundingClientRect(); left = Math.max(left, c.left); right = Math.min(right, c.right); }
+      }
+      if (!scroller && (r.right > right + 2 || r.left < left - 2)) out.push(`cut ${e.tagName.toLowerCase()} [${Math.round(r.left)},${Math.round(r.right)}] of [${Math.round(left)},${Math.round(right)}] "${txt(e)}"`);
+    }
+    return Array.from(new Set(out)).slice(0, 10);
+  }, within);
+}

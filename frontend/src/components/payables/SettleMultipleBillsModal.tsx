@@ -397,13 +397,13 @@ export function SettleMultipleBillsModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[98vw] max-w-[1240px] h-[88vh] sm:h-[90vh] max-h-[90vh] flex flex-col bg-white border-slate-200 text-slate-900 rounded-3xl p-0 overflow-hidden shadow-2xl font-sans my-auto">
         {/* ─── MODAL HEADER (Consistent POS Theme) ─── */}
-        <DialogHeader className="px-8 py-5 bg-gradient-to-r from-slate-50 via-white to-indigo-50/40 border-b border-slate-200 shrink-0 flex flex-row items-center justify-between">
+        <DialogHeader className="px-4 sm:px-8 py-5 bg-gradient-to-r from-slate-50 via-white to-indigo-50/40 border-b border-slate-200 shrink-0 flex flex-row items-center justify-between">
           <div className="flex items-center gap-3.5">
             <div className="w-11 h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-200">
               <Receipt className="w-6 h-6" />
             </div>
             <div>
-              <DialogTitle className="text-xl font-semibold text-slate-900 flex items-center gap-2">
+              <DialogTitle className="text-xl font-semibold text-slate-900 flex flex-wrap items-center gap-2">
                 <span>สร้างใบชำระหนี้ / จ่ายเงินเจ้าหนี้</span>
                 <Badge className="bg-indigo-100 text-indigo-800 border-indigo-200 tabular-nums text-xs font-bold px-2 py-0.5">
                   Multi-Invoice Settlement
@@ -417,7 +417,7 @@ export function SettleMultipleBillsModal({
         </DialogHeader>
 
         {/* ─── SCROLLABLE BODY WITH GENEROUS PADDING ─── */}
-        <div className="flex-1 overflow-y-auto px-8 py-6 space-y-6 bg-slate-50/40">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 space-y-6 bg-slate-50/40">
           {/* STEP 1: Search & Select Supplier */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3">
             <div className="flex items-center justify-between">
@@ -1057,7 +1057,7 @@ export function SettleMultipleBillsModal({
         </div>
 
         {/* ─── MODAL FOOTER WITH COMFORTABLE INWARD PADDING ─── */}
-        <DialogFooter className="px-10 pt-4 pb-8 sm:pb-10 bg-slate-50 border-t border-slate-200 shrink-0 flex flex-row items-center justify-between">
+        <DialogFooter className="max-sm:mx-0 max-sm:mb-0 px-4 sm:px-10 pt-4 pb-8 sm:pb-10 bg-slate-50 border-t border-slate-200 shrink-0 flex flex-row items-center justify-between gap-2">
           <Button
             type="button"
             variant="outline"
@@ -1074,7 +1074,7 @@ export function SettleMultipleBillsModal({
             className="bg-indigo-600 hover:bg-indigo-700 text-white sm:text-sm mr-2 gap-2"
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>{isSubmitting ? 'กำลังบันทึก...' : 'บันทึกชำระหนี้ & พิมพ์ใบสำคัญจ่าย (A4)'}</span>
+            <span>{isSubmitting ? 'กำลังบันทึก...' : <>บันทึกชำระหนี้<span className="hidden sm:inline"> &amp; พิมพ์ใบสำคัญจ่าย (A4)</span><span className="sm:hidden"> &amp; พิมพ์</span></>}</span>
           </Button>
         </DialogFooter>
       </DialogContent>

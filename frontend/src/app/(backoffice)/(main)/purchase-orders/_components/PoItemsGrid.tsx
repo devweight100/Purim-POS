@@ -224,7 +224,7 @@ export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, ed
 
   return (
     <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-slate-200 bg-white" data-testid="po-grid">
-      <table className="w-full table-fixed border-collapse text-body">
+      <table className="entry-grid w-full table-fixed border-collapse text-body">
         <colgroup>
           <col className="w-12" />
           <col className="w-[12%]" />
@@ -262,9 +262,9 @@ export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, ed
             const printed = r.product ? docLineName(docNameMode, r.product, supplierId, r.product.name) : null;
             const total = line ? Math.round((line.baseAmount - lineOwnDiscount(line.baseAmount, line.quantity, line.discountType, line.discountValue)) * 100) / 100 : 0;
             return (
-              <tr key={r.key} className="h-11 border-b border-[#edf1f5] align-middle hover:bg-slate-50/60" data-testid="po-grid-row">
-                <td className="px-2 text-center text-muted-foreground tabular-nums">{i + 1}</td>
-                <td className="px-1">
+              <tr key={r.key} className="h-11 border-b border-[#edf1f5] align-middle hover:bg-slate-50/60" data-testid="po-grid-row" data-empty={r.product ? undefined : 'true'}>
+                <td className="px-2 text-center text-muted-foreground tabular-nums" data-cell="no">{i + 1}</td>
+                <td className="px-1" data-cell="code" data-label="รหัส/บาร์โค้ด">
                   <input
                     ref={ref(r.key, 'code')}
                     data-testid={`po-cell-code-${i}`}
@@ -278,7 +278,7 @@ export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, ed
                     onBlur={() => { if (r.product && !rowsRef.current.find((x) => x.key === r.key)?.code.trim()) patchRow(r.key, { code: r.product.sku }); }}
                   />
                 </td>
-                <td className="min-w-0 px-1">
+                <td className="min-w-0 px-1" data-cell="name">
                   {r.product ? (
                     <div className="flex min-w-0 items-center gap-2 px-2" title={r.product.name}>
                       <PoLineName item={{ docName: printed?.name, docCode: printed?.code, name: r.product.name }} className="line-clamp-2 min-w-0 flex-1 text-body font-medium leading-tight" />
@@ -301,7 +301,7 @@ export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, ed
                     />
                   )}
                 </td>
-                <td className="px-1">
+                <td className="px-1" data-cell="qty" data-label="จำนวน">
                   <input
                     ref={ref(r.key, 'qty')}
                     data-testid={`po-cell-qty-${i}`}
@@ -315,7 +315,7 @@ export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, ed
                     onKeyDown={onCellKey(i, 'qty')}
                   />
                 </td>
-                <td className="px-1">
+                <td className="px-1" data-cell="unit" data-label="หน่วย">
                   <select
                     ref={ref(r.key, 'unit')}
                     data-testid={`po-cell-unit-${i}`}
@@ -334,7 +334,7 @@ export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, ed
                     ))}
                   </select>
                 </td>
-                <td className="px-1">
+                <td className="px-1" data-cell="price" data-label="ราคา/หน่วย">
                   <input
                     ref={ref(r.key, 'price')}
                     data-testid={`po-cell-price-${i}`}
@@ -348,7 +348,7 @@ export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, ed
                     onKeyDown={onCellKey(i, 'price')}
                   />
                 </td>
-                <td className="px-1">
+                <td className="px-1" data-cell="disc" data-label="ลด/หน่วย">
                   <input
                     ref={ref(r.key, 'discount')}
                     data-testid={`po-cell-discount-${i}`}
@@ -364,7 +364,7 @@ export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, ed
                   />
                 </td>
                 {showVat && (
-                  <td className="px-1">
+                  <td className="px-1" data-cell="vat" data-label="VAT">
                     <div className={`flex items-center gap-1 ${r.product ? '' : 'invisible'}`}>
                       <select
                         ref={ref(r.key, 'vat')}
@@ -391,10 +391,10 @@ export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, ed
                     </div>
                   </td>
                 )}
-                <td className="px-2 text-right font-medium tabular-nums" data-testid={`po-cell-total-${i}`}>
+                <td className="px-2 text-right font-medium tabular-nums" data-cell="total" data-label="ราคารวม" data-testid={`po-cell-total-${i}`}>
                   {r.product ? formatCurrency(total) : ''}
                 </td>
-                <td className="px-1 text-center">
+                <td className="px-1 text-center" data-cell="del">
                   {(r.product || r.code || r.name) && (
                     <button
                       type="button"

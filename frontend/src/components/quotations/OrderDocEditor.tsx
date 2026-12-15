@@ -256,7 +256,7 @@ function OrderDocForm({
   return (
     <div
       data-testid={kind === 'quotation' ? 'quotation-editor' : 'backoffice-order-editor'}
-      className="flex h-[calc(100dvh-3.5rem)] w-full max-w-full flex-col overflow-hidden bg-slate-50 lg:h-dvh"
+      className="flex h-[calc(100dvh-3.5rem)] w-full max-w-full flex-col overflow-hidden bg-slate-50 lg:h-dvh max-sm:h-auto max-sm:min-h-[calc(100dvh-3.5rem)] max-sm:overflow-visible"
     >
       {/* header strip */}
       <div className="shrink-0 border-b border-slate-200 bg-white px-edge py-2" data-testid="doc-header">
