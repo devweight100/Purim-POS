@@ -46,11 +46,14 @@ export function headerSlots(head: HeadCell[]): string[] {
   return slots;
 }
 
-/** Number of real columns: a table with fewer than CARD_MIN_COLUMNS fits a phone as it is. */
-export function shouldUseCards(slotCount: number, mode: string | undefined): boolean {
+/**
+ * Cards or a table: 4+ columns, or a smaller table that is still wider than its box on the phone (long names /
+ * amounts). A table with fewer than CARD_MIN_COLUMNS that fits stays a table.
+ */
+export function shouldUseCards(slotCount: number, mode: string | undefined, overflows = false): boolean {
   if (mode === 'table') return false;
   if (mode === 'card') return true;
-  return slotCount >= CARD_MIN_COLUMNS;
+  return slotCount >= CARD_MIN_COLUMNS || overflows;
 }
 
 /**

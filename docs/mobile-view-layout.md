@@ -72,7 +72,9 @@ Owner: "อยากให้ช่วยแก้ไข ทุกหน้า �
    copied from the table header onto the cell as `data-label`). Columns hidden on narrow tables come back as card lines
    (a card has room for every field); running-number columns (`#`, `ลำดับ`) are left out; checkbox / chevron / action
    cells sit on the title line or at the card's end. The header row is hidden (sorting is a desktop thing). A table can
-   opt out with `data-phone="table"` or force cards with `data-phone="card"`. Above 640 px the component does nothing.
+   opt out with `data-phone="table"` or force cards with `data-phone="card"`. A smaller table (1-3 columns) that is still
+   wider than its box on the phone (long names / amounts) also becomes cards (`data-phone-card="fit"`). Above 640 px
+   the component does nothing.
 2. **Phone entry grids** (`table.entry-grid`, cells with `data-cell` / `data-label` in `OrderDocGrid` and `PoItemsGrid`):
    one small card per line - name across, code / qty / unit, then price / discount / total, each input with its column
    name above it; the empty typing line shows only the code / name boxes. The quotation / order editor and the PO editor

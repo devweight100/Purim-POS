@@ -399,6 +399,7 @@ html[data-area='backoffice'] .tbl > thead > tr > th [class*='text-[1'] { font-si
 }
 
 /* Phone table cards (owner 2026-12-15, docs/mobile-view-layout.md): below 640 px a back-office table with 4+ columns
+   (or fewer, when still wider than its box)
    shows one card per row instead of squeezing its columns. PhoneTableCards (components/layout) marks the table
    `data-phone-card` and copies the column names onto the cells as `data-label`; the row's main cell is
    `data-phone-title`. Columns hidden on narrow tables (data-mid / data-narrow) come back as card lines: a card has

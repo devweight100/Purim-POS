@@ -18,6 +18,9 @@ describe('phone table cards', () => {
     expect(shouldUseCards(4, undefined)).toBe(true);
     expect(shouldUseCards(9, 'table')).toBe(false);
     expect(shouldUseCards(2, 'card')).toBe(true);
+    // a 3-column table wider than the phone becomes cards too
+    expect(shouldUseCards(3, undefined, true)).toBe(true);
+    expect(shouldUseCards(3, 'table', true)).toBe(false);
   });
 
   it('labels body cells by column and leaves spanning cells unlabelled', () => {

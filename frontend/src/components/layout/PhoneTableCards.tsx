@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import {
-  headerSlots, isIndexLabel, PHONE_TABLE_QUERY, rowLabels, shouldUseCards, titleIndex, type BodyCell, type HeadCell,
+  CARD_MIN_COLUMNS, headerSlots, isIndexLabel, PHONE_TABLE_QUERY, rowLabels, shouldUseCards, titleIndex, type BodyCell, type HeadCell,
 } from '@/lib/phone-table-cards';
 
 /** Visible text of a header cell: screen-reader-only text and form controls left out, text pieces spaced. */
@@ -42,8 +42,12 @@ function labelTable(table: HTMLTableElement) {
   if (!headRow) return;
   const head: HeadCell[] = Array.from(headRow.cells).map((c) => ({ text: headText(c), colSpan: c.colSpan || 1 }));
   const slots = headerSlots(head);
-  const cards = shouldUseCards(slots.length, table.dataset.phone);
-  setAttr(table, 'data-phone-card', cards ? '' : null);
+  // a small table wider than its box: measured as a table, then kept as cards ("fit") - in card mode it fits
+  const overflows = table.hasAttribute('data-phone-card')
+    ? table.getAttribute('data-phone-card') === 'fit'
+    : table.offsetWidth > (table.parentElement?.clientWidth ?? Infinity) + 1;
+  const cards = shouldUseCards(slots.length, table.dataset.phone, overflows);
+  setAttr(table, 'data-phone-card', cards ? (slots.length >= CARD_MIN_COLUMNS || table.dataset.phone === 'card' ? '' : 'fit') : null);
   if (!cards) return;
   const rows = [...Array.from(table.tBodies).flatMap((b) => Array.from(b.rows)), ...Array.from(table.tFoot?.rows || [])];
   for (const tr of rows) {
