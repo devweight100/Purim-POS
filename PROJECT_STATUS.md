@@ -594,7 +594,8 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   "เกินจำนวนในบิล" toast is replaced by the notice. POS (F6) and the back-office order window alike.
 - No migration, no desktop change. Release: part of v1.5.27 (server update only).
 - Verified: frontend tsc + eslint 0 errors + vitest (picking-check 12/12) + next build + Playwright spec 71 8/8 (new
-  steps: both lines ticked by scans, complete notice + fireworks, over notice, Esc closes only the notice).
+  steps: both lines ticked by scans, complete notice + fireworks, over notice, Esc closes only the notice)); Playwright
+  full suite 258 passed / 3 skipped (fresh DB).
 
 ## Production Readiness Work In Progress
 
