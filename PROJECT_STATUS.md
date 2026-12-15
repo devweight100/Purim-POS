@@ -581,7 +581,9 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Desktop 1093x614 / 1366x768 / 1920x1080 unchanged (before/after screenshots pixel-identical except a clock text).
 - No migration, no desktop change. Release: part of v1.5.27 (server update only).
 - Verified: frontend tsc + eslint 0 errors + vitest 593/593 + next build; new Playwright spec 73 5/5 (30 routes at
-  390 and 360 px, products card, dialogs, desktop tables); Playwright full suite: see below.
+  390 and 360 px, products card, dialogs, desktop tables); Playwright full suite 258 passed / 3 skipped (fresh DB;
+  the first two full runs found two data-dependent /finance overflows at 360 / 390 px, fixed: overview grid one column,
+  and a small table still wider than its box on a phone becomes cards too).
 
 ## Production Readiness Work In Progress
 
