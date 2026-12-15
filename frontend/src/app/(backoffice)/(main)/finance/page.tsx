@@ -280,7 +280,7 @@ function FinanceContent() {
 
       {/* Owe / owed */}
       {overview && (
-        <div className="grid lg:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           <div className="rounded-2xl border border-rose-200 bg-white p-4 space-y-3">
             <div className="flex items-baseline justify-between">
               <h2 className="font-bold text-rose-900">ต้องจ่ายเจ้าหนี้ (ของที่รับแล้ว)</h2>
@@ -324,7 +324,7 @@ function FinanceContent() {
             </div>
             <div className="text-xs text-slate-600">เกินกำหนด <b className="text-rose-600">{formatCurrency(overview.receivables.overdue)}</b> จาก {overview.receivables.overdueDebtorCount} คน</div>
             <div className="text-[11px] text-slate-500">อายุหนี้: นับจากจำนวนวันที่เลยกำหนดชำระ (ไม่มีกำหนด = 30 วันหลังวันบิล) — หน้ารายงานลูกค้านับตามอายุบิล</div>
-            <div className="grid grid-cols-5 gap-1.5 text-[11px]">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 text-[11px]">
               {[
                 ['ยังไม่ครบกำหนด', overview.receivables.buckets.notDue],
                 ['เกิน 1-30 วัน', overview.receivables.buckets.d1_30],
