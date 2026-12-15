@@ -68,6 +68,14 @@ One window (`components/picking-check/PickingCheckDialog.tsx`, store `lib/pos/pi
   - Esc closes only the alert. Keys: 1 / 2, then ↑↓ Enter or the line's number, Backspace back. Keys typed at
     scanner speed are never taken as a choice (a scan during the alert cannot pick a line).
 - All lines ครบ in an order whose next step is จัดของเสร็จ: the window offers "จัดของเสร็จ".
+- Owner 2026-12-15 (`components/picking-check/PickingCheckNotice.tsx`, `alert` in the store, pure `overBy` / `allDone`):
+  - a line's checkbox is ticked by itself once it is ครบ by scans (checked = ครบ);
+  - a scan above the bill's quantity shows a big **red notice in the middle of the screen** "เกินจำนวนในบิล! … เกินมา N
+    <unit> — เอาออก" (replaces the old small toast);
+  - the moment every line is ครบ (scan, tick or substitute) a big **green "จัดของครบแล้ว!"** shows in the middle with
+    a few bursts of fireworks on a canvas (none when the device asks for reduced motion).
+  - The notices never take the focus and let clicks through: scanning goes on; they go away by themselves (3.5 s /
+    4.5 s), on the next scan, or with Esc (the first Esc closes only the notice).
 - POS scanner: while the window is open every scan goes to the check, never to the cart (`routeScan` in
   `use-pos-controller.ts`, the scan box is blocked to it too). The scanner types into the window's own box.
 

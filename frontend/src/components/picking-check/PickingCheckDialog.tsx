@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { allChecked, usePickingCheck } from '@/lib/pos/picking-check-store';
 import { isDone, isOver, needed, type CheckLine } from '@/lib/pos/picking-check';
 import { formatQty } from '@/lib/qty';
+import { PickingCheckNotice } from './PickingCheckNotice';
 import { useProductStore } from '@/lib/store/product-store';
 import { usePosDataDemand } from '@/lib/pos-data-policy';
 import { cn } from '@/lib/utils';
@@ -59,6 +60,13 @@ export function PickingCheckDialog({ onClosed, onAllChecked }: { onClosed?: () =
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     // the alert / photo window handles the keys while it is open
     if (usePickingCheck.getState().mismatch || usePickingCheck.getState().photo) return;
+    // Esc with a notice on screen closes only the notice (a second Esc closes the window)
+    if (e.key === 'Escape' && usePickingCheck.getState().alert) {
+      e.preventDefault();
+      e.stopPropagation();
+      usePickingCheck.getState().dismissAlert();
+      return;
+    }
     if (e.key === 'Enter') {
       e.preventDefault();
       const v = code.trim();
@@ -176,7 +184,7 @@ export function PickingCheckDialog({ onClosed, onAllChecked }: { onClosed?: () =
           </Dialog>
         </DialogContent>
       </Dialog>
-
+      <PickingCheckNotice />
     </>
   );
 }
@@ -203,8 +211,9 @@ function CheckRow({ line, index, selected, last, onSelect, onTick, onPhoto }: {
       <input
         type="checkbox"
         aria-label={`ติ๊กเช็ค ${line.name}`}
+        title={done && !line.ticked ? 'สแกนครบแล้ว (ติ๊กให้อัตโนมัติ)' : undefined}
         data-testid="picking-check-tick"
-        checked={line.ticked}
+        checked={done}
         onChange={onTick}
         onClick={(e) => e.stopPropagation()}
         className="h-6 w-6 shrink-0 accent-emerald-600"

@@ -170,6 +170,23 @@ test('POS เช็คของ (F6): scanner scans count, wrong product -> ใ�
   await expect.poll(() => names(page)).toEqual([P[0].name, P[2].name]);
   expect((await lineOf(page, P[2].name))?.originalPrice).toBe(P[2].price);
   await expect(page.getByTestId('picking-check-progress')).toHaveText('ครบ 2/2 รายการ');
+  // every line ครบ: ticked by themselves, a big "จัดของครบแล้ว" in the middle with fireworks (owner 2026-12-15)
+  await expect(page.getByTestId('picking-check-tick').nth(0)).toBeChecked();
+  await expect(page.getByTestId('picking-check-tick').nth(1)).toBeChecked();
+  await expect(page.getByTestId('picking-check-complete')).toBeVisible();
+  await expect(page.getByTestId('picking-check-complete')).toContainText('จัดของครบแล้ว');
+  await expect(page.getByTestId('picking-check-fireworks')).toBeAttached();
+  await expect(page.getByTestId('picking-check-scan')).toBeFocused(); // scanning goes on
+  // one more than the bill: a red notice in the middle; Esc closes only the notice
+  await page.keyboard.type(P[0].barcode, { delay: 5 });
+  await page.keyboard.press('Enter');
+  const over = page.getByTestId('picking-check-over');
+  await expect(over).toBeVisible();
+  await expect(over).toContainText('เกินมา 1');
+  await expect(page.getByTestId('picking-check-complete')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(over).toBeHidden();
+  await expect(dlg).toBeVisible();
 
   // ดูรูป: choose a line, its photo window; Esc back to the check
   await page.getByTestId('picking-check-scan').fill(P[1].barcode);

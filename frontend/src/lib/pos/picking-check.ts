@@ -39,6 +39,16 @@ export function isOver(line: CheckLine): boolean {
   return line.counted > needed(line);
 }
 
+/** How much more than the bill was scanned, in the line's unit (0 when not over). */
+export function overBy(line: CheckLine): number {
+  return Math.max(0, Math.round(((line.counted - needed(line)) / (line.factor || 1)) * 1000) / 1000);
+}
+
+/** Every line ครบ (owner 2026-12-15: then the window shows "ครบแล้ว" in the middle of the screen). */
+export function allDone(lines: CheckLine[]): boolean {
+  return lines.length > 0 && lines.every(isDone);
+}
+
 /** Lines of a new bill, keeping the counts / ticks of lines that were already there (same product and unit). */
 export function carryCounts(next: Omit<CheckLine, 'counted' | 'ticked'>[], prev: CheckLine[]): CheckLine[] {
   return next.map((l) => {

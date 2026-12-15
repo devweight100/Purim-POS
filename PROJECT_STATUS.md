@@ -585,6 +585,17 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   the first two full runs found two data-dependent /finance overflows at 360 / 390 px, fixed: overview grid one column,
   and a small table still wider than its box on a phone becomes cards too).
 
+## 2026-12-15 เช็คของ: auto tick, red "เกิน" notice, "จัดของครบแล้ว" with fireworks (docs/quotations-and-picking-check.md)
+
+- Owner tried the check: tick a line by itself when it is scanned complete, a red alert in the middle of the screen when
+  more than the bill is picked, and a "ครบแล้ว" message in the middle with a fireworks effect when everything is ครบ.
+- Checkbox shows ครบ (scan or tick); store `alert` (over / done) from pure `overBy` / `allDone`; new
+  `PickingCheckNotice.tsx` (portal, pointer-events none, never takes the focus; auto-hide, next scan, Esc). The old
+  "เกินจำนวนในบิล" toast is replaced by the notice. POS (F6) and the back-office order window alike.
+- No migration, no desktop change. Release: part of v1.5.27 (server update only).
+- Verified: frontend tsc + eslint 0 errors + vitest (picking-check 12/12) + next build + Playwright spec 71 8/8 (new
+  steps: both lines ticked by scans, complete notice + fireworks, over notice, Esc closes only the notice).
+
 ## Production Readiness Work In Progress
 
 ### Product Data

@@ -12,7 +12,7 @@ vi.mock('sonner', () => ({ toast: toasts }));
 
 import { useCartStore } from '@/lib/store/cart-store';
 import { toStoreProduct, useProductStore } from '@/lib/store/product-store';
-import { applyScan, carryCounts, findScannedProduct, isDone, isOver, lineKey, productPhotos, type CheckLine } from '@/lib/pos/picking-check';
+import { allDone, applyScan, carryCounts, findScannedProduct, isDone, isOver, lineKey, overBy, productPhotos, type CheckLine } from '@/lib/pos/picking-check';
 import { allChecked, cartCheckLines, openCartPickingCheck, usePickingCheck } from '@/lib/pos/picking-check-store';
 import { orderUnitId } from '@/lib/pos/picking-check-order';
 
@@ -115,6 +115,33 @@ describe('POS: check the cart (F6)', () => {
     expect(check().mismatch).toBeNull();
     expect(check().session!.lines.map((l) => [l.productId, l.counted])).toEqual([['dish', 1], ['tape', 1]]);
     expect(allChecked(check().session)).toBe(true);
+  });
+
+  it('over / done notices (owner 2026-12-15): red when more than the bill, green once when every line is ครบ', () => {
+    expect(overBy(line({ quantity: 1, counted: 3 }))).toBe(2);
+    expect(overBy(line({ quantity: 1, factor: 6, counted: 9 }))).toBe(0.5);
+    expect(allDone([])).toBe(false);
+    cart().addItem(dish);
+    cart().addItem(glue);
+    cart().addItem(glue);
+    openCartPickingCheck();
+    check().scan('8850001'); // dish 1/1, glue 0/2
+    expect(check().alert).toBeNull();
+    check().scan('8850002');
+    expect(check().alert).toBeNull();
+    check().scan('8850002'); // glue 2/2 -> every line ครบ
+    expect(check().alert).toMatchObject({ kind: 'done', count: 2 });
+    check().scan('8850002'); // one more glue -> over by 1
+    expect(check().alert).toMatchObject({ kind: 'over', name: 'กาว', extra: 1, unitName: 'หลอด' });
+    expect(toasts.warning).not.toHaveBeenCalled();
+    check().dismissAlert();
+    expect(check().alert).toBeNull();
+    // ticking the last line by hand also completes the check
+    check().close();
+    openCartPickingCheck();
+    check().scan('8850001');
+    check().toggleTick(check().session!.lines[1].key);
+    expect(check().alert).toMatchObject({ kind: 'done' });
   });
 
   it('show photo of a line; unknown code = error toast; empty cart does not open', () => {

@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { useCartStore } from '@/lib/store/cart-store';
 import { useProductStore } from '@/lib/store/product-store';
 import type { CartItem, Product, ProductUnit } from '@/lib/types';
-import { applyScan, carryCounts, findScannedProduct, isDone, lineKey, productPhotos, type CheckLine } from './picking-check';
+import { allDone, applyScan, carryCounts, findScannedProduct, lineKey, overBy, productPhotos, type CheckLine } from './picking-check';
 
 /**
  * เช็คของตามใบจัดของ (owner 2026-12-11, docs/quotations-and-picking-check.md): one window for the POS bill (F6) and
@@ -28,8 +28,18 @@ interface Mismatch {
   unit: ProductUnit;
 }
 
+/**
+ * Big notice in the middle of the screen (owner 2026-12-15): "over" = more scanned than the bill (red), "done" = every
+ * line ครบ (green, with fireworks). It never takes the focus, so the next scan goes on into the box.
+ */
+export type CheckAlert =
+  | { id: number; kind: 'over'; name: string; extra: number; unitName: string }
+  | { id: number; kind: 'done'; count: number };
+
 interface PickingCheckState {
   session: CheckSession | null;
+  alert: CheckAlert | null;
+  dismissAlert: () => void;
   /** last line a scan counted on (highlighted) */
   lastKey: string | null;
   mismatch: Mismatch | null;
@@ -46,14 +56,28 @@ interface PickingCheckState {
   closePhoto: () => void;
 }
 
+let alertSeq = 0;
+/** The notice after a change of the lines: over on the line just counted, else "done" when the check just became complete. */
+function alertAfter(before: CheckLine[], after: CheckLine[], key: string | null): CheckAlert | null {
+  const line = key ? after.find((l) => l.key === key) : undefined;
+  const prev = key ? before.find((l) => l.key === key) : undefined;
+  if (line && overBy(line) > 0 && line.counted > (prev?.counted ?? 0)) {
+    return { id: ++alertSeq, kind: 'over', name: line.name, extra: overBy(line), unitName: line.unitName };
+  }
+  if (allDone(after) && !allDone(before)) return { id: ++alertSeq, kind: 'done', count: after.length };
+  return null;
+}
+
 export const usePickingCheck = create<PickingCheckState>()((set, get) => ({
   session: null,
+  alert: null,
+  dismissAlert: () => set({ alert: null }),
   lastKey: null,
   mismatch: null,
   photo: null,
   busy: false,
-  open: (s) => set({ session: { ...s, lines: carryCounts(s.lines, []) }, lastKey: null, mismatch: null, photo: null, busy: false }),
-  close: () => set({ session: null, lastKey: null, mismatch: null, photo: null, busy: false }),
+  open: (s) => set({ session: { ...s, lines: carryCounts(s.lines, []) }, lastKey: null, mismatch: null, photo: null, busy: false, alert: null }),
+  close: () => set({ session: null, lastKey: null, mismatch: null, photo: null, busy: false, alert: null }),
   scan: (raw) => {
     const s = get().session;
     if (!s || get().busy) return;
@@ -67,13 +91,14 @@ export const usePickingCheck = create<PickingCheckState>()((set, get) => ({
       set({ mismatch: { product: hit.product, unit: hit.unit }, photo: null });
       return;
     }
-    set({ session: { ...s, lines }, lastKey: result.key });
-    if (result.over) toast.warning(`${hit.product.name} เกินจำนวนในบิล`);
+    // a new notice replaces the last one; a normal scan clears an old one
+    set({ session: { ...s, lines }, lastKey: result.key, alert: alertAfter(s.lines, lines, result.key) });
   },
   toggleTick: (key) => {
     const s = get().session;
     if (!s) return;
-    set({ session: { ...s, lines: s.lines.map((l) => (l.key === key ? { ...l, ticked: !l.ticked } : l)) }, lastKey: key });
+    const lines = s.lines.map((l) => (l.key === key ? { ...l, ticked: !l.ticked } : l));
+    set({ session: { ...s, lines }, lastKey: key, alert: alertAfter(s.lines, lines, null) });
   },
   dismissMismatch: () => set({ mismatch: null }),
   substituteWith: async (key) => {
@@ -89,7 +114,7 @@ export const usePickingCheck = create<PickingCheckState>()((set, get) => ({
       // the new line starts with this scan counted
       const lines = carryCounts(next, cur.lines);
       const counted = applyScan(lines, m.product.id, m.unit.factor || 1);
-      set({ session: { ...cur, lines: counted.lines }, mismatch: null, lastKey: counted.result.kind === 'counted' ? counted.result.key : null });
+      set({ session: { ...cur, lines: counted.lines }, mismatch: null, lastKey: counted.result.kind === 'counted' ? counted.result.key : null, alert: alertAfter(cur.lines, counted.lines, null) });
       toast.success(`เปลี่ยน ${line.name} เป็น ${m.product.name} แล้ว`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'เปลี่ยนสินค้าไม่สำเร็จ');
@@ -107,7 +132,7 @@ export const usePickingCheck = create<PickingCheckState>()((set, get) => ({
 }));
 
 /** Every line of the check is ครบ. */
-export const allChecked = (s: CheckSession | null) => !!s && s.lines.length > 0 && s.lines.every(isDone);
+export const allChecked = (s: CheckSession | null) => !!s && allDone(s.lines);
 
 /** System service lines (ค่าส่ง SYS-DELIVERY-FEE, …) are not goods to pick. */
 const isGoods = (sku: string | undefined) => !(sku ?? '').toUpperCase().startsWith('SYS-');
