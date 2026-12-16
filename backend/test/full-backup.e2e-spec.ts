@@ -4,7 +4,8 @@
  *   PG_TOOLS=local DATABASE_URL=postgresql://postgres:postgres@localhost:5432/pos_fullbackup_test \
  *     npx jest --config ./test/jest-e2e.json full-backup
  *
- * Needs the local pg_dump / pg_restore / psql (PG_TOOLS=local) and a user that may create databases.
+ * Needs pg_dump / pg_restore / psql: local ones (PG_TOOLS=local) or inside the database container
+ * (POSTGRES_CONTAINER=<name>, as CI and the shop server do), psql on this machine, and a user that may create databases.
  * SAFETY: the database name must contain "test". The suite never touches that database itself: it works on its
  * own `<name>_fullbackup` database (created fresh, dropped afterwards), so it can run next to the store-flow suite.
  * The backend runs in a temporary folder (uploads, .env, .jwt-secret, backups) so the repository is untouched.
@@ -24,7 +25,8 @@ import { listTar, readTarEntry } from '../src/server-control/tar-lite';
 
 const baseUrl = process.env.DATABASE_URL || '';
 const baseName = (() => { try { return new URL(baseUrl).pathname.slice(1); } catch { return ''; } })();
-const enabled = /test/i.test(baseName) && (process.env.PG_TOOLS || '').toLowerCase() === 'local';
+// PG_TOOLS=local: the runner's own pg tools; POSTGRES_CONTAINER: inside that database container (CI, like the shop)
+const enabled = /test/i.test(baseName) && ((process.env.PG_TOOLS || '').toLowerCase() === 'local' || !!process.env.POSTGRES_CONTAINER);
 const dbName = `${baseName}_fullbackup`;
 const url = enabled ? (() => { const u = new URL(baseUrl); u.pathname = '/' + dbName; return u.toString(); })() : baseUrl;
 if (enabled) process.env.DATABASE_URL = url; // read by Prisma, the restore tools and prepare-database.js
@@ -108,7 +110,9 @@ d('full backup and restore (e2e)', () => {
     state.full = r.body.fileName;
     const file = path.join(work, 'backups', state.full);
     const names = listTar(file).map((e) => e.name).sort();
-    expect(names).toEqual(['config/.env', 'config/.jwt-secret', 'database.dump', 'manifest.json', 'uploads/logo.png', 'uploads/products/p1.jpg']);
+    // the signing key file exists only when JWT_SECRET is not set (CI sets it)
+    const key = process.env.JWT_SECRET ? [] : ['config/.jwt-secret'];
+    expect(names).toEqual(['config/.env', ...key, 'database.dump', 'manifest.json', 'uploads/logo.png', 'uploads/products/p1.jpg']);
     const manifest = JSON.parse(readTarEntry(file, 'manifest.json')!.toString('utf8'));
     expect(manifest.format).toBe('purim-full-backup');
     expect(manifest.database.migrations.length).toBeGreaterThan(10);

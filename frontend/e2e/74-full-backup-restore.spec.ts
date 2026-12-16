@@ -11,9 +11,13 @@ import { api, apiLogin, uiLogin } from './helpers';
  * ตั้งค่า > ระบบ: สำรองข้อมูลทั้งหมด downloads one .purimbak file; กู้คืนจากไฟล์... uploads it (in pieces), shows what
  * it holds, needs the admin's password and a ticked warning, then shows every step until the data is back.
  * Last spec on purpose: it replaces the shared e2e database with the copy it has just made.
- * Needs the PostgreSQL client tools on this machine (PG_TOOLS=local, as CI sets).
+ * Needs pg_dump / pg_restore / psql: local ones (PG_TOOLS=local) or inside the database container (POSTGRES_CONTAINER,
+ * as CI sets — the same way the shop server runs them).
  */
-test.skip((process.env.PG_TOOLS || '').toLowerCase() !== 'local', 'needs PG_TOOLS=local (pg_dump / pg_restore / psql)');
+test.skip(
+  (process.env.PG_TOOLS || '').toLowerCase() !== 'local' && !process.env.POSTGRES_CONTAINER,
+  'needs PG_TOOLS=local or POSTGRES_CONTAINER (pg_dump / pg_restore / psql)',
+);
 test.setTimeout(240_000);
 
 test('full backup to a file, then restore it from that file through the dialog', async ({ page }) => {
