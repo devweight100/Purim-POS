@@ -98,7 +98,21 @@ test('customer (phone, test profile): browse a category, search, choose the pack
   const sheet = page.getByTestId('shop-sheet');
   await sheet.getByRole('radio', { name: /แพค/ }).click();
   await expect(sheet.getByTestId('shop-sheet-price')).toContainText('฿1,450');
+  // typing a quantity keeps the digits in order: clearing the box no longer forces "1" back under the cursor
+  // ("typed 8 then 4 and got 48", 2026-12-16)
+  const qtyBox = sheet.getByRole('textbox', { name: /^จำนวน / });
+  await qtyBox.click();
+  await qtyBox.press('End');
+  await qtyBox.press('Backspace');
+  await expect(qtyBox).toHaveValue('');
+  await qtyBox.pressSequentially('84', { delay: 90 });
+  await expect(qtyBox).toHaveValue('84');
+  await expect(sheet.getByRole('button', { name: /เพิ่มลงตะกร้า \(84 แพค/ })).toBeVisible();
+  await qtyBox.press('Backspace');
+  await qtyBox.press('Backspace');
+  await qtyBox.pressSequentially('1', { delay: 90 });
   await sheet.getByRole('button', { name: 'เพิ่มจำนวน' }).click();
+  await expect(qtyBox).toHaveValue('2');
   await mobileOk(page);
   await shot(page, 'm-02-sheet.png', false);
   await sheet.getByRole('button', { name: /เพิ่มลงตะกร้า \(2 แพค/ }).click();

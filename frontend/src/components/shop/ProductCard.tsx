@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ONLINE_LIMITS } from '@shared/online-shop';
 import { CARD_FONT_PX, CARD_IMAGE_RATIO, normalizeShopCardLayout, type CardColumns, type ShopCardLayout } from '@shared/shop-card-layout';
 import { type ShopProduct } from '@/lib/shop/shop-api';
@@ -9,25 +9,50 @@ import { useShopFavorites } from '@/lib/shop/shop-favorites';
 import { useProductSheet } from '@/lib/shop/shop-sheet';
 import { shop } from './shop-theme';
 
+/** Keeps only the digits of what was typed, at most as many as the largest quantity has (9999 = 4). */
+export const qtyDigits = (raw: string) => raw.replace(/\D/g, '').slice(0, String(ONLINE_LIMITS.maxQtyPerLine).length);
+
+/**
+ * − [qty] + for the order sheet and the cart.
+ *
+ * While the customer types, the box keeps exactly what they typed (also empty or "0"); only a valid quantity
+ * (1..max) is passed up at once. Leaving the box puts back a valid number (empty / 0 = 1).
+ * Root cause of "typed 8 then 4 and got 48" (2026-12-16): the old box forced an empty value straight back to 1,
+ * so React rewrote the field under the cursor and the browser moved the cursor (to the start on phones);
+ * a `type="number"` field also cannot keep the cursor when its value is rewritten. It is now a plain text field
+ * with the numeric keypad (`inputMode="numeric"`).
+ */
 export function QtyStepper({ value, onChange, label, fill = false }: { value: number; onChange: (n: number) => void; label: string; fill?: boolean }) {
-  const set = (n: number) => onChange(Math.max(1, Math.min(ONLINE_LIMITS.maxQtyPerLine, Math.floor(n) || 1)));
+  const clamp = (n: number) => Math.max(1, Math.min(ONLINE_LIMITS.maxQtyPerLine, Math.floor(n) || 1));
+  const set = (n: number) => onChange(clamp(n));
+  // what is in the box while it is being typed in; null = show `value`
+  const [draft, setDraft] = useState<string | null>(null);
   const side = `flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-2xl font-bold leading-none text-slate-800 shadow-sm disabled:opacity-40 active:bg-slate-100 ${shop.focus}`;
   return (
     <div className={`flex items-center gap-1 rounded-full bg-slate-100 p-1 ${fill ? 'w-full' : ''}`} role="group" aria-label={`จำนวน ${label}`}>
-      <button type="button" onClick={() => set(value - 1)} disabled={value <= 1} className={side} aria-label="ลดจำนวน">
+      <button type="button" onClick={() => { setDraft(null); set(value - 1); }} disabled={value <= 1} className={side} aria-label="ลดจำนวน">
         −
       </button>
       <input
-        type="number"
+        type="text"
         inputMode="numeric"
-        min={1}
-        max={ONLINE_LIMITS.maxQtyPerLine}
-        value={value}
-        onChange={(e) => set(Number(e.target.value))}
-        className={`h-11 bg-transparent text-center text-xl font-bold [appearance:textfield] focus:outline-none focus-visible:rounded-full focus-visible:bg-white [&::-webkit-inner-spin-button]:appearance-none ${fill ? 'w-0 min-w-0 flex-1' : 'w-14'}`}
+        pattern="[0-9]*"
+        autoComplete="off"
+        value={draft ?? String(value)}
+        onChange={(e) => {
+          const digits = qtyDigits(e.target.value);
+          setDraft(digits);
+          const n = Number(digits);
+          if (n >= 1) set(n);
+        }}
+        onBlur={() => {
+          if (draft !== null && !(Number(draft) >= 1)) set(1);
+          setDraft(null);
+        }}
+        className={`h-11 bg-transparent text-center text-xl font-bold focus:outline-none focus-visible:rounded-full focus-visible:bg-white ${fill ? 'w-0 min-w-0 flex-1' : 'w-14'}`}
         aria-label={`จำนวน ${label}`}
       />
-      <button type="button" onClick={() => set(value + 1)} className={side} aria-label="เพิ่มจำนวน">
+      <button type="button" onClick={() => { setDraft(null); set(value + 1); }} className={side} aria-label="เพิ่มจำนวน">
         +
       </button>
     </div>
