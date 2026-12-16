@@ -21,6 +21,23 @@ export function msSincePreviousPrintableKey(e: KeyboardEvent): number {
 }
 
 /**
+ * The POS `+` / `-` quantity shortcut a key stands for: +1, -1, or 0 (not a shortcut).
+ * It goes by the PHYSICAL key (numpad + / -, the main-row - key, Shift+=), not only by the character: on the Thai
+ * layout the digit keys type other characters ("3" types "-", Shift+"1" types "+"), so a scanner typing a barcode
+ * that starts with 3 used to fire "-" on its first key - the digit was eaten (the scan was "not found") and every
+ * scan took one off the selected cart row (owner report 2026-12-16).
+ * An event without a key code (synthetic / old clients) falls back to the character.
+ */
+export function cartQtyShortcutDelta(e: Pick<KeyboardEvent, 'key' | 'code'>): 1 | -1 | 0 {
+  const code = e.code ?? '';
+  if (code === 'NumpadAdd') return 1;
+  if (code === 'NumpadSubtract') return -1;
+  if (e.key === '+' && (code === 'Equal' || code === '')) return 1;
+  if (e.key === '-' && (code === 'Minus' || code === '')) return -1;
+  return 0;
+}
+
+/**
  * Whether a single-character POS shortcut such as `+` / `-` may change the cart.
  * It must NOT when the user (or a scanner) is typing a code:
  *  - any real text field (search box, note, textarea, select, contenteditable) is focused;

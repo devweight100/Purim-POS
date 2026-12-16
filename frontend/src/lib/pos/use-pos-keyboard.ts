@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, type RefObject } from 'react';
 import { toast } from 'sonner';
 import { useCartStore } from '@/lib/store/cart-store';
 import { useDocumentSearchStore } from '@/lib/store/document-search-store';
-import { canUseCartCharShortcut, msSincePreviousPrintableKey } from '@/lib/use-scanner';
+import { canUseCartCharShortcut, cartQtyShortcutDelta, msSincePreviousPrintableKey } from '@/lib/use-scanner';
 import { addQty, subQty } from '@/lib/qty';
 import type { CartItem } from '@/lib/types';
 import type { PosDialogs } from './use-pos-dialogs';
@@ -131,17 +131,13 @@ export function usePosKeyboard({ dialogs, selection, scannerInputRef }: PosKeybo
         useCartStore.getState().removeItem(target.productId, target.unitId);
         toast.info(`ลบ "${target.name}" ออกจากตะกร้าแล้ว`);
       }
-    } else if (keyIs(e, 'NumpadAdd', '+') && charShortcutAllowed()) {
+    } else if (cartQtyShortcutDelta(e) !== 0 && charShortcutAllowed()) {
+      // physical + / - keys only: the Thai-layout digit 3 types "-" and belongs to a barcode
       const target = selectedItem();
       if (target) {
         e.preventDefault();
-        useCartStore.getState().updateQuantity(target.productId, addQty(target.quantity, 1), target.unitId);
-      }
-    } else if (keyIs(e, 'NumpadSubtract', '-') && charShortcutAllowed()) {
-      const target = selectedItem();
-      if (target) {
-        e.preventDefault();
-        useCartStore.getState().updateQuantity(target.productId, subQty(target.quantity, 1), target.unitId);
+        const qty = cartQtyShortcutDelta(e) > 0 ? addQty(target.quantity, 1) : subQty(target.quantity, 1);
+        useCartStore.getState().updateQuantity(target.productId, qty, target.unitId);
       }
     } else if (keyIs(e, 'F7', 'f7') && !e.ctrlKey && !e.altKey) {
       // ค่าส่ง of the bill (member's fee by default; owner 2026-12-11)

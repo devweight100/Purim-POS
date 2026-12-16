@@ -153,3 +153,26 @@ digits / Enter / Tab. Its silent print uses hidden windows (no focus steal); the
   the notice stays.
 - Focus safety net `use-pos-focus-guard.ts`: idle POS + lost focus (body / none / iframe) -> scan box (window focus,
   frame focus, removed element, every second); real fields keep their focus; off without a mouse.
+
+## Update 2026-12-16: Thai layout "3" key is not the `-` shortcut
+
+Owner report: while scanning, one product was "not found"; scanning it again kept the red alert up and every scan
+took one off a cart row.
+
+Root cause: on the Thai Kedmanee layout the digit key **3** types `-` (and Shift+1 types `+`). A USB scanner presses
+the physical digit keys, so a barcode starting with 3 sent `key: '-'` (`code: 'Digit3'`) as its FIRST key. The `+` /
+`-` cart shortcut (`use-pos-keyboard.ts`) matched on the character, and the first key of a burst comes long after the
+previous key, so the timing guard (`canUseCartCharShortcut`, < 50 ms) let it through: the selected row lost 1 and the
+key was `preventDefault`-ed, so the scan box got the code without its leading 3. A burst slower than the strict 35 ms
+rule was then handled by the scan box with the shortened code -> "not found" alert; a fast burst was rescued by the
+global detector (whole code) but the row had still lost 1. Every repeat did the same. Codes starting with 8 (most
+Thai EAN codes, `ค` on the Thai layout) never hit it.
+
+Fix: `cartQtyShortcutDelta(e)` (`lib/use-scanner.ts`) decides by the PHYSICAL key: numpad + / -, the main-row `-`
+key (`code: 'Minus'`) and Shift+= (`code: 'Equal'`); an event without a key code falls back to the character. The
+digit keys of the Thai layout are never a shortcut, so the `-` stays in the code and the Thai conversion turns it back
+into 3.
+
+Tests: `src/lib/cart-qty-shortcut.test.ts`; Playwright `32-pos-keyboard-scan.spec.ts` "Thai layout scan of a code
+starting with 3" (CDP key events `key '-' / code 'Digit3'` like a scanner on the Thai layout; failed on the old code:
+glue 2 -> 1, passes now; the real `-` / numpad `+` keys still change the selected row).

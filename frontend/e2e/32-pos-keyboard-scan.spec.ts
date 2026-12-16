@@ -21,6 +21,8 @@ const P = {
   drill: { name: `สว่านไฟฟ้าไร้สาย 18V พร้อมแบตเตอรี่ 2 ก้อน-${TAG}`, barcode: `8857${TAG}01`, price: 2890 },
   cement: { name: `ปูนซีเมนต์ปอร์ตแลนด์ ตราเสือ 50 กก.-${TAG}`, barcode: `8857${TAG}02`, price: 165.5 },
   tape: { name: `เทปพันเกลียวท่อประปา-${TAG}`, barcode: `8857${TAG}03`, price: 25 },
+  // starts with 3: on the Thai layout the "3" key types "-" (owner bug 2026-12-16)
+  glue: { name: `กาวร้อนตราช้าง-${TAG}`, barcode: `3857${TAG}04`, price: 35 },
 };
 const MEMBER = { name: `คุณสมหญิง ใจดีมาก ลูกค้าประจำ-${TAG}`, phone: `089${TAG}11` };
 
@@ -28,6 +30,22 @@ const MEMBER = { name: `คุณสมหญิง ใจดีมาก ลู
 async function scannerBurst(page: Page, code: string) {
   await page.keyboard.type(code, { delay: 5 });
   await page.keyboard.press('Enter');
+}
+
+/** Thai Kedmanee characters of the digit keys (the scanner presses the same physical keys) */
+const THAI_DIGIT: Record<string, string> = { '1': 'ๅ', '2': '/', '3': '-', '4': 'ภ', '5': 'ถ', '6': 'ุ', '7': 'ึ', '8': 'ค', '9': 'ต', '0': 'จ' };
+
+/** a USB scanner while Windows is on the Thai layout: digit keys (code DigitN) that type Thai characters, then Enter */
+async function thaiLayoutScannerBurst(page: Page, code: string) {
+  const cdp = await page.context().newCDPSession(page);
+  for (const d of code) {
+    const key = THAI_DIGIT[d];
+    const base = { key, code: `Digit${d}`, windowsVirtualKeyCode: 48 + Number(d) };
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', text: key, unmodifiedText: key, ...base });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  }
+  await page.keyboard.press('Enter');
+  await cdp.detach();
 }
 
 type Line = { name: string; quantity: number };
@@ -159,6 +177,36 @@ test('claim -> manager PIN by keyboard only (numpad + main row, Backspace, Esc, 
   await expectStandby(page);
   await scannerBurst(page, P.cement.barcode);
   await expect.poll(() => qtyOf(page, P.cement.name)).toBe(1);
+  await ctx.close();
+});
+
+test('Thai layout scan of a code starting with 3 adds the product; the "-" it types never takes one off the selected row', async ({ browser }) => {
+  const { ctx, page } = await posPage(browser);
+  await scan(page, P.drill.barcode);
+  await scan(page, P.drill.barcode);
+  await expect.poll(() => qtyOf(page, P.drill.name)).toBe(2);
+  await expectStandby(page);
+  // the cashier picks up the next item (a scan comes seconds after the previous one, not right after it)
+  await page.waitForTimeout(1000);
+  // the "3" key types "-" on the Thai layout: it used to be the - shortcut (drill 2 -> 1) and the code lost its 3
+  await thaiLayoutScannerBurst(page, P.glue.barcode);
+  await expect.poll(() => qtyOf(page, P.glue.name)).toBe(1);
+  await page.waitForTimeout(1000);
+  await thaiLayoutScannerBurst(page, P.glue.barcode);
+  await expect.poll(() => qtyOf(page, P.glue.name)).toBe(2);
+  expect(await qtyOf(page, P.drill.name)).toBe(2);
+  await expect(page.getByTestId('pos-unknown-scan-alert')).toHaveCount(0);
+  // the real - key (main row and numpad) still takes one off the selected row
+  await page.waitForTimeout(1000);
+  await page.keyboard.press('ArrowUp');
+  const selected = async () => (await lines(page)).reduce((sum, l) => sum + l.quantity, 0);
+  const before = await selected();
+  await page.keyboard.press('Minus');
+  await expect.poll(selected).toBe(before - 1);
+  // a person's next key (two keys < 50 ms apart are a scanner, never a shortcut)
+  await page.waitForTimeout(300);
+  await page.keyboard.press('NumpadAdd');
+  await expect.poll(selected).toBe(before);
   await ctx.close();
 });
 

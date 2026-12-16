@@ -614,6 +614,16 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Verified: backend tsc + jest 277 + e2e 212 (incl. new full-backup suite 11); frontend tsc + eslint 0 errors +
   vitest 594 + next build + Playwright spec 74.
 
+## 2026-12-16 POS: Thai layout scan of a code starting with 3 took one off a cart row (docs/pos-keyboard-scan.md)
+
+- Owner: one product scanned "not found"; scanning again kept the alert and every scan took one off a cart row.
+- Cause: on the Thai keyboard layout the digit key 3 types `-`; the first key of such a scan fired the POS `-`
+  shortcut (selected row -1) and was eaten, so the code lost its leading 3.
+- Fix: the `+` / `-` shortcut goes by the physical key (`cartQtyShortcutDelta`, numpad / main-row `-` / Shift+=).
+- No migration, no desktop change (server update only).
+- Verified: frontend tsc + eslint 0 errors + vitest 599 + next build + Playwright full suite 259 passed (4 skipped);
+  the new spec 32 test failed on the old code (row 2 -> 1).
+
 ## Production Readiness Work In Progress
 
 ### Product Data
