@@ -25,10 +25,14 @@ import {
   Trash2, AlertTriangle, RefreshCcw, ShieldAlert, Package, Wallet, Users, Server, PackageX
 } from "lucide-react";
 import Link from "next/link";
-import { Database, DownloadCloud, ShieldCheck } from "lucide-react";
+import { Database, DownloadCloud, ShieldCheck, Archive, RotateCcw, Upload } from "lucide-react";
+import { RestoreDialog, type RestoreSource } from "@/components/settings/RestoreDialog";
 import { useAuthStore } from "@/lib/store/auth-store";
 import {
   backupService,
+  fullBackupService,
+  backupKind,
+  canRestore,
   describeBackupError,
   formatBytes,
   type BackupFile,
@@ -81,6 +85,9 @@ function BackupSection() {
   const [verifyMsg, setVerifyMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [offsiteDir, setOffsiteDir] = useState("");
   const [savingOffsite, setSavingOffsite] = useState(false);
+  const [creatingFull, setCreatingFull] = useState(false);
+  const [restoreSource, setRestoreSource] = useState<RestoreSource | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   /** Loads the backup list; state is only updated after the requests. */
   const fetchBackups = async () => {
@@ -136,6 +143,36 @@ function BackupSection() {
     }
   };
 
+  /** Everything in one file (database + photos + settings), then saved to this computer (ADMIN). */
+  const handleCreateFull = async () => {
+    setCreatingFull(true);
+    setVerifyMsg(null);
+    try {
+      const res = await fullBackupService.create();
+      toast.success(`สำรองข้อมูลทั้งหมดสำเร็จ: ${res.fileName} (${formatBytes(res.sizeBytes)})`);
+      setVerifyMsg({ ok: true, text: `${res.fileName}: สำรองครบ ฐานข้อมูล + รูป ${res.manifest?.photoCount ?? 0} ไฟล์ + การตั้งค่า` });
+      await load();
+      if (role === "ADMIN") await fullBackupService.download(res.fileName).catch(() => undefined);
+    } catch (err) {
+      toast.error(describeBackupError(err));
+    } finally {
+      setCreatingFull(false);
+    }
+  };
+
+  const downloadFile = (fileName: string) => {
+    const run = fileName.endsWith(".json") ? backupService.download(fileName) : fullBackupService.download(fileName);
+    run.catch((err) => toast.error(err?.message || "ดาวน์โหลดไม่สำเร็จ"));
+  };
+
+  const KIND_BADGE: Record<string, { label: string; cls: string }> = {
+    full: { label: "ข้อมูลทั้งหมด", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+    "before-restore": { label: "ก่อนกู้คืน", cls: "bg-amber-50 text-amber-700 border-amber-200" },
+    uploaded: { label: "ไฟล์ที่อัปโหลด", cls: "bg-sky-50 text-sky-700 border-sky-200" },
+    database: { label: "ฐานข้อมูล", cls: "bg-slate-50 text-slate-600 border-slate-200" },
+    snapshot: { label: "สำรองฉุกเฉิน", cls: "bg-slate-50 text-slate-600 border-slate-200" },
+  };
+
   const handleVerify = async (fileName: string) => {
     setVerifying(fileName);
     const res = await backupService.verify(fileName);
@@ -167,10 +204,16 @@ function BackupSection() {
               ระบบสำรองอัตโนมัติทุกวัน 23:30 และเก็บไฟล์ย้อนหลังตามนโยบาย
             </CardDescription>
           </div>
-          <Button onClick={handleCreate} disabled={creating} className="bg-emerald-600 hover:bg-emerald-700 text-white">
-            <DownloadCloud className="w-4 h-4 mr-1.5" />
-            {creating ? "กำลังสำรอง..." : "สำรองข้อมูลตอนนี้"}
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={handleCreate} disabled={creating || creatingFull} title="สำรองเฉพาะฐานข้อมูล (เหมือนสำรองอัตโนมัติทุกวัน)">
+              <DownloadCloud className="w-4 h-4 mr-1.5" />
+              {creating ? "กำลังสำรอง..." : "สำรองข้อมูลตอนนี้"}
+            </Button>
+            <Button onClick={handleCreateFull} disabled={creating || creatingFull} className="bg-emerald-600 hover:bg-emerald-700 text-white" data-testid="full-backup-button">
+              <Archive className="w-4 h-4 mr-1.5" />
+              {creatingFull ? "กำลังสำรองทั้งหมด..." : "สำรองข้อมูลทั้งหมด"}
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-3 pt-4">
@@ -178,6 +221,34 @@ function BackupSection() {
           สำรองอัตโนมัติล่าสุด: <span className="font-bold">{status ? fmt(status.lastAutoBackupAt) : "ไม่มีข้อมูล"}</span>
           {status?.lastBackupOk === false && (
             <span className="ml-2 text-rose-600 font-bold">ครั้งล่าสุดล้มเหลว: {status.lastError}</span>
+          )}
+        </div>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2 text-xs" data-testid="full-backup-box">
+          <div className="font-bold text-emerald-900">สำรองข้อมูลทั้งหมด / ย้ายเครื่องแม่ / กู้คืน</div>
+          <p className="text-slate-600">
+            ปุ่ม &quot;สำรองข้อมูลทั้งหมด&quot; รวมฐานข้อมูลทุกอย่าง (สินค้า บิล สต็อก ลูกค้า เจ้าหนี้ ผู้ใช้ การตั้งค่าร้าน) รูปสินค้า และการตั้งค่าเครื่องแม่
+            ไว้ในไฟล์ <span className="tabular-nums font-bold">.purimbak</span> ไฟล์เดียว แล้วดาวน์โหลดมาเก็บไว้ — ย้ายเครื่อง: ติดตั้งโปรแกรมที่เครื่องใหม่
+            เข้าด้วย admin แล้วมาที่หน้านี้ กด &quot;กู้คืนจากไฟล์...&quot; เลือกไฟล์นั้น ข้อมูลจะมาครบทั้งหมด
+          </p>
+          {role === "ADMIN" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".purimbak,.dump"
+                className="hidden"
+                data-testid="restore-file-input"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) setRestoreSource({ file });
+                }}
+              />
+              <Button size="sm" variant="outline" className="border-amber-300 text-amber-800 hover:bg-amber-50" onClick={() => fileInputRef.current?.click()}>
+                <Upload className="w-4 h-4 mr-1.5" /> กู้คืนจากไฟล์...
+              </Button>
+              <span className="text-slate-500">หรือกด &quot;กู้คืน&quot; ที่ไฟล์ในรายการด้านล่าง</span>
+            </div>
           )}
         </div>
         <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3 space-y-2 text-xs">
@@ -231,35 +302,57 @@ function BackupSection() {
           {!loading && files.length === 0 && (
             <div className="p-3 text-xs text-slate-500">ยังไม่มีไฟล์สำรองข้อมูล</div>
           )}
-          {files.map((f) => (
+          {files.map((f) => {
+            const kind = KIND_BADGE[backupKind(f.fileName)];
+            return (
             <div key={f.fileName} className="flex items-center justify-between gap-3 p-2.5 text-xs">
               <div className="min-w-0">
-                <div className="tabular-nums font-bold text-slate-800 truncate">{f.fileName}</div>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] font-bold ${kind.cls}`}>{kind.label}</span>
+                  <span className="tabular-nums font-bold text-slate-800 truncate">{f.fileName}</span>
+                </div>
                 <div className="text-slate-500">{fmt(f.createdAt)} • {formatBytes(f.sizeBytes)}</div>
               </div>
-              {role === "ADMIN" && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => backupService.download(f.fileName).catch((err) => toast.error(err?.message || "ดาวน์โหลดไม่สำเร็จ"))}
-                  title="ดาวน์โหลดไฟล์มาเก็บที่เครื่องนี้"
-                >
-                  ดาวน์โหลด
-                </Button>
-              )}
-              {f.fileName.endsWith(".dump") && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={verifying === f.fileName}
-                  onClick={() => handleVerify(f.fileName)}
-                >
-                  {verifying === f.fileName ? "กำลังตรวจ..." : "ตรวจสอบไฟล์"}
-                </Button>
-              )}
+              <div className="flex shrink-0 gap-2">
+                {f.fileName.endsWith(".dump") && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={verifying === f.fileName}
+                    onClick={() => handleVerify(f.fileName)}
+                  >
+                    {verifying === f.fileName ? "กำลังตรวจ..." : "ตรวจสอบไฟล์"}
+                  </Button>
+                )}
+                {role === "ADMIN" && (
+                  <Button variant="outline" size="sm" onClick={() => downloadFile(f.fileName)} title="ดาวน์โหลดไฟล์มาเก็บที่เครื่องนี้">
+                    ดาวน์โหลด
+                  </Button>
+                )}
+                {role === "ADMIN" && canRestore(f.fileName) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="border-amber-300 text-amber-800 hover:bg-amber-50"
+                    onClick={() => setRestoreSource({ fileName: f.fileName })}
+                    data-testid={`restore-${f.fileName}`}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 mr-1" /> กู้คืน
+                  </Button>
+                )}
+              </div>
             </div>
-          ))}
+            );
+          })}
         </div>
+        <RestoreDialog
+          source={restoreSource}
+          onClose={(changed) => {
+            setRestoreSource(null);
+            if (changed) void load();
+            else void fetchBackups();
+          }}
+        />
       </CardContent>
     </Card>
   );

@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Put, Body, Req, Res, Param, Query, UseGuards, BadRequestException } from '@nestjs/common';
 import { ServerControlService } from './server-control.service';
 import { ServerUpdateService } from './server-update.service';
+import { FullBackupService } from './full-backup.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles, RequirePermissions } from '../auth/roles.decorator';
@@ -11,7 +12,73 @@ export class ServerControlController {
   constructor(
     private readonly service: ServerControlService,
     private readonly updater: ServerUpdateService,
+    private readonly full: FullBackupService,
   ) {}
+
+  // ---- Full backup (database + photos + settings) and restore, docs/full-backup-restore.md ----
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MANAGER')
+  @Post('full-backup')
+  createFullBackup() {
+    return this.full.createFullBackup('manual');
+  }
+
+  /** Public on purpose: read while the backend restarts after a restore (the old login may no longer be valid). */
+  @Get('restore/status')
+  restoreStatus() {
+    const s = this.full.getStatus();
+    return { state: s.state, fileName: s.fileName, kind: s.kind, startedAt: s.startedAt, finishedAt: s.finishedAt, message: s.message, steps: s.steps, safetyBackup: s.safetyBackup, restarting: s.restarting };
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @Get('restore/inspect')
+  restoreInspect(@Query('file') file: string) {
+    return this.full.inspect(file);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @Post('restore/start')
+  restoreStart(@Req() req: any, @Body('fileName') fileName: string, @Body('password') password: string) {
+    return this.full.startRestore(fileName, password, req.user, !!this.updater.status().running);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @Post('restore/upload/start')
+  uploadStart(@Body('fileName') fileName: string, @Body('size') size: number) {
+    return this.full.startUpload(fileName, size);
+  }
+
+  /** One chunk (<= 8 MB, application/octet-stream) of a backup file sent from the browser. */
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @Put('restore/upload/:id')
+  uploadChunk(@Param('id') id: string, @Query('offset') offset: string, @Req() req: any) {
+    return this.full.writeChunk(id, Number(offset), req);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @Post('restore/upload/:id/finish')
+  uploadFinish(@Param('id') id: string) {
+    return this.full.finishUpload(id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @Post('backups/:fileName/download-link')
+  downloadLink(@Param('fileName') fileName: string) {
+    return this.full.downloadLink(fileName);
+  }
+
+  /** Download by a short-lived signed link (made by download-link above), straight to the browser's disk. */
+  @Get('backup-download')
+  downloadByTicket(@Query('t') ticket: string, @Res() res: any) {
+    const { file, name } = this.full.resolveDownload(ticket);
+    return res.download(file, name);
+  }
 
   // ---- Update the server from GitHub (store monitor page, ADMIN only) ----
   @UseGuards(JwtAuthGuard, RolesGuard)

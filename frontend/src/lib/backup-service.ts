@@ -110,6 +110,134 @@ export const backupService = {
   },
 };
 
+// ───── Full backup (database + photos + settings) and restore, docs/full-backup-restore.md ─────
+
+/** What kind of file a backup list entry is (decides its badge and which buttons it gets). */
+export type BackupKind = 'full' | 'before-restore' | 'uploaded' | 'database' | 'snapshot';
+
+export function backupKind(fileName: string): BackupKind {
+  if (fileName.startsWith('uploaded-')) return 'uploaded';
+  if (fileName.endsWith('-before-restore.purimbak')) return 'before-restore';
+  if (fileName.endsWith('.purimbak')) return 'full';
+  if (fileName.endsWith('.json')) return 'snapshot';
+  return 'database';
+}
+
+/** A file the server can restore from (.json snapshots cannot). */
+export function canRestore(fileName: string): boolean {
+  return /\.(purimbak|dump)$/.test(fileName);
+}
+
+export interface FullBackupSummary {
+  createdAt: string;
+  reason?: string;
+  appVersion?: string | null;
+  database?: string;
+  migrationCount?: number;
+  counts?: Record<string, number>;
+  lastSaleAt?: string | null;
+  photoCount?: number;
+  hasSettings?: boolean;
+}
+
+export interface RestoreInspect extends FullBackupSummary {
+  fileName: string;
+  kind: 'full' | 'database';
+  sizeBytes: number;
+  newerThanProgram: boolean;
+}
+
+export interface RestoreStep {
+  key: string;
+  label: string;
+  state: 'pending' | 'running' | 'done' | 'failed' | 'skipped';
+  message?: string;
+}
+
+export interface RestoreStatus {
+  state: 'idle' | 'running' | 'done' | 'failed';
+  fileName: string | null;
+  kind: 'full' | 'database' | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  message: string;
+  steps: RestoreStep[];
+  safetyBackup: string | null;
+  restarting: boolean;
+}
+
+export const fullBackupService = {
+  async create(): Promise<{ fileName: string; sizeBytes: number; manifest: FullBackupSummary; offsite?: { ok: boolean; dir: string | null; message?: string } }> {
+    return apiFetch('/server-control/full-backup', { method: 'POST' });
+  },
+
+  async inspect(fileName: string): Promise<RestoreInspect> {
+    return apiFetch<RestoreInspect>(`/server-control/restore/inspect?file=${encodeURIComponent(fileName)}`);
+  },
+
+  /** Restore status; null while the server cannot answer (it restarts at the end of a restore). */
+  async status(): Promise<RestoreStatus | null> {
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/server-control/restore/status`, { cache: 'no-store' });
+      if (!res.ok) return null;
+      return (await res.json()) as RestoreStatus;
+    } catch {
+      return null;
+    }
+  },
+
+  async start(fileName: string, password: string): Promise<{ started: boolean }> {
+    return apiFetch('/server-control/restore/start', { method: 'POST', body: JSON.stringify({ fileName, password }) });
+  },
+
+  /**
+   * Send a backup file from this computer to the server in 8 MB pieces (the web server forwards at most
+   * 10 MB per request); returns the name the server stored it under.
+   */
+  async upload(file: File, onProgress: (sent: number, total: number) => void): Promise<string> {
+    const start = await apiFetch<{ uploadId: string; chunkSize: number }>('/server-control/restore/upload/start', {
+      method: 'POST',
+      body: JSON.stringify({ fileName: file.name, size: file.size }),
+    });
+    const size = start.chunkSize || 8 * 1024 * 1024;
+    let offset = 0;
+    onProgress(0, file.size);
+    while (offset < file.size) {
+      const piece = file.slice(offset, offset + size);
+      let tries = 0;
+      for (;;) {
+        const res = await fetch(`${getApiBaseUrl()}/server-control/restore/upload/${start.uploadId}?offset=${offset}`, {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${getAuthToken() || ''}`, 'Content-Type': 'application/octet-stream' },
+          body: piece,
+        }).catch(() => null);
+        if (res?.ok) break;
+        if (res && res.status < 500) {
+          const body = await res.json().catch(() => null);
+          throw new Error(body?.message || `อัปโหลดไม่สำเร็จ (HTTP ${res.status})`);
+        }
+        if (++tries >= 3) throw new Error('อัปโหลดไม่สำเร็จ — ตรวจการเชื่อมต่อกับเครื่องแม่แล้วลองใหม่');
+        await new Promise((r) => setTimeout(r, 1000 * tries));
+      }
+      offset += piece.size;
+      onProgress(offset, file.size);
+    }
+    const fin = await apiFetch<{ fileName: string }>(`/server-control/restore/upload/${start.uploadId}/finish`, { method: 'POST' });
+    return fin.fileName;
+  },
+
+  /** Download through a short-lived link: the browser saves straight to disk (big files never sit in memory). */
+  async download(fileName: string): Promise<void> {
+    const { url } = await apiFetch<{ url: string }>(`/server-control/backups/${encodeURIComponent(fileName)}/download-link`, { method: 'POST' });
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  },
+};
+
 export function describeBackupError(err: unknown): string {
   const status = (err as { status?: number })?.status;
   if (status === 401) return 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่';

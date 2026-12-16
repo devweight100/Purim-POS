@@ -31,6 +31,7 @@ import { OnlineShopModule } from './online-shop/online-shop.module';
 import { QuotationsModule } from './quotations/quotations.module';
 import { ExportsModule } from './exports/exports.module';
 import { publicExposureMiddleware } from './online-shop/public-exposure';
+import { maintenanceMiddleware } from './server-control/maintenance';
 
 @Module({
   imports: [
@@ -66,9 +67,12 @@ import { publicExposureMiddleware } from './online-shop/public-exposure';
   providers: [AppService, { provide: APP_INTERCEPTOR, useClass: QtyResponseInterceptor }],
 })
 export class AppModule implements NestModule {
-  /** Requests that came through the Cloudflare Tunnel reach only /api/public/shop/* (docs/online-shop.md). */
+  /**
+   * Requests that came through the Cloudflare Tunnel reach only /api/public/shop/* (docs/online-shop.md);
+   * while a restore runs every other API request answers 503 (docs/full-backup-restore.md).
+   */
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(publicExposureMiddleware).forRoutes('*');
+    consumer.apply(publicExposureMiddleware, maintenanceMiddleware).forRoutes('*');
   }
 }
 

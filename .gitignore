@@ -5,6 +5,9 @@ yarn-debug.log*
 yarn-error.log*
 backend/backups/
 backend/uploads/
+# left by a restore (docs/full-backup-restore.md)
+backend/uploads-before-restore/
+backend/.env.before-restore
 audit/screenshots/
 pnpm-debug.log*
 

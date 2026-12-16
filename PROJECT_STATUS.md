@@ -597,6 +597,23 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   steps: both lines ticked by scans, complete notice + fireworks, over notice, Esc closes only the notice)); Playwright
   full suite 258 passed / 3 skipped (fresh DB).
 
+## 2026-12-16 Full backup + restore buttons (move the server PC / lost data) (docs/full-backup-restore.md)
+
+- Owner: a button that backs up ALL data and a restore button, for lost data or moving the server PC; everything must
+  come back.
+- ตั้งค่า > ระบบ > สำรองข้อมูล: **สำรองข้อมูลทั้งหมด** = one `.purimbak` (tar: pg_dump + uploads + .env + .jwt-secret +
+  manifest with SHA-256), downloaded through a signed 5-minute link; **กู้คืนจากไฟล์...** (chunked upload, 8 MB, below
+  Next's 10 MB proxy body limit) and **กู้คืน** on each listed file (.purimbak = everything, .dump = database only).
+- Restore never overwrites in place: checks the file, maintenance mode (503 on /api), full backup of the current
+  state, pg_restore into `<db>_restore_tmp`, rename swap (old kept as `<db>_before_restore`), migrate an older backup,
+  photos/.env/key, audit `DATA_RESTORE`, backend exits and the launcher restarts it (`PURIM_LAUNCHER=1`). A backup from
+  a newer program is refused; any failure before/at the swap leaves the data as it was.
+- Daily `.dump` backup and verify now use the async `pg-tools.ts` helper (no blocking spawnSync / 60 s limit); CI runs
+  the backup tests with the runner's client tools (`PG_TOOLS=local`).
+- No migration, no desktop change. `Installer/Server/setup/purim-server.js` sets `PURIM_LAUNCHER=1` (server update).
+- Verified: backend tsc + jest 277 + e2e 212 (incl. new full-backup suite 11); frontend tsc + eslint 0 errors +
+  vitest 594 + next build + Playwright spec 74.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

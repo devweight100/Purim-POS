@@ -278,6 +278,8 @@ async function main() {
 
   startService('backend', backendDir, [backendMain], {
     NODE_ENV: 'production',
+    // the backend may exit on purpose (after a restore, docs/full-backup-restore.md): it is started again here
+    PURIM_LAUNCHER: '1',
     PORT: String(BACK_PORT),
     TZ: process.env.TZ || 'Asia/Bangkok',
   });

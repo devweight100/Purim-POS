@@ -4,7 +4,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import * as os from 'os';
 import * as fs from 'fs';
 import * as path from 'path';
-import { spawnSync, spawn } from 'child_process';
+import { maintenance } from './maintenance';
+import { runPg } from './pg-tools';
 
 export interface LiveCartItem {
   productId: string;
@@ -118,7 +119,7 @@ export class ServerControlService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  private getBackupsDir(): string {
+  getBackupsDir(): string {
     const cwd = process.cwd();
     const candidateInBackend = path.join(cwd, 'backend', 'backups');
     if (fs.existsSync(path.join(cwd, 'backend', 'prisma'))) {
@@ -156,7 +157,7 @@ export class ServerControlService {
     const files: BackupFileInfo[] = [];
 
     for (const entry of entries) {
-      if (!entry.isFile() || entry.name.startsWith('.')) continue;
+      if (!entry.isFile() || entry.name.startsWith('.') || entry.name.endsWith('.part')) continue;
       const fullPath = path.join(backupsDir, entry.name);
       try {
         const stat = await fs.promises.stat(fullPath);
@@ -224,7 +225,7 @@ export class ServerControlService {
   }
 
   /** Folder for off-machine copies: store setting first, then BACKUP_OFFSITE_DIR. */
-  private async getOffsiteDir(): Promise<string | null> {
+  async getOffsiteDir(): Promise<string | null> {
     try {
       const settings = await this.prisma.storeSettings.findFirst({ select: { backupOffsiteDir: true } });
       return settings?.backupOffsiteDir?.trim() || process.env.BACKUP_OFFSITE_DIR?.trim() || null;
@@ -233,7 +234,7 @@ export class ServerControlService {
     }
   }
 
-  private async checkWritableDir(dir: string) {
+  async checkWritableDir(dir: string) {
     if (!path.isAbsolute(dir)) throw new Error('ต้องเป็นตำแหน่งโฟลเดอร์เต็ม เช่น D:\\PurimBackup หรือ C:\\Users\\...\\OneDrive\\PurimBackup');
     await fs.promises.mkdir(dir, { recursive: true });
     const probe = path.join(dir, `.purim-write-test-${Date.now()}`);
@@ -306,33 +307,15 @@ export class ServerControlService {
     if (!safeName.endsWith('.dump')) {
       return { ok: false, fileName: safeName, sizeBytes, checkedAt, message: 'unsupported file type' };
     }
-    const { containerName } = this.getDbConfig();
-    const result = await new Promise<BackupVerifyResult>((resolve) => {
-      const child = spawn('docker', ['exec', '-i', containerName, 'pg_restore', '--list'], {
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
-      let stdout = 0;
-      let stderr = '';
-      const timer = setTimeout(() => child.kill(), 60000);
-      child.stdout.on('data', (d) => (stdout += d.length));
-      child.stderr.on('data', (d) => (stderr += d.toString()));
-      child.on('error', (e) => {
-        clearTimeout(timer);
-        resolve({ ok: false, fileName: safeName, sizeBytes, checkedAt, message: e.message });
-      });
-      child.on('close', (code) => {
-        clearTimeout(timer);
-        resolve({
-          ok: code === 0 && stdout > 0,
-          fileName: safeName,
-          sizeBytes,
-          checkedAt,
-          message: code === 0 ? undefined : stderr.trim().slice(0, 300) || `exit ${code}`,
-        });
-      });
-      child.stdin.on('error', () => undefined);
-      fs.createReadStream(fullPath).pipe(child.stdin);
-    });
+    // pg_restore --list reads the whole archive: a damaged or cut-off file fails here
+    const r = await runPg('pg_restore', ['--list'], { stdinFile: fullPath, timeoutMs: 10 * 60 * 1000 });
+    const result: BackupVerifyResult = {
+      ok: r.code === 0 && r.stdout.length > 0,
+      fileName: safeName,
+      sizeBytes,
+      checkedAt,
+      message: r.code === 0 ? undefined : r.stderr.trim().slice(0, 300) || `exit ${r.code}`,
+    };
     return result;
   }
 
@@ -395,6 +378,10 @@ export class ServerControlService {
 
   /** Called by BackupScheduler. Backup, then retention (retention runs only if backup verified OK). */
   async runScheduledBackup() {
+    if (maintenance.active) {
+      this.logger.warn('Auto backup skipped: a restore is running');
+      return;
+    }
     try {
       const res = await this.createBackup('auto');
       if (res.verify.ok) await this.applyRetention();
@@ -417,7 +404,7 @@ export class ServerControlService {
 
   private async createBackupRaw() {
     const backupsDir = this.getBackupsDir();
-    const { containerName, dbUser, dbName } = this.getDbConfig();
+    const { dbName } = this.getDbConfig();
 
     const now = new Date();
     const pad = (n: number, len = 2) => String(n).padStart(len, '0');
@@ -430,19 +417,10 @@ export class ServerControlService {
 
     let dockerSucceeded = false;
     try {
-      const fd = fs.openSync(dumpFilePath, 'w');
-      try {
-        const result = spawnSync(
-          'docker',
-          ['exec', containerName, 'pg_dump', '-U', dbUser, '-d', dbName, '-Fc'],
-          { stdio: ['ignore', fd, 'pipe'], timeout: 60000 }
-        );
-        if (result.status === 0) {
-          dockerSucceeded = true;
-        }
-      } finally {
-        fs.closeSync(fd);
-      }
+      // pg_dump inside the database container (or the local tools with PG_TOOLS=local); async, so the server
+      // keeps answering while a big database is written
+      const result = await runPg('pg_dump', ['-d', dbName, '-Fc'], { stdoutFile: dumpFilePath, timeoutMs: 30 * 60 * 1000 });
+      if (result.code === 0) dockerSucceeded = true;
 
       if (dockerSucceeded && fs.existsSync(dumpFilePath)) {
         const stat = fs.statSync(dumpFilePath);
