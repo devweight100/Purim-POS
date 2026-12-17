@@ -56,8 +56,15 @@ test('the rainbow P at every size, also with a shop logo set; other sizes are re
   await page.goto(`${FRONTEND_URL}/login`);
   await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', /\/app-icon\/180/);
   await expect(page.locator('link[rel="icon"][href*="/app-icon/32"]')).toHaveCount(1);
+  // exactly one manifest link, fetched WITH cookies: on the staff host (Cloudflare Access) a manifest fetched without
+  // them goes to the Access login, and the phone gets no icon and no standalone app
+  await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('crossorigin', 'use-credentials');
   const manifestHref = await page.locator('link[rel="manifest"]').getAttribute('href');
-  const manifest = await (await fetch(new URL(manifestHref || '/manifest.webmanifest', FRONTEND_URL))).json();
+  const manifestRes = await fetch(new URL(manifestHref || '/manifest.webmanifest', FRONTEND_URL));
+  expect(manifestRes.headers.get('content-type')).toContain('application/manifest+json');
+  const manifest = await manifestRes.json();
+  expect(manifest).toMatchObject({ display: 'standalone', start_url: '/pos', short_name: 'ปุริม POS' });
   expect((manifest.icons as { src: string }[]).map((i) => i.src)).toEqual(['/app-icon/192', '/app-icon/512', '/app-icon/192', '/app-icon/512']);
 
   // the online shop: /icon.svg (its tunnel serves it, not /app-icon), which is the same P now

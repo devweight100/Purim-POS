@@ -42,6 +42,9 @@ export default function RootLayout({
       <head>
         {/* back-office area marker for the first paint (lib/ui-area.ts; blue + larger type, POS / shop untouched) */}
         <script dangerouslySetInnerHTML={{ __html: uiAreaBootScript() }} />
+        {/* with cookies: on the staff host (Cloudflare Access) a manifest fetched without them never loads, so a phone
+            gets no rainbow "P" and no standalone app (app/manifest.webmanifest/route.ts, docs/app-icon.md) */}
+        <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
       </head>
       <body
         className={`${inter.variable} ${sarabun.variable} font-sans antialiased min-h-dvh bg-background text-foreground flex flex-col`}

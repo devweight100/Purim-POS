@@ -643,6 +643,20 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   is passed up; blur puts back 1 when empty / 0. Same box in the cart. No visible change, no migration, no desktop change.
 - Verified: frontend tsc + eslint 0 errors + vitest 596 + next build + Playwright specs 14 + 15 (new typing steps).
 
+## 2026-12-17 Phone home-screen app on pos.<domain>: manifest fetched with the Access cookie (docs/app-icon.md)
+
+- Owner: the phone shortcut has no rainbow "P" and opens in the browser, not as an app.
+- Root cause: Next renders the `app/manifest.ts` link without `crossorigin` (it adds `use-credentials` only on Vercel
+  previews), so browsers fetch the manifest WITHOUT cookies. On the staff host (Cloudflare Access) that request goes
+  to the Access login, the phone never reads the manifest: no icon from it, no `display: standalone`.
+- Fix: the manifest moved to a route handler `app/manifest.webmanifest/route.ts` (same URL and content, from
+  `lib/app-manifest.ts`), linked once in the root layout with `crossOrigin="use-credentials"`. No exposure change
+  (the staff host still needs the Access JWT for it), no migration, no desktop change.
+- Owner step after the server update: delete the old shortcut, open https://pos.<domain> and add it again
+  (Android Chrome "ติดตั้งแอป", iPhone Safari "เพิ่มไปยังหน้าจอโฮม").
+- Verified: frontend tsc + eslint 0 errors + vitest 613 + next build + Playwright full suite 264 passed / 4 skipped, incl. 66 (one manifest link with
+  `crossorigin="use-credentials"`, manifest content type and `standalone`) and 57.
+
 ## Production Readiness Work In Progress
 
 ### Product Data
