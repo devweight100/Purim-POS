@@ -1,5 +1,6 @@
 "use client";
 
+import { useVisibleLevels } from '@/lib/use-level-count';
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, ChevronsUpDown } from "lucide-react";
 import { useRowNav } from "@/lib/use-row-nav";
@@ -82,7 +83,8 @@ export function ProductTable({ data, f, sel, onEdit, actions }: {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const layout = productColumns(tableWidth, { showCost, force45 });
+  const shownLevels = useVisibleLevels();
+  const layout = productColumns(tableWidth, { showCost, force45, maxLevels: shownLevels.length });
   const nav = useRowNav(paginatedList.length, (i) => onEdit(paginatedList[i]));
   const cols = 5 + (layout.showCategory ? 1 : 0) + (showCost ? 1 : 0) + layout.levels.length;
 
@@ -93,7 +95,7 @@ export function ProductTable({ data, f, sel, onEdit, actions }: {
         {layout.canForce && (
           <div className="inline-flex items-center gap-2 font-semibold text-slate-600">
             <Checkbox id="products-show-prices-45" checked={force45} onCheckedChange={changeForce45} />
-            <label htmlFor="products-show-prices-45" className="cursor-pointer">แสดงราคา 4–5</label>
+            <label htmlFor="products-show-prices-45" className="cursor-pointer">{shownLevels.length > 4 ? "แสดงราคา 4–5" : "แสดงราคา 4"}</label>
           </div>
         )}
       </div>

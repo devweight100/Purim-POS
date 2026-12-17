@@ -179,11 +179,17 @@ export function normalizeBarcodeCode(value: unknown): string {
   return `${sign}${digits.slice(0, decimalIndex)}.${digits.slice(decimalIndex)}`.replace(/\.?0+$/, '');
 }
 
-/** Split comma / semicolon / newline barcode text (or array) into unique normalized barcode strings. */
+/** Characters that separate several barcodes typed / pasted into one cell or field. */
+export const BARCODE_LIST_SEPARATOR = /[,;\n]+/;
+
+/**
+ * Split comma / semicolon / newline barcode text (or an array of such texts) into unique normalized barcode
+ * strings. Each array element is split too: ["111, 222", "333"] -> ["111", "222", "333"] (a joined text must
+ * never be kept as one code: docs/product-supplier-excel.md, "One barcode per row").
+ */
 export function splitBarcodeList(value: unknown): string[] {
-  const parts: unknown[] = Array.isArray(value)
-    ? value
-    : String(value ?? '').split(/[,;\n]+/);
+  const split = (v: unknown): unknown[] => (typeof v === 'string' ? v.split(BARCODE_LIST_SEPARATOR) : [v]);
+  const parts: unknown[] = Array.isArray(value) ? value.flatMap(split) : split(String(value ?? ''));
   const seen = new Set<string>();
   const out: string[] = [];
   for (const part of parts) {

@@ -1,5 +1,6 @@
 'use client';
 
+import { useVisibleLevels } from '@/lib/use-level-count';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Globe, ExternalLink } from 'lucide-react';
@@ -34,6 +35,7 @@ interface AdminConfig {
  * access token (write-only: typed here, stored on the server, never shown again), public address for links.
  */
 export function OnlineShopSettings() {
+  const shownLevels = useVisibleLevels();
   const [c, setC] = useState<AdminConfig | null>(null);
   const [token, setToken] = useState('');
   const [saving, setSaving] = useState(false);
@@ -128,7 +130,7 @@ export function OnlineShopSettings() {
           <fieldset className="space-y-2">
             <legend className="font-semibold">ชื่อราคาที่ลูกค้าเห็น (ลูกค้าทั่วไปเห็นราคาระดับ 1 สมาชิกที่ผูก LINE เห็นราคาระดับของตัวเอง)</legend>
             <div className="grid gap-2 sm:grid-cols-5">
-              {PRICE_LEVELS.map((l) => (
+              {PRICE_LEVELS.filter((l) => l <= shownLevels.length).map((l) => (
                 <label key={l} className="space-y-1">
                   <span className="text-xs text-slate-600">ระดับ {l}</span>
                   <Input value={c.levelNames[l]} onChange={(e) => setC({ ...c, levelNames: { ...c.levelNames, [l]: e.target.value } })} />

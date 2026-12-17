@@ -1,4 +1,5 @@
 'use client';
+import { useVisibleLevels } from '@/lib/use-level-count';
 import { formatListDateTime } from '@/lib/utils';
 
 import { useCallback, useEffect, useState } from 'react';
@@ -35,6 +36,7 @@ export function LinkRequests({ onChanged }: { onChanged: () => void }) {
   const [status, setStatus] = useState<'PENDING' | 'APPROVED' | 'REJECTED'>('PENDING');
   const [rows, setRows] = useState<Req[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const shownLevels = useVisibleLevels();
   const [newMember, setNewMember] = useState<Record<string, { name: string; level: number; fee: string }>>({});
 
   const load = useCallback(async () => {
@@ -113,7 +115,7 @@ export function LinkRequests({ onChanged }: { onChanged: () => void }) {
                     <label className="text-xs font-semibold">
                       ระดับราคา
                       <select className="block h-10 rounded-lg border border-slate-300 bg-white px-2 text-sm" value={nm.level} onChange={(e) => setNewMember({ ...newMember, [r.id]: { ...nm, level: Number(e.target.value) } })}>
-                        {PRICE_LEVELS.map((l) => (
+                        {PRICE_LEVELS.filter((l) => l <= shownLevels.length).map((l) => (
                           <option key={l} value={l}>{l} — {DEFAULT_LEVEL_NAMES[l]}</option>
                         ))}
                       </select>

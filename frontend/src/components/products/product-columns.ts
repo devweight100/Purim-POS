@@ -28,17 +28,22 @@ export interface ProductColumns {
   tight: boolean;
 }
 
-export function productColumns(tableWidth: number, opts: { showCost: boolean; force45: boolean }): ProductColumns {
+/**
+ * `maxLevels`: how many price levels the shop uses (setting, default 5; owner 2026-12-17). With 3 or fewer every level
+ * is a column and there is no "แสดงราคา 4–5" switch; the columns of hidden levels are not drawn at all.
+ */
+export function productColumns(tableWidth: number, opts: { showCost: boolean; force45: boolean; maxLevels?: number }): ProductColumns {
+  const max = Math.max(1, Math.min(5, opts.maxLevels ?? 5));
   const w = tableWidth > 0 ? tableWidth : 1000;
   const showCategory = w >= CATEGORY_TABLE;
   const wide = w >= WIDE_TABLE;
   const categoryWidth = wide ? COL.categoryWide : COL.category;
   const fixed = COL.select + COL.expand + COL.stock + COL.edit + (opts.showCost ? COL.cost : 0) + (showCategory ? categoryWidth : 0);
   const priceWidth = wide ? 96 : 80;
-  const auto = Math.max(3, Math.min(5, Math.floor((w - fixed - NAME_MIN) / priceWidth)));
-  const canForce = auto < 5;
+  const auto = Math.min(max, Math.max(3, Math.min(5, Math.floor((w - fixed - NAME_MIN) / priceWidth))));
+  const canForce = auto < max;
   if (canForce && opts.force45) {
-    return { levels: [1, 2, 3, 4, 5], priceWidth: 68, showCategory, categoryWidth, canForce, tight: true };
+    return { levels: Array.from({ length: max }, (_, i) => i + 1), priceWidth: 68, showCategory, categoryWidth, canForce, tight: true };
   }
   return { levels: Array.from({ length: auto }, (_, i) => i + 1), priceWidth, showCategory, categoryWidth, canForce, tight: false };
 }

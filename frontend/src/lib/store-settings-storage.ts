@@ -4,7 +4,7 @@ import { setShopLoyaltyConfig } from './loyalty-rates';
 import type { ApiStoreSettings } from './types';
 import { normalizeReceiptOptions, type ReceiptOptions } from '@shared/receipt-options';
 import { normDocNameMode, type DocNameMode } from '@shared/product-names';
-import { levelNames, normalizeLevel, type PriceLevel } from '@shared/price-level';
+import { levelNames, normalizeLevel, normalizeLevelCount, type PriceLevel } from '@shared/price-level';
 
 export interface StoreSettings {
   storeName: string;
@@ -45,6 +45,8 @@ export interface StoreSettings {
   levelNames?: Record<PriceLevel, string>;
   /** price levels the shop uses (some product has a price at it); 1 always */
   usedLevels?: PriceLevel[];
+  /** how many price levels the screens show (ตั้งค่า > การขายและใบเสร็จ), 1-5, default 5 */
+  priceLevelCount?: number;
 }
 
 /**
@@ -106,6 +108,7 @@ function normalizeStoreSettings(settings: Partial<StoreSettings> | ApiStoreSetti
     posPickMemberAfterSale: settings?.posPickMemberAfterSale === true,
     posChangeScreenSeconds: normalizeChangeScreenSeconds(settings?.posChangeScreenSeconds),
     levelNames: levelNames(settings?.levelNames),
+    priceLevelCount: normalizeLevelCount(settings?.priceLevelCount),
     usedLevels: Array.isArray(settings?.usedLevels)
       ? [...new Set([1, ...settings.usedLevels.map((l: unknown) => normalizeLevel(l))])].sort() as PriceLevel[]
       : [1, 2, 3],

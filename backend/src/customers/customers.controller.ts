@@ -7,7 +7,7 @@ import { Roles, RequirePermissions } from '../auth/roles.decorator';
 import { customerPageIds, parseCustomerPageQuery } from './customer-list';
 import { commitImport, planImport } from './member-import';
 import { parseDeliveryFee } from '../../../shared/src/online-shop';
-import { normalizeLevel } from '../../../shared/src/price-level';
+import { normalizeLevel, normalizeLevelCount } from '../../../shared/src/price-level';
 import { userHasPermission } from '../auth/permissions';
 import { CHANGE_LOG_KEEP_MS, cursorUsable, decodeCursor, encodeCursor } from '../products/product-catalog';
 
@@ -126,7 +126,9 @@ export class CustomersController {
     const level = normalizeLevel(details.priceLevel);
     details.priceLevel = level;
     if (level <= 1 || level === normalizeLevel(currentLevel)) return;
-    const s = await this.prisma.storeSettings.findFirst({ select: { walkInLevelNeedsDiscount: true } });
+    const s = await this.prisma.storeSettings.findFirst({ select: { walkInLevelNeedsDiscount: true, priceLevelCount: true } });
+    const count = normalizeLevelCount(s?.priceLevelCount);
+    if (level > count) throw new BadRequestException(`ร้านใช้ราคา ${count} ระดับ ตั้งสมาชิกเป็นระดับ ${level} ไม่ได้ (ตั้งค่า > การขายและใบเสร็จ > จำนวนระดับราคา)`);
     if (s?.walkInLevelNeedsDiscount && !userHasPermission(user, 'POS_DISCOUNT')) {
       throw new ForbiddenException('ตั้งระดับราคา 2-5 ให้สมาชิกต้องมีสิทธิ์ให้ส่วนลด (ตั้งค่า > การขายและใบเสร็จ)');
     }

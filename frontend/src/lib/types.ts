@@ -1527,6 +1527,7 @@ export interface ApiStoreSettings {
   levelNames?: Record<string, string>;
   /** levels some active product has a price at (1 always) */
   usedLevels?: number[];
+  priceLevelCount?: number;
 }
 
 /** store_settings.loyalty_config (see customer-service LoyaltySystemConfig) */

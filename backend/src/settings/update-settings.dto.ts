@@ -123,6 +123,13 @@ export class UpdateSettingsDto {
   @Max(POS_CHANGE_SCREEN_MAX_SECONDS, { message: 'เวลาแสดงหน้าต่างเงินทอนต้องอยู่ระหว่าง 0-120 วินาที' })
   posChangeScreenSeconds?: number;
 
+  /** How many price levels the screens show (1-5; shared/src/price-level.ts visibleLevels). */
+  @ValidateIf((o) => o.priceLevelCount !== undefined)
+  @IsInt({ message: 'จำนวนระดับราคาต้องเป็นตัวเลข 1-5' })
+  @Min(1, { message: 'จำนวนระดับราคาต้องอยู่ระหว่าง 1-5' })
+  @Max(5, { message: 'จำนวนระดับราคาต้องอยู่ระหว่าง 1-5' })
+  priceLevelCount?: number;
+
   /** What slips / A4 documents show ({ slip: { showAddress: false, ... }, a4: {...} }); null = defaults. */
   @ValidateIf((o) => o.receiptOptions !== undefined)
   @ValidateBy({
@@ -144,5 +151,5 @@ export const SETTINGS_FIELDS = [
   'storeName', 'branchName', 'storePhone', 'storeAddress', 'storeEmail', 'logoUrl', 'qrImageUrl', 'qrLabel',
   'taxId', 'receiptHeader', 'receiptFooter', 'vatRate', 'vatEnabled', 'pointsPerBaht', 'pointValue',
   'lowStockThreshold', 'allowDecimalQty', 'cashMovementApprovalLimit', 'loyaltyConfig',
-  'receiptOptions', 'supplierDocNameMode', 'posAskCustomerAtStart', 'walkInLevelNeedsDiscount', 'posPickMemberAfterSale', 'posChangeScreenSeconds', 'dashboardDueDays',
+  'receiptOptions', 'supplierDocNameMode', 'posAskCustomerAtStart', 'walkInLevelNeedsDiscount', 'posPickMemberAfterSale', 'posChangeScreenSeconds', 'priceLevelCount', 'dashboardDueDays',
 ] as const;

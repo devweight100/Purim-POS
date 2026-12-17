@@ -44,6 +44,14 @@ const TYPE_SQL = `CASE WHEN cu.profile->>'type' = 'COMPANY' THEN 'COMPANY' ELSE 
 const CREDIT_SQL = NUM(`cu.profile->>'creditLimit'`);
 const LEVEL_SQL = `CASE WHEN cu.profile->>'priceLevel' IN ('1','2','3','4','5') THEN (cu.profile->>'priceLevel')::int ELSE 1 END`;
 
+/** Members whose price level is above `count` (the setting "how many price levels"), per level. */
+export async function membersAboveLevel(db: { $queryRaw: (...a: any[]) => Promise<any> }, count: number): Promise<{ level: number; count: number }[]> {
+  const rows: { level: number; n: number }[] = await db.$queryRaw`
+    SELECT ${Prisma.raw(LEVEL_SQL)} AS level, count(*)::int AS n FROM customers cu
+    WHERE ${Prisma.raw(LEVEL_SQL)} > ${count} GROUP BY 1 ORDER BY 1`;
+  return rows.map((r) => ({ level: Number(r.level), count: Number(r.n) }));
+}
+
 /**
  * Ids of one page (creation order), the filtered count, the cards over every customer and the next free
  * CUST-#### code. `listIndex` = position in the whole list (the screens' fallback code for rows without one).

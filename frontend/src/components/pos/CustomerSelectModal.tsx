@@ -1,5 +1,6 @@
 'use client';
 
+import { loadStoreSettings } from '@/lib/store-settings-storage';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -520,7 +521,7 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, st
                   onChange={(e) => setQuickPriceLevel(Number(e.target.value))}
                   className="w-full h-11 rounded-xl border border-slate-300 bg-white px-3 font-bold text-slate-800 text-sm outline-none"
                 >
-                  {([1, 2, 3, 4, 5] as PriceLevel[]).map((l) => (
+                  {([1, 2, 3, 4, 5] as PriceLevel[]).filter((l) => l <= (loadStoreSettings().priceLevelCount ?? 5)).map((l) => (
                     <option key={l} value={l}>ราคา {l} · {levels.names[l]}</option>
                   ))}
                 </select>

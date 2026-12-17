@@ -32,6 +32,7 @@ import {
   PriceLevel,
   shopUnits,
 } from '../../../shared/src/online-shop';
+import { normalizeLevelCount } from '../../../shared/src/price-level';
 import { buildPromptPayPayload, isValidPromptPayAmount, maskPromptPayId, normalizePromptPayId, PromptPayIdType } from '../../../shared/src/promptpay';
 import { round2 } from '../../../shared/src/money';
 import { parseShopCatalogQuery, SHOP_CATALOG_LIMITS } from '../../../shared/src/shop-catalog';
@@ -1302,6 +1303,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
         const taken = await tx.customer.findFirst({ where: { phone: r.phone } });
         if (taken) throw new ConflictException('เบอร์นี้มีลูกค้าอยู่แล้ว ให้เลือกลูกค้าคนนั้นแทน');
         const level = normalizeLevel(body.createCustomer.priceLevel);
+        const count = normalizeLevelCount((await tx.storeSettings.findFirst({ select: { priceLevelCount: true } }))?.priceLevelCount);
+        if (level > count) throw new BadRequestException(`ร้านใช้ราคา ${count} ระดับ ตั้งสมาชิกเป็นระดับ ${level} ไม่ได้`);
         const fee = parseDeliveryFee(body.createCustomer.deliveryFee);
         if (!fee.ok) throw new BadRequestException(fee.error);
         customerId = (await tx.customer.create({ data: { name, phone: r.phone, profile: { priceLevel: level, ...(fee.value !== null ? { deliveryFee: fee.value } : {}) } } })).id;

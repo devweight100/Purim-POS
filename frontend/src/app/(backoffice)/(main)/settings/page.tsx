@@ -922,6 +922,25 @@ export default function SettingsPage() {
                   หน้าต่าง &quot;ชำระเงินสำเร็จ&quot; ที่แสดงเงินทอนจะปิดเองเมื่อครบเวลานี้ · ปิดก่อนได้ด้วย Enter / Esc หรือสแกนสินค้าบิลถัดไป · มีผลกับทุกเครื่องหลังกดบันทึก
                 </p>
               </div>
+              {/* How many price levels the screens show (owner 2026-12-17: "ใช้จริงแค่ 3 ระดับ กินพื้นที่ตาราง") */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
+                <label htmlFor="price-level-count" className="block text-sm font-semibold text-slate-900">จำนวนระดับราคาที่ใช้</label>
+                <select
+                  id="price-level-count"
+                  data-testid="price-level-count"
+                  value={String(settings.priceLevelCount ?? 5)}
+                  onChange={(e) => setSettings({ ...settings, priceLevelCount: Number(e.target.value) })}
+                  className="h-10 w-full max-w-sm rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                >
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>{n === 1 ? '1 ระดับ (ราคา 1 อย่างเดียว)' : `${n} ระดับ (ราคา 1–${n})`}</option>
+                  ))}
+                </select>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  ระดับที่เกินจะซ่อนจากตารางสินค้า ฟอร์มสินค้า หน่วยบรรจุ หน้าขาย และหน้าสมาชิก · ราคาที่กรอกไว้แล้วไม่ถูกลบ (เพิ่มกลับเมื่อไหร่ก็เห็นเหมือนเดิม)
+                  · ลดได้เมื่อไม่มีสมาชิกอยู่ในระดับที่จะซ่อน · มีผลกับทุกเครื่องหลังกดบันทึก
+                </p>
+              </div>
               {/* Who may sell a walk-in bill at ราคา 2-5 */}
               <div className={`rounded-xl border p-3.5 space-y-1.5 ${settings.walkInLevelNeedsDiscount ? 'border-amber-300 bg-amber-50/60' : 'border-slate-200 bg-slate-50'}`}>
                 <label className="flex items-start gap-3 cursor-pointer">
