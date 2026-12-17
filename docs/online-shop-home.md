@@ -43,6 +43,11 @@ button. The sheet shows:
   members.
 - Unit chips (when there are several units), the − / + quantity, and "เพิ่มลงตะกร้า (2 แพ็ค)". A unit that is out of stock
   says "{unit}นี้หมด" and the button is greyed out.
+- The quantity box (`QtyStepper`, also in the cart) is a text field with the numeric keypad. While typing it keeps exactly
+  what was typed (empty / "0" too) and passes up only a valid 1..9999; leaving the box puts back a valid number
+  (empty / 0 = 1). Root cause of "พิมพ์ 8 แล้ว 4 กลายเป็น 48" (2026-12-16): the old `type="number"` box forced an empty
+  value straight back to 1, React rewrote the field under the cursor and the browser moved the cursor (to the start on
+  phones; on desktop the result was 184).
 - It closes with ✕, Esc (from anywhere on the page), a tap outside, or the phone's back gesture. Opening it adds one
   history entry. The zoom viewer on top adds its own, so back closes the viewer first, then the sheet. Focus returns to
   where it was.

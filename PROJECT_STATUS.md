@@ -634,6 +634,15 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Verified: frontend tsc + eslint 0 errors + vitest 611 + next build + Playwright full suite 264 passed (4 skipped),
   new spec 75 with a fake camera (5); POS screens 1366x768 / 1920x1080 / 1093x614: 0 px horizontal scroll.
 
+## 2026-12-16 Online shop quantity box keeps the digits in order (docs/online-shop-home.md)
+
+- Owner: on the product sheet, typing 8 then 4 in the quantity gave 48 (the cursor did not follow).
+- Root cause: `QtyStepper` (`components/shop/ProductCard.tsx`) was a `type="number"` box that forced an empty value
+  back to 1 at once, so React rewrote the field under the cursor and the browser moved the cursor.
+- Fix: text field with `inputMode="numeric"`, a local draft while typing (digits only, max 4), only a valid 1..9999
+  is passed up; blur puts back 1 when empty / 0. Same box in the cart. No visible change, no migration, no desktop change.
+- Verified: frontend tsc + eslint 0 errors + vitest 596 + next build + Playwright specs 14 + 15 (new typing steps).
+
 ## Production Readiness Work In Progress
 
 ### Product Data

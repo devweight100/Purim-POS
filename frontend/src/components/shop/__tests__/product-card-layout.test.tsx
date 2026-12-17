@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DEFAULT_SHOP_CARD_LAYOUT, shopGridColumns, type CardColumns, type ShopCardLayout } from '@shared/shop-card-layout';
-import { ProductCard, SHOP_GRID_CLASS } from '../ProductCard';
+import { ProductCard, QtyStepper, SHOP_GRID_CLASS, qtyDigits } from '../ProductCard';
 import type { ShopProduct } from '@/lib/shop/shop-api';
 
 /** Online shop product card follows the owner's card layout (docs/online-shop-card-layout.md). */
@@ -77,5 +77,22 @@ describe('shop product card layout', () => {
       const [phone, sm, lg, xl] = shopGridColumns(c);
       expect(SHOP_GRID_CLASS[c]).toBe(`grid-cols-${phone} sm:grid-cols-${sm} lg:grid-cols-${lg} xl:grid-cols-${xl}`);
     }
+  });
+});
+
+describe('shop quantity box (QtyStepper)', () => {
+  it('keeps only digits, at most 4 (max 9999 per line)', () => {
+    expect(qtyDigits('84')).toBe('84');
+    expect(qtyDigits('8a4')).toBe('84');
+    expect(qtyDigits('')).toBe('');
+    expect(qtyDigits('12345')).toBe('1234');
+    expect(qtyDigits('1.5')).toBe('15');
+  });
+  it('is a text box with the number keypad (a number box loses the cursor when its value is rewritten)', () => {
+    const h = renderToStaticMarkup(<QtyStepper value={3} onChange={() => {}} label="ปูน" />);
+    expect(h).toContain('type="text"');
+    expect(h).toContain('inputMode="numeric"');
+    expect(h).toContain('value="3"');
+    expect(h).not.toContain('type="number"');
   });
 });
