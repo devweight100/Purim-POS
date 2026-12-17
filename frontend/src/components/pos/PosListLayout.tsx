@@ -13,7 +13,7 @@ import { sellableProducts, useProductStore } from '@/lib/store/product-store';
 import { Product, CartItem, ProductUnit } from '@/lib/types';
 import { getProductAvailableUnits, getDefaultSelectedUnit } from '@/lib/product-unit-helpers';
 import { 
-  Grid, Calculator, ChevronDown, Edit3, Trash2, 
+  Grid, Calculator, ChevronDown, Camera, Edit3, Trash2, 
   Clock, User, ShoppingBag, ScanLine, StickyNote, Coins, Image as ImageIcon, MessageCircle,
   ShieldCheck, ShieldAlert, Package, ArrowLeft, LogIn, LogOut, ClipboardList, CreditCard, X, Truck
 } from 'lucide-react';
@@ -502,9 +502,10 @@ export function PosListLayout({
                 type="button"
                 onClick={onOpenBarcodeScan}
                 className="px-3 h-full bg-white hover:bg-slate-50 border-l border-slate-200 text-slate-500 hover:text-sky-600 transition-colors flex items-center"
-                title="เปิดสแกนบาร์โค้ด"
+                aria-label="เปิดกล้องสแกนบาร์โค้ด"
+                title="เปิดกล้องสแกนบาร์โค้ด"
               >
-                <ChevronDown className="w-5 h-5 text-slate-400" />
+                <Camera className="w-5 h-5" />
               </button>
             </div>
 

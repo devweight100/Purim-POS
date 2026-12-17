@@ -2,7 +2,7 @@
 
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import Link from 'next/link';
-import { Search, ScanLine, Clock, LogOut, ArrowLeft, CreditCard, X } from 'lucide-react';
+import { Search, ScanLine, Camera, Clock, LogOut, ArrowLeft, CreditCard, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -253,7 +253,7 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
           onClick={() => d.setShowBarcodeScan(true)}
           title="เปิดกล้องสแกนบาร์โค้ด"
         >
-          <ScanLine className="w-5 h-5 text-slate-600" />
+          <Camera className="w-5 h-5 text-slate-600" />
         </Button>
 
         {/* Document Search (F3) */}

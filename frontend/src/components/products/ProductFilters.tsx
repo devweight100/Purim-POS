@@ -1,6 +1,7 @@
 "use client";
 
 import { SearchableSelect } from '@/components/common/SearchableSelect';
+import { CameraSearchButton } from "@/components/camera/CameraSearchButton";
 import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { focusRowNav } from "@/lib/use-row-nav";
@@ -39,6 +40,7 @@ export function ProductFilters({ f, categories, suppliers, totalCount, inactiveC
             onKeyDown={e => { if (e.key === "ArrowDown") { e.preventDefault(); focusRowNav(document.querySelector("[data-row-nav-root]")); } }} />
           {f.search && <button type="button" aria-label="ล้างคำค้นหา" onClick={() => f.setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"><X className="w-4 h-4" /></button>}
         </div>
+        <CameraSearchButton testId="product-search-camera" onCode={(code) => f.setSearch(code)} />
         {/* type to find a category / supplier (docs/searchable-pickers.md) */}
         <SearchableSelect ariaLabel="กรองตามหมวดหมู่" testId="product-filter-category" className="w-52"
           value={f.categoryFilter === "all" ? "" : f.categoryFilter} onChange={v => f.setCategoryFilter(v || "all")}

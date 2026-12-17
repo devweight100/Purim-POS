@@ -16,7 +16,8 @@ import { HeldBillsSheet } from './HeldBillsSheet';
 import { CustomerSelectModal } from './CustomerSelectModal';
 import { PosStartDialog } from './PosStartDialog';
 import { DeliveryNoteDialog } from './DeliveryNoteView';
-import { BarcodeScanModal } from './BarcodeScanModal';
+import { CameraScanDialog } from '@/components/camera/CameraScanDialog';
+import { posCameraScan } from '@/lib/pos/pos-camera-scan';
 import { OrderHistoryModal } from './OrderHistoryModal';
 import { NumpadPopup } from './NumpadPopup';
 import { SelectUnitModal } from './SelectUnitModal';
@@ -72,7 +73,16 @@ export function PosDialogs({ pos }: { pos: PosController }) {
       <PickingCheckDialog onClosed={() => scanner.focusScanner(20)} />
       <BillShareDialog />
       <LineLinkQrDialog />
-      <BarcodeScanModal open={d.showBarcodeScan} onOpenChange={d.setShowBarcodeScan} />
+      <CameraScanDialog
+        open={d.showBarcodeScan}
+        onOpenChange={(open) => {
+          d.setShowBarcodeScan(open);
+          if (!open) scanner.focusScanner(20);
+        }}
+        title="สแกนสินค้าด้วยกล้อง"
+        manualEntry
+        onCode={(code) => posCameraScan(pos.routeScan, code)}
+      />
       <OrderHistoryModal
         open={d.showOrderHistoryModal}
         onOpenChange={d.setShowOrderHistoryModal}

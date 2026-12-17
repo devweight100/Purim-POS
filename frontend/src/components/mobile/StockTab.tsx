@@ -1,6 +1,7 @@
 'use client';
 
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
+import { CameraSearchButton } from '@/components/camera/CameraSearchButton';
 import { useEffect, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { LoadErrorState } from '@/components/common/LoadErrorState';
@@ -60,26 +61,29 @@ export function StockTab({ onActiveUrl }: { onActiveUrl: (url: string) => void }
     <div className="space-y-3.5">
       <div className="sticky top-[calc(3.75rem+env(safe-area-inset-top))] z-10 -mx-4 sm:-mx-6 space-y-2.5 bg-slate-50/95 px-4 sm:px-6 pt-1 pb-2.5 backdrop-blur">
         <div className="flex flex-col md:flex-row md:items-center gap-2.5">
-          <label className="relative block flex-1">
-            <span className="sr-only">ค้นหาสินค้า</span>
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-slate-400" aria-hidden />
-            <input
-              type="search"
-              inputMode="search"
-              enterKeyHint="search"
-              autoComplete="off"
-              value={text}
-              onChange={(e) => onType(e.target.value)}
-              placeholder="ชื่อสินค้า / รหัส / บาร์โค้ด"
-              data-testid="stock-search"
-              className="h-12.5 w-full rounded-xl border border-slate-300 bg-white pr-12 pl-11 text-[17px] font-medium text-slate-900 outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 [&::-webkit-search-cancel-button]:hidden"
-            />
-            {text && (
-              <button type="button" onClick={clear} aria-label="ล้างคำค้นหา" className="absolute top-0 right-0 flex h-12.5 w-12 items-center justify-center text-slate-400">
-                <X className="h-5 w-5" />
-              </button>
-            )}
-          </label>
+          <div className="flex flex-1 items-center gap-2">
+            <label className="relative block min-w-0 flex-1">
+              <span className="sr-only">ค้นหาสินค้า</span>
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-slate-400" aria-hidden />
+              <input
+                type="search"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                value={text}
+                onChange={(e) => onType(e.target.value)}
+                placeholder="ชื่อสินค้า / รหัส / บาร์โค้ด"
+                data-testid="stock-search"
+                className="h-12.5 w-full rounded-xl border border-slate-300 bg-white pr-12 pl-11 text-[17px] font-medium text-slate-900 outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 [&::-webkit-search-cancel-button]:hidden"
+              />
+              {text && (
+                <button type="button" onClick={clear} aria-label="ล้างคำค้นหา" className="absolute top-0 right-0 flex h-12.5 w-12 items-center justify-center text-slate-400">
+                  <X className="h-5 w-5" />
+                </button>
+              )}
+            </label>
+            <CameraSearchButton testId="stock-search-camera" className="inline-flex h-12.5 w-12.5 rounded-xl" onCode={(code) => onType(code)} />
+          </div>
           <div className="flex flex-wrap gap-2" role="group" aria-label="กรองตามสต็อก">
             {filters.map((f) => (
               <Chip

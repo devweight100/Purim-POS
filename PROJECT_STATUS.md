@@ -624,6 +624,16 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Verified: frontend tsc + eslint 0 errors + vitest 599 + next build + Playwright full suite 259 passed (4 skipped);
   the new spec 32 test failed on the old code (row 2 -> 1).
 
+## 2026-12-16 Phone camera barcode scanning: POS, เช็คของ, product / stock search (docs/camera-barcode-scan.md)
+
+- Owner: scan with the phone camera; POS continuous (each look adds one); phones use the shop domain (https).
+- `CameraScanDialog` (ZXing, back camera, beep, result under the camera); POS scans go through `routeScan` like a
+  USB scan (replaces the type-only `BarcodeScanModal`); เช็คของ camera button; `CameraSearchButton` on /products,
+  /inventory, /m stock (touch screens only). Camera needs https: on http it says so.
+- New packages `@zxing/browser` 0.2.1 + `@zxing/library` 0.23.0. No migration, no desktop change (server update only).
+- Verified: frontend tsc + eslint 0 errors + vitest 611 + next build + Playwright full suite 264 passed (4 skipped),
+  new spec 75 with a fake camera (5); POS screens 1366x768 / 1920x1080 / 1093x614: 0 px horizontal scroll.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ImageIcon, ScanLine, Replace } from 'lucide-react';
+import { AlertTriangle, Camera, CheckCircle2, ImageIcon, ScanLine, Replace } from 'lucide-react';
+import { CameraScanDialog } from '@/components/camera/CameraScanDialog';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { allChecked, usePickingCheck } from '@/lib/pos/picking-check-store';
+import { allChecked, pickingCheckCameraScan, usePickingCheck } from '@/lib/pos/picking-check-store';
 import { isDone, isOver, needed, type CheckLine } from '@/lib/pos/picking-check';
 import { formatQty } from '@/lib/qty';
 import { PickingCheckNotice } from './PickingCheckNotice';
@@ -25,6 +26,7 @@ export function PickingCheckDialog({ onClosed, onAllChecked }: { onClosed?: () =
   const photo = usePickingCheck((s) => s.photo);
   const busy = usePickingCheck((s) => s.busy);
   const [code, setCode] = useState('');
+  const [camera, setCamera] = useState(false);
   const [selected, setSelected] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -116,6 +118,18 @@ export function PickingCheckDialog({ onClosed, onAllChecked }: { onClosed?: () =
               autoComplete="off"
               className="h-12 min-w-0 flex-1 bg-slate-50 border-slate-300 text-lg"
             />
+            <Button
+              type="button"
+              variant="outline"
+              tabIndex={-1}
+              onClick={() => setCamera(true)}
+              aria-label="สแกนด้วยกล้อง"
+              title="สแกนด้วยกล้อง (มือถือ)"
+              data-testid="picking-check-camera"
+              className="hidden pointer-coarse:inline-flex h-12 w-12 shrink-0 border-slate-300"
+            >
+              <Camera className="h-5 w-5 text-slate-600" />
+            </Button>
             <div
               data-testid="picking-check-progress"
               className={cn('rounded-lg px-3 py-2 text-base font-extrabold', complete ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800')}
@@ -182,6 +196,15 @@ export function PickingCheckDialog({ onClosed, onAllChecked }: { onClosed?: () =
               </div>
             </DialogContent>
           </Dialog>
+          <CameraScanDialog
+            open={camera && !!session}
+            onOpenChange={(o) => {
+              setCamera(o);
+              if (!o) refocus();
+            }}
+            title="เช็คของด้วยกล้อง"
+            onCode={pickingCheckCameraScan}
+          />
         </DialogContent>
       </Dialog>
       <PickingCheckNotice />

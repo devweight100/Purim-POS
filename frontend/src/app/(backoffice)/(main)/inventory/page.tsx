@@ -1,6 +1,7 @@
 'use client';
 
 import { SearchableSelect } from '@/components/common/SearchableSelect';
+import { CameraSearchButton } from '@/components/camera/CameraSearchButton';
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import { ROW_NAV_CLASS, useRowNav } from "@/lib/use-row-nav";
 import { getLowStockThreshold } from '@/lib/store-settings-storage';
@@ -528,14 +529,17 @@ export default function InventoryPage() {
           {/* Toolbar */}
           <div className="p-3.5 sm:p-4 border-b border-slate-200 bg-slate-50/70 flex flex-col lg:flex-row gap-3 items-center justify-between">
             <div className="flex flex-1 flex-col sm:flex-row gap-2.5 w-full lg:max-w-2xl">
-              <div className="relative flex-1">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                <Input
-                  placeholder="ค้นหาชื่อสินค้า, SKU, บาร์โค้ด..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="pl-10 bg-white border-slate-300"
-                />
+              <div className="flex flex-1 gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <Input
+                    placeholder="ค้นหาชื่อสินค้า, SKU, บาร์โค้ด..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="pl-10 bg-white border-slate-300"
+                  />
+                </div>
+                <CameraSearchButton testId="inventory-search-camera" onCode={(code) => setSearch(code)} />
               </div>
               <SearchableSelect
                 ariaLabel="หมวดหมู่"

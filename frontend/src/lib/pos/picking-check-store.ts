@@ -5,6 +5,8 @@ import { toast } from 'sonner';
 import { useCartStore } from '@/lib/store/cart-store';
 import { useProductStore } from '@/lib/store/product-store';
 import type { CartItem, Product, ProductUnit } from '@/lib/types';
+import type { CameraScanFeedback } from '@/lib/camera-scan';
+import { formatQty } from '@/lib/qty';
 import { allDone, applyScan, carryCounts, findScannedProduct, lineKey, overBy, productPhotos, type CheckLine } from './picking-check';
 
 /**
@@ -172,4 +174,26 @@ export function openCartPickingCheck(): boolean {
     },
   });
   return true;
+}
+
+/**
+ * A code read by the phone camera in เช็คของ (docs/camera-barcode-scan.md): the same scan as the box, told back under
+ * the camera. "Not on the bill" (the replace / photo question) and "everything ครบ" close the camera so that window
+ * and the notice can be seen.
+ */
+export function pickingCheckCameraScan(code: string): CameraScanFeedback {
+  const store = usePickingCheck.getState();
+  if (!store.session) return { tone: 'error', text: 'ปิดหน้าเช็คของไปแล้ว', close: true };
+  const lastBefore = store.lastKey;
+  const linesBefore = store.session.lines;
+  store.scan(code);
+  const after = usePickingCheck.getState();
+  if (after.mismatch) return { tone: 'error', text: `${after.mismatch.product.name} ไม่อยู่ในใบจัดของ`, close: true };
+  const lines = after.session?.lines ?? [];
+  const line = lines.find((l) => l.key === after.lastKey);
+  if (!line || (lines === linesBefore && after.lastKey === lastBefore)) return { tone: 'error', text: `ไม่พบสินค้ารหัส ${code}` };
+  const progress = `${formatQty(line.counted / (line.factor || 1))}/${formatQty(line.quantity)} ${line.unitName}`;
+  if (after.alert?.kind === 'over') return { tone: 'error', text: `${line.name} เกินใบจัดของ (${progress})` };
+  if (after.alert?.kind === 'done') return { tone: 'ok', text: 'จัดของครบทุกรายการแล้ว', close: true };
+  return { tone: 'ok', text: `${line.name} ${progress}` };
 }

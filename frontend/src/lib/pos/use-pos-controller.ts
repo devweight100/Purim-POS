@@ -402,6 +402,8 @@ export function usePosController(variant: PosVariant) {
     /** the member picker closed (Esc / ✕ / a member picked) */
     closeMemberPicker,
     addProductFromCard,
+    /** one scanned code -> wherever a scanner's scan goes now (phone camera, docs/camera-barcode-scan.md) */
+    routeScan: (code: string) => routeRef.current(code),
   };
 }
 
