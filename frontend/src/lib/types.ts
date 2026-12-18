@@ -1507,6 +1507,7 @@ export interface ApiStoreSettings {
   logoUrl?: string | null;
   qrImageUrl?: string | null;
   qrLabel?: string;
+  lineFriendUrl?: string | null;
   vatRate?: number | string;
   vatEnabled?: boolean;
   lowStockThreshold?: number | string;

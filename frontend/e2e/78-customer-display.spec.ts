@@ -34,6 +34,9 @@ const SHOT_DIR = process.env.CUSTOMER_DISPLAY_SHOT_DIR;
 
 let adminToken = '';
 let bankNumber = '';
+let savedLineUrl: string | null = null;
+const LINE_URL = 'https://lin.ee/PurimE2E';
+const MEMBER = { name: `สมาชิกจอลูกค้า ทดสอบ${TAG}`, phone: `08${String(Date.now()).slice(-8)}` };
 let ipadCtx: BrowserContext;
 let ipad: Page;
 let tillCtx: BrowserContext;
@@ -100,6 +103,11 @@ test.beforeAll(async ({ browser }) => {
   const bank = banks.find((b) => b.isDefault) ?? banks[0];
   bankNumber = bank.accountNumber;
   await api('PATCH', `/bank-accounts/${bank.id}`, adminToken, { promptpayType: 'MOBILE', promptpayId: '0812345678' });
+  // the shop's LINE OA link (idle screen QR), set before the till loads its settings; restored afterwards
+  savedLineUrl = (await api<{ lineFriendUrl?: string | null }>('GET', '/settings', adminToken)).lineFriendUrl ?? null;
+  await api('PATCH', '/settings', adminToken, { lineFriendUrl: LINE_URL });
+  // a member with their own earn rate: 1 point per 100 baht, whatever the shop rate is
+  await api('POST', '/customers', adminToken, { name: MEMBER.name, phone: MEMBER.phone, pointEarnRateBaht: 100, pointEarnUnits: 1 });
 
   ({ ctx: ipadCtx, page: ipad } = await newIpad(browser));
   tillCtx = await browser.newContext({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: SHOT_DIR ? 2 : 1, locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
@@ -108,6 +116,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test.afterAll(async () => {
+  if (adminToken) await api('PATCH', '/settings', adminToken, { lineFriendUrl: savedLineUrl ?? '' }).catch(() => undefined);
   await ipadCtx?.close();
   await tillCtx?.close();
 });
@@ -213,16 +222,45 @@ test('QR payment: the iPad shows the SAME PromptPay QR as the cashier, follows t
   await expect(ipad.getByTestId('display-qr-amount')).toHaveText('฿3,000.00');
   await expect.poll(async () => decodeSvg(ipad, ipadQr)).toBe(await cashierQr.getAttribute('data-payload'));
 
+  // the iPad loses the network (Wi-Fi gone) while the QR is up: it may show an old amount, so it is gone within 5 s
+  // and the customer is sent to the cashier's QR; when the network is back, the current QR returns by itself
+  const dropped = Date.now();
+  await ipadCtx.setOffline(true);
+  await expect(ipad.getByTestId('display-qr-hidden')).toBeVisible({ timeout: 5_000 });
+  const hiddenAfter = Date.now() - dropped;
+  expect(hiddenAfter, `QR hidden after ${hiddenAfter} ms`).toBeLessThanOrEqual(5_000);
+  await expect(ipad.getByTestId('display-qr')).toHaveCount(0);
+  await expect(ipad.getByTestId('display-qr-hidden')).toContainText('กรุณาสแกน QR ที่จอพนักงาน');
+  await expect(ipad.getByTestId('display-status')).toHaveAttribute('data-live', 'false');
+  await shoot(ipad, 'display-qr-offline', IPAD_SIZES.slice(0, 1));
+  await ipadCtx.setOffline(false);
+  await expect(ipadQr).toBeVisible({ timeout: 15_000 });
+  await expect(ipad.getByTestId('display-status')).toHaveAttribute('data-live', 'true');
+  expect(await decodeSvg(ipad, ipadQr)).toBe(await cashierQr.getAttribute('data-payload'));
+
   // back to the method list: the QR leaves the iPad at once
   await till.keyboard.press('Escape');
   await expect(mode()).toHaveAttribute('data-mode', 'cart');
   await expect(ipad.getByTestId('display-qr')).toHaveCount(0);
 });
 
-test('cash payment: received and change on the iPad, then thank-you with the change, then the next sale', async () => {
-  // the payment dialog may still be open on the method list (Escape stepped back), else open it
+test('cash payment: received and change on the iPad, then thank-you with the change and the member\'s points', async () => {
+  // close the payment dialog (Escape stepped back to its method list), put the member on the bill, pay again
   const pay = till.getByRole('dialog').filter({ hasText: 'เลือกช่องทางการชำระเงิน' });
-  if (!(await pay.isVisible())) await till.getByRole('button', { name: 'ชำระเงิน' }).first().click();
+  if (await pay.isVisible()) {
+    await till.keyboard.press('Escape');
+    await expect(pay).toBeHidden();
+  }
+  await till.keyboard.press('Control+m');
+  const picker = till.getByRole('dialog').filter({ hasText: 'เลือกลูกค้า' });
+  await expect(picker).toBeVisible();
+  await picker.getByPlaceholder(/ค้นหาชื่อ/).fill(MEMBER.phone);
+  await picker.getByText(MEMBER.name).first().click();
+  await expect(picker).toBeHidden();
+  const masked = `สมาชิกจอลูกค้า ท***`;
+  await expect(ipad.getByTestId('display-member')).toContainText(masked);
+  await expect(ipad.getByTestId('display-member')).not.toContainText(MEMBER.phone);
+  await till.getByRole('button', { name: 'ชำระเงิน' }).first().click();
   await pay.getByRole('button', { name: /เงินสด \(Cash\)/ }).click();
   const dlg = till.getByRole('dialog').last();
   for (let i = 0; i < 5; i++) await dlg.getByRole('button', { name: '฿1,000', exact: true }).click();
@@ -234,6 +272,8 @@ test('cash payment: received and change on the iPad, then thank-you with the cha
 
   await expect(mode()).toHaveAttribute('data-mode', 'thanks');
   await expect(ipad.getByTestId('display-thanks-change')).toContainText('฿1,754.00');
+  // 3,246 baht at 1 point per 100 baht = 32 points, as the server saved them on the bill
+  await expect(ipad.getByTestId('display-thanks-points')).toHaveText(`${masked} ได้รับ +32 แต้ม`);
   await shoot(ipad, 'display-thanks', IPAD_SIZES);
   await till.keyboard.press('Escape');
   // after about 5 s the thank-you screen ends (empty cart: welcome)
@@ -245,6 +285,12 @@ test('no customer for 30 s: idle screen with the Bangkok clock', async () => {
   test.setTimeout(120_000);
   await expect(mode()).toHaveAttribute('data-mode', 'idle', { timeout: 60_000 });
   await expect(ipad.getByTestId('display-clock')).toHaveText(/^\d{2}:\d{2}$/);
+  // the shop's LINE OA "add friend" QR (ตั้งค่า > ข้อมูลร้าน): a phone camera opens exactly that link
+  const lineQr = ipad.getByTestId('display-line-qr');
+  await expect(lineQr).toBeVisible();
+  expect(await decodeSvg(ipad, lineQr)).toBe(LINE_URL);
+  expect((await lineQr.boundingBox())!.width).toBeGreaterThanOrEqual(170);
+  await expect(ipad.getByTestId('display-line-friend')).toContainText('เพิ่มเพื่อนร้านเรา');
   await shoot(ipad, 'display-idle', IPAD_SIZES);
   // the next scan wakes it up
   await scan(till, P.tape.barcode);
@@ -273,6 +319,31 @@ test('the till closes (no publish): the iPad shows the closed screen', async () 
 
 test('back office lists the display; unpairing sends the iPad back to the pairing code', async ({ page }) => {
   await uiLogin(page, ADMIN.username, ADMIN.password);
+  // ตั้งค่า > ข้อมูลร้าน: the LINE OA link field refuses another site, saves a LINE link, and can be emptied
+  await page.goto('/settings?tab=store');
+  const lineInput = page.getByTestId('settings-line-friend-url');
+  await expect(lineInput).toHaveValue(LINE_URL);
+  await lineInput.fill('https://facebook.com/purim');
+  await expect(page.getByRole('alert').filter({ hasText: 'ลิงก์เพิ่มเพื่อนจาก LINE OA' })).toBeVisible();
+  await page.getByRole('button', { name: 'บันทึกข้อมูลร้าน' }).click();
+  await expect(page.getByText(/ยังบันทึกไม่ได้/).first()).toBeVisible();
+  expect((await api<{ lineFriendUrl: string | null }>('GET', '/settings', adminToken)).lineFriendUrl).toBe(LINE_URL);
+  await lineInput.fill('https://line.me/R/ti/p/@purim-e2e');
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    expect(await horizontalOverflow(page)).toEqual([]);
+  }
+  if (SHOT_DIR) {
+    for (const size of SIZES) {
+      await page.setViewportSize(size);
+      await lineInput.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(SHOT_DIR, `settings-line-friend-${size.width}x${size.height}.png`) });
+    }
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.getByRole('button', { name: 'บันทึกข้อมูลร้าน' }).click();
+  await expect.poll(async () => (await api<{ lineFriendUrl: string | null }>('GET', '/settings', adminToken)).lineFriendUrl).toBe('https://line.me/R/ti/p/@purim-e2e');
+
   await page.goto('/settings?tab=devices');
   const card = page.getByTestId('customer-display-settings');
   const row = card.locator('tr').filter({ hasText: 'จอลูกค้า' }).filter({ hasText: 'เชื่อมต่ออยู่' }).first();

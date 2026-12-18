@@ -1,11 +1,11 @@
-import { DISPLAY_TOKEN_RE, isNewerSnapshot, parseDisplaySnapshot, type DisplaySnapshot } from '@shared/customer-display';
+import { DISPLAY_TOKEN_RE, DISPLAY_WATCHDOG_MS, isNewerSnapshot, parseDisplaySnapshot, type DisplaySnapshot } from '@shared/customer-display';
 
 /** The iPad keeps only its display token (and label) in localStorage. */
 const TOKEN_KEY = 'purim_customer_display_token';
 const LABEL_KEY = 'purim_customer_display_label';
 
-/** No message (ping every 15 s) for this long: the stream is dead even if the browser did not notice. */
-export const WATCHDOG_MS = 45_000;
+/** No message (the server pings every 5 s) for this long: the stream is dead even if the browser did not notice. */
+export const WATCHDOG_MS = DISPLAY_WATCHDOG_MS;
 
 export function loadDisplayToken(): string | null {
   try {
@@ -105,7 +105,8 @@ export interface StreamHandlers {
 /**
  * Keeps the display's live stream open for as long as the page lives: checks the token, opens the EventSource,
  * reconnects with backoff (max 10 s) on errors, a silent stream (watchdog) and when the iPad wakes up or comes back
- * online. Snapshots older than the one shown are ignored. Returns the stop function.
+ * online. The browser's "offline" event (Wi-Fi gone) reports 'offline' at once, so the page can hide the QR on time.
+ * Snapshots older than the one shown are ignored. Returns the stop function.
  */
 export function connectDisplayStream(token: string, h: StreamHandlers): () => void {
   let es: EventSource | null = null;
@@ -196,9 +197,12 @@ export function connectDisplayStream(token: string, h: StreamHandlers): () => vo
     if (document.visibilityState === 'visible') reconnect(0);
   };
   const online = () => reconnect(0);
+  // Wi-Fi dropped: the open stream may not error for a long time; say so now (retries back off until 'online')
+  const offline = () => { if (!stopped) reconnect(); };
   document.addEventListener('visibilitychange', wakeUp);
   window.addEventListener('pageshow', wakeUp);
   window.addEventListener('online', online);
+  window.addEventListener('offline', offline);
   h.onStatus('connecting');
   void open();
 
@@ -209,5 +213,6 @@ export function connectDisplayStream(token: string, h: StreamHandlers): () => vo
     document.removeEventListener('visibilitychange', wakeUp);
     window.removeEventListener('pageshow', wakeUp);
     window.removeEventListener('online', online);
+    window.removeEventListener('offline', offline);
   };
 }

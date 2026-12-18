@@ -16,6 +16,7 @@ import {
 } from 'class-validator';
 import { receiptOptionsInputError } from '../../../shared/src/receipt-options';
 import { POS_CHANGE_SCREEN_MAX_SECONDS } from '../../../shared/src/pos-change-screen';
+import { normalizeLineFriendUrl } from '../../../shared/src/customer-display';
 
 /** Decimal columns come back from GET as strings ("0.01"); the settings page sends them back as-is. */
 const toNumber = ({ value }: { value: unknown }) =>
@@ -45,6 +46,21 @@ export class UpdateSettingsDto {
   @IsOptional() @IsString() @MaxLength(50) taxId?: string | null;
   @IsOptional() @IsString() @MaxLength(2000) receiptHeader?: string | null;
   @IsOptional() @IsString() @MaxLength(2000) receiptFooter?: string | null;
+
+  /** LINE OA add-friend link for the customer display; '' / null clears it (docs/customer-display-ipad.md) */
+  @IsOptional()
+  @Transform(({ value }) => {
+    const r = normalizeLineFriendUrl(value);
+    return r.ok ? r.value : value;
+  })
+  @ValidateBy({
+    name: 'lineFriendUrl',
+    validator: {
+      validate: (v: unknown) => v === null || normalizeLineFriendUrl(v).ok,
+      defaultMessage: () => 'ลิงก์เพิ่มเพื่อน LINE ไม่ถูกต้อง ใช้ลิงก์จาก LINE OA เช่น https://lin.ee/xxxxxxx',
+    },
+  })
+  lineFriendUrl?: string | null;
 
   @ValidateIf((o) => o.vatRate !== undefined)
   @Transform(toNumber)
@@ -149,7 +165,7 @@ export class UpdateSettingsDto {
 /** Keys of UpdateSettingsDto that are present in the validated body. */
 export const SETTINGS_FIELDS = [
   'storeName', 'branchName', 'storePhone', 'storeAddress', 'storeEmail', 'logoUrl', 'qrImageUrl', 'qrLabel',
-  'taxId', 'receiptHeader', 'receiptFooter', 'vatRate', 'vatEnabled', 'pointsPerBaht', 'pointValue',
+  'taxId', 'receiptHeader', 'receiptFooter', 'lineFriendUrl', 'vatRate', 'vatEnabled', 'pointsPerBaht', 'pointValue',
   'lowStockThreshold', 'allowDecimalQty', 'cashMovementApprovalLimit', 'loyaltyConfig',
   'receiptOptions', 'supplierDocNameMode', 'posAskCustomerAtStart', 'walkInLevelNeedsDiscount', 'posPickMemberAfterSale', 'posChangeScreenSeconds', 'priceLevelCount', 'dashboardDueDays',
 ] as const;

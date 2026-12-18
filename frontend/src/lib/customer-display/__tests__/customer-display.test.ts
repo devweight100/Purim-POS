@@ -50,6 +50,26 @@ describe('buildSnapshot', () => {
   });
 });
 
+describe('points earned and LINE link', () => {
+  const member = { maskedName: 'สมชาย ก***', points: 100 };
+  it('points only on the thank-you screen of a member sale', () => {
+    expect(buildSnapshot(input({ paymentPhase: 'done', member, pointsEarned: 12 })).pointsEarned).toBe(12);
+    expect(buildSnapshot(input({ paymentPhase: 'done', member: null, pointsEarned: 12 })).pointsEarned).toBeNull();
+    expect(buildSnapshot(input({ paymentPhase: 'done', member, pointsEarned: 0 })).pointsEarned).toBeNull();
+    expect(buildSnapshot(input({ member, pointsEarned: 12 })).pointsEarned).toBeNull(); // cart
+  });
+
+  it('LINE link only on the idle screen, only a LINE add-friend link', () => {
+    const idle = { items: [], emptySinceMs: 0, nowMs: DISPLAY_IDLE_AFTER_MS };
+    const s = buildSnapshot(input({ ...idle, lineFriendUrl: 'https://lin.ee/AbCd123' }));
+    expect(s.mode).toBe('idle');
+    expect(s.lineFriendUrl).toBe('https://lin.ee/AbCd123');
+    expect(parseDisplaySnapshot(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    expect(buildSnapshot(input({ ...idle, lineFriendUrl: 'https://evil.example/x' })).lineFriendUrl).toBeNull();
+    expect(buildSnapshot(input({ lineFriendUrl: 'https://lin.ee/AbCd123' })).lineFriendUrl).toBeNull(); // cart
+  });
+});
+
 describe('toDisplayPayment', () => {
   const bank = { id: '0b8b7c56-3c1e-4d0f-9f3a-2a7f1d2a9c11', accountName: 'ร้านภูริม', promptpayType: 'MOBILE', promptpayId: '0812345678', qrImageUrl: 'data:image/png;base64,AAAA' };
 
@@ -98,6 +118,23 @@ describe('usePaymentDisplay', () => {
     expect(usePaymentDisplay.getState()).toMatchObject({ phase: 'done', doneAt, payment: { change: 4 } });
     usePaymentDisplay.getState().reset();
     expect(usePaymentDisplay.getState().phase).toBe('none');
+  });
+});
+
+describe('usePaymentDisplay points', () => {
+  beforeEach(() => usePaymentDisplay.getState().reset());
+  it('markDone keeps the points of the saved sale (also when they arrive with the success screen); reset drops them', () => {
+    const st = usePaymentDisplay.getState();
+    st.set({ method: 'CASH', total: 200, received: 200, change: 0 });
+    st.markDone();
+    expect(usePaymentDisplay.getState().pointsEarned).toBeNull();
+    usePaymentDisplay.getState().markDone(7);
+    expect(usePaymentDisplay.getState()).toMatchObject({ phase: 'done', pointsEarned: 7 });
+    usePaymentDisplay.getState().markDone(-3);
+    expect(usePaymentDisplay.getState().pointsEarned).toBeNull();
+    usePaymentDisplay.getState().markDone(7);
+    usePaymentDisplay.getState().reset();
+    expect(usePaymentDisplay.getState().pointsEarned).toBeNull();
   });
 });
 

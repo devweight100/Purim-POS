@@ -151,6 +151,7 @@ export function startCustomerDisplay(): () => void {
       }
       if (cart.items.length > 0) emptySince = null;
       else emptySince ??= now;
+      const settings = loadStoreSettings();
       const snapshot = buildSnapshot({
         session,
         seq: seq + 1,
@@ -166,7 +167,9 @@ export function startCustomerDisplay(): () => void {
         member: memberOf(cart.customerId, cart.customerName ?? null),
         paymentPhase: pay.phase,
         payment: pay.phase === 'none' ? null : pay.payment,
-        storeName: loadStoreSettings().storeName || '',
+        storeName: settings.storeName || '',
+        pointsEarned: pay.pointsEarned,
+        lineFriendUrl: settings.lineFriendUrl ?? null,
         emptySinceMs: emptySince,
         nowMs: now,
       });

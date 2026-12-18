@@ -9,8 +9,9 @@ import { DISPLAY_MAX_SNAPSHOT_BYTES } from '../../../shared/src/customer-display
 import { CustomerDisplayService } from './customer-display.service';
 import type { RelayEvent } from './display-relay';
 import { DisplayTokenGuard } from './display-token.guard';
+import { DISPLAY_PING_MS } from '../../../shared/src/customer-display';
 
-const PING_MS = 15_000;
+const PING_MS = DISPLAY_PING_MS;
 
 /**
  * Customer display (iPad) API, docs/customer-display-ipad.md. LAN only: none of these paths is in the tunnel

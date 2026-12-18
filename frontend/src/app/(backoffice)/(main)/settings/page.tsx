@@ -4,6 +4,7 @@ import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { changeScreenLabel, POS_CHANGE_SCREEN_CHOICES, POS_CHANGE_SCREEN_DEFAULT_SECONDS } from '@shared/pos-change-screen';
 import { DocNameModeToggle } from '@/components/common/DocNameModeToggle';
 import { OnlineShopSettings } from '@/components/settings/OnlineShopSettings';
+import { isLineFriendUrl } from '@shared/customer-display';
 import React, { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -569,7 +570,9 @@ export default function SettingsPage() {
   const cashLimitInput = opSettings.cashMovementApprovalLimit ?? 1000;
   const dueDaysInput = opSettings.dashboardDueDays ?? 7;
   const storeFieldErrors = (() => {
-    const errors: { storeName?: string; lowStockThreshold?: string; cashMovementApprovalLimit?: string; dashboardDueDays?: string } = {};
+    const errors: { storeName?: string; lowStockThreshold?: string; cashMovementApprovalLimit?: string; dashboardDueDays?: string; lineFriendUrl?: string } = {};
+    const lineUrl = String(settings.lineFriendUrl ?? '').trim();
+    if (lineUrl && !isLineFriendUrl(lineUrl)) errors.lineFriendUrl = 'ใช้ลิงก์เพิ่มเพื่อนจาก LINE OA เช่น https://lin.ee/xxxxxxx (หรือเว้นว่าง)';
     const days = Number(String(dueDaysInput).trim());
     if (!Number.isInteger(days) || days < 1 || days > 90) errors.dashboardDueDays = 'ต้องเป็นจำนวนวัน 1-90';
     if (!String(settings.storeName ?? '').trim()) errors.storeName = 'กรุณาระบุชื่อร้านค้า (จะพิมพ์บนหัวใบเสร็จ)';
@@ -585,7 +588,7 @@ export default function SettingsPage() {
   })();
 
   const handleSaveStore = async () => {
-    const firstError = storeFieldErrors.storeName || storeFieldErrors.lowStockThreshold || storeFieldErrors.cashMovementApprovalLimit || storeFieldErrors.dashboardDueDays;
+    const firstError = storeFieldErrors.storeName || storeFieldErrors.lineFriendUrl || storeFieldErrors.lowStockThreshold || storeFieldErrors.cashMovementApprovalLimit || storeFieldErrors.dashboardDueDays;
     if (firstError) {
       toast.error('ยังบันทึกไม่ได้: ' + firstError);
       return;
@@ -782,6 +785,26 @@ export default function SettingsPage() {
                   placeholder="เช่น Line: @purimpos, contact@purim.com"
                   className="bg-white border-slate-300 text-slate-900"
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="store-line-friend-url" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <MessageSquare className="w-3.5 h-3.5 text-slate-500" />
+                  <span>ลิงก์เพิ่มเพื่อน LINE OA (แสดงเป็น QR บนจอลูกค้าตอนไม่มีลูกค้า)</span>
+                </label>
+                <Input
+                  id="store-line-friend-url"
+                  data-testid="settings-line-friend-url"
+                  inputMode="url"
+                  value={settings.lineFriendUrl || ''}
+                  onChange={e => setSettings({...settings, lineFriendUrl: e.target.value})}
+                  placeholder="เช่น https://lin.ee/AbCd123 (LINE OA > เพิ่มเพื่อน > คัดลอกลิงก์)"
+                  aria-invalid={!!storeFieldErrors.lineFriendUrl}
+                  className={`bg-white text-slate-900 ${storeFieldErrors.lineFriendUrl ? 'border-rose-400' : 'border-slate-300'}`}
+                />
+                {storeFieldErrors.lineFriendUrl
+                  ? <p role="alert" className="text-[11px] font-bold text-rose-600">{storeFieldErrors.lineFriendUrl}</p>
+                  : <p className="text-[11px] text-slate-500">เว้นว่าง = ไม่แสดง QR LINE บนจอลูกค้า</p>}
               </div>
 
               <div className="space-y-1.5">

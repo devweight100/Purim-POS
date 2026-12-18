@@ -800,11 +800,12 @@ export function PaymentModal({
     if (step === 'PROCESS' && method) {
       display.set(toDisplayPayment({ method, total, cashReceived, qrReceived, bank: selectedBank }));
     } else if (step === 'SUCCESS') {
-      display.markDone();
+      // points from the server's bill (0 when it went to the offline outbox: the server decides them later)
+      display.markDone(receiptData?.customerPointsEarned ?? null);
     } else {
       display.clear();
     }
-  }, [isNewSale, step, method, total, cashReceived, qrReceived, selectedBank]);
+  }, [isNewSale, step, method, total, cashReceived, qrReceived, selectedBank, receiptData?.customerPointsEarned]);
   // closing / cancelling the dialog returns the display to the cart (a finished sale keeps its thank-you screen)
   useEffect(() => (isNewSale ? () => usePaymentDisplay.getState().clear() : undefined), [isNewSale]);
 

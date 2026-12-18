@@ -6019,6 +6019,30 @@ d('store flow (e2e)', () => {
       }
     });
 
+    it('LINE add-friend link setting and the idle / thank-you extras on the relayed snapshot', async () => {
+      // settings: only a LINE OA link is stored; '' clears it
+      await api('patch', '/settings', A, { lineFriendUrl: 'https://evil.example/x' }).expect(400);
+      await api('patch', '/settings', A, { lineFriendUrl: 'http://lin.ee/AbCd123' }).expect(400);
+      expect((await api('patch', '/settings', A, { lineFriendUrl: ' https://lin.ee/AbCd123 ' }).expect(200)).body.lineFriendUrl).toBe('https://lin.ee/AbCd123');
+      expect((await api('get', '/settings', C).expect(200)).body.lineFriendUrl).toBe('https://lin.ee/AbCd123');
+      expect((await api('patch', '/settings', A, { lineFriendUrl: '' }).expect(200)).body.lineFriendUrl).toBeNull();
+
+      const s = await openStream(state2.token!);
+      try {
+        await s.waitFor((e) => e.type === 'snapshot');
+        const member = { maskedName: 'สมชาย ก***', points: 10 };
+        await api('post', '/customer-display/publish', C, { terminalId: TERMINAL, snapshot: snapshot(5, { mode: 'thanks', member, pointsEarned: 3 }) }).expect(200);
+        expect((await s.waitFor((e) => e.type === 'snapshot' && e.data.seq === 5)).data).toMatchObject({ mode: 'thanks', pointsEarned: 3 });
+        await api('post', '/customer-display/publish', C, { terminalId: TERMINAL, snapshot: snapshot(6, { mode: 'idle', lines: [], lineFriendUrl: 'https://lin.ee/AbCd123' }) }).expect(200);
+        expect((await s.waitFor((e) => e.type === 'snapshot' && e.data.seq === 6)).data.lineFriendUrl).toBe('https://lin.ee/AbCd123');
+        // a foreign link never reaches the customer screen
+        await api('post', '/customer-display/publish', C, { terminalId: TERMINAL, snapshot: snapshot(7, { mode: 'idle', lines: [], lineFriendUrl: 'https://evil.example/x' }) }).expect(200);
+        expect((await s.waitFor((e) => e.type === 'snapshot' && e.data.seq === 7)).data.lineFriendUrl).toBeNull();
+      } finally {
+        s.close();
+      }
+    });
+
     it('fixed bank QR picture only with a display token', async () => {
       const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
       const acc = (await api('post', '/bank-accounts', A, { bankName: 'กสิกรไทย', accountName: 'ร้าน QR รูป', accountNumber: '555-0-00001-1', qrCodeUrl: png }).expect(201)).body;

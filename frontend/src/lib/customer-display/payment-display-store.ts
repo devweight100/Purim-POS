@@ -63,9 +63,11 @@ interface PaymentDisplayState {
   payment: DisplayPayment;
   /** when the sale was saved (ms) */
   doneAt: number | null;
+  /** points the saved sale earned for the member (thank-you screen), null = none */
+  pointsEarned: number | null;
   set: (payment: DisplayPayment) => void;
-  /** The sale was saved: keep the last payment (change) for the thank-you screen. */
-  markDone: () => void;
+  /** The sale was saved: keep the last payment (change) and the points earned for the thank-you screen. */
+  markDone: (pointsEarned?: number | null) => void;
   /** Dialog closed / cancelled. A finished sale keeps its thank-you screen until `reset`. */
   clear: () => void;
   reset: () => void;
@@ -75,8 +77,13 @@ export const usePaymentDisplay = create<PaymentDisplayState>((set, get) => ({
   phase: 'none',
   payment: null,
   doneAt: null,
-  set: (payment) => set({ phase: 'paying', payment, doneAt: null }),
-  markDone: () => { if (get().phase !== 'done') set({ phase: 'done', doneAt: Date.now() }); },
-  clear: () => { if (get().phase !== 'done') set({ phase: 'none', payment: null, doneAt: null }); },
-  reset: () => set({ phase: 'none', payment: null, doneAt: null }),
+  pointsEarned: null,
+  set: (payment) => set({ phase: 'paying', payment, doneAt: null, pointsEarned: null }),
+  markDone: (pointsEarned) => {
+    const points = typeof pointsEarned === 'number' && Number.isFinite(pointsEarned) && pointsEarned > 0 ? pointsEarned : null;
+    if (get().phase !== 'done') set({ phase: 'done', doneAt: Date.now(), pointsEarned: points });
+    else if (get().pointsEarned !== points) set({ pointsEarned: points });
+  },
+  clear: () => { if (get().phase !== 'done') set({ phase: 'none', payment: null, doneAt: null, pointsEarned: null }); },
+  reset: () => set({ phase: 'none', payment: null, doneAt: null, pointsEarned: null }),
 }));

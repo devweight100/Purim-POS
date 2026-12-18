@@ -4,6 +4,7 @@ import {
   DISPLAY_IDLE_AFTER_MS,
   DISPLAY_MAX_LINES,
   DISPLAY_PROTOCOL_VERSION,
+  isLineFriendUrl,
   type DisplayLine,
   type DisplayMember,
   type DisplayPayment,
@@ -47,6 +48,10 @@ export interface SnapshotInput {
   paymentPhase: 'none' | 'paying' | 'done';
   payment: DisplayPayment;
   storeName: string;
+  /** points the saved sale earned (thank-you screen only) */
+  pointsEarned?: number | null;
+  /** LINE OA add-friend link (idle screen only) */
+  lineFriendUrl?: string | null;
   /** when the cart became empty (ms), null while it has items */
   emptySinceMs: number | null;
   nowMs: number;
@@ -81,5 +86,7 @@ export function buildSnapshot(i: SnapshotInput): DisplaySnapshot {
     member: i.member,
     // the thank-you screen keeps the cash payment (change); the cart never carries a QR
     payment: mode === 'payment' || mode === 'thanks' ? i.payment : null,
+    pointsEarned: mode === 'thanks' && i.member && (i.pointsEarned ?? 0) > 0 ? (i.pointsEarned as number) : null,
+    lineFriendUrl: mode === 'idle' && isLineFriendUrl(i.lineFriendUrl) ? i.lineFriendUrl : null,
   };
 }

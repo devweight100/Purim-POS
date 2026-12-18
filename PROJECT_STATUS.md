@@ -692,6 +692,15 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Additive migration `20261231000000_customer_display_devices`. Server update only, no desktop change. Thai iPad guide `Installer/Server/คู่มือ-จอลูกค้า-iPad.txt` (Add to Home Screen, Auto-Lock never, Guided Access, Focus).
 - Verified: backend tsc + jest 297 + e2e 211 passed / 9 skipped (fresh DB); `prisma migrate diff` empty; frontend tsc + eslint 0 errors + vitest 636 (incl. shared) + next build + Playwright full suite 277 passed / 4 skipped on a fresh DB (new 78). Before / after screenshots at 1366x768, 1920x1080, 1093x614 (DSF 2) plus iPad sizes in the session scratchpad `shots/`.
 
+## 2026-12-19 iPad customer display round 2: LINE QR, points earned, QR hidden on a drop (docs/customer-display-ipad.md)
+
+- Owner request: finish the three gaps of phase 1 on the same branch.
+- **LINE add-friend QR on the idle screen**: new setting "ลิงก์เพิ่มเพื่อน LINE OA" in ตั้งค่า > ข้อมูลร้าน (`store_settings.line_friend_url`, additive migration `20261231010000_store_line_friend_url`). Only LINE OA links (https `lin.ee` / `line.me/R/ti/p` / `page.line.me`; `isLineFriendUrl` in `shared/src/customer-display.ts`), checked by the page, the DTO and every snapshot. Empty = no QR.
+- **Points earned on the thank-you screen**: the server's `pointsEarned` of the saved bill -> "<masked name> ได้รับ +N แต้ม" (members only; offline-outbox bills show none).
+- **QR hidden within 5 s when the iPad drops**: the display reacts to the browser `offline` event at once and hides the QR 4 s after the drop on an exact timer; it returns by itself. Server ping 15 s -> 5 s and watchdog 45 s -> 12 s (`DISPLAY_PING_MS`, `DISPLAY_WATCHDOG_MS`), so a silent drop (Wi-Fi up, server unreachable) hides the QR after about 16 s.
+- Snapshot fields `pointsEarned`, `lineFriendUrl` optional (protocol stays v1). Server update only, no desktop change. Thai guide updated.
+- Verified: backend tsc + jest 308 + e2e 212 passed / 9 skipped (fresh DB); `prisma migrate diff` empty; frontend tsc + eslint 0 errors + vitest 645 (incl. shared) + next build + Playwright full suite 277 passed / 4 skipped on a fresh DB (78 now also checks the LINE QR decode, "+32 แต้ม", and the QR hidden within 5 s with the iPad offline).
+
 ## Production Readiness Work In Progress
 
 ### Product Data

@@ -60,3 +60,27 @@ describe('receipt options defaults and the VAT rule', () => {
     expect(effectiveReceiptOptions({ slip: { showTaxId: true } }, false).slip.showTaxId).toBe(false);
   });
 });
+
+describe('UpdateSettingsDto.lineFriendUrl', () => {
+  it('is a whitelisted settings field', () => {
+    expect(SETTINGS_FIELDS).toContain('lineFriendUrl');
+  });
+
+  it('keeps a LINE OA add-friend link (trimmed) and clears it with an empty value', async () => {
+    const ok = await check({ lineFriendUrl: '  https://lin.ee/AbCd123 ' });
+    expect(ok.errors).toHaveLength(0);
+    expect(ok.dto.lineFriendUrl).toBe('https://lin.ee/AbCd123');
+    const cleared = await check({ lineFriendUrl: '' });
+    expect(cleared.errors).toHaveLength(0);
+    expect(cleared.dto.lineFriendUrl).toBeNull();
+    expect((await check({ lineFriendUrl: null })).errors).toHaveLength(0);
+  });
+
+  it.each([['another site', 'https://evil.example/x'], ['http', 'http://lin.ee/AbCd123'], ['not a string', 5]])(
+    'rejects %s',
+    async (_label, value) => {
+      const { errors } = await check({ lineFriendUrl: value });
+      expect(errors.map((e) => e.property)).toContain('lineFriendUrl');
+    },
+  );
+});

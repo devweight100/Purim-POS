@@ -25,6 +25,10 @@ export const DISPLAY_STALE_MS = 3 * 60_000;
 export const DISPLAY_IDLE_AFTER_MS = 30_000;
 /** Thank-you screen after a sale. */
 export const DISPLAY_THANKS_MS = 5_000;
+/** The server pings every open display stream this often. */
+export const DISPLAY_PING_MS = 5_000;
+/** No message (snapshot / ping) for this long: the display treats the stream as dropped (two pings missed + margin). */
+export const DISPLAY_WATCHDOG_MS = 12_000;
 
 export interface DisplayLine {
   key: string;
@@ -62,6 +66,47 @@ export interface DisplaySnapshot {
   total: number;
   member: DisplayMember;
   payment: DisplayPayment;
+  /** thank-you screen only: points this sale earned for the member (null = no member / none / sale not on the server) */
+  pointsEarned: number | null;
+  /** idle screen only: the shop's LINE OA "add friend" link (ตั้งค่า > ข้อมูลร้าน), drawn as a QR */
+  lineFriendUrl: string | null;
+}
+
+// ─── LINE OA "add friend" link (settings + idle screen) ───
+
+/** Longest LINE add-friend link accepted. */
+export const LINE_FRIEND_URL_MAX = 200;
+
+/**
+ * Is this a LINE Official Account "add friend" link? Only https links on LINE's own hosts:
+ * https://lin.ee/xxxx, https://line.me/R/ti/p/@id (or /ti/p/...), https://page.line.me/xxxx.
+ * Anything else (another site, http, spaces, quotes) is refused, so the customer screen never shows a QR to
+ * a foreign address.
+ */
+export function isLineFriendUrl(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length > LINE_FRIEND_URL_MAX || /[\s"'<>\\]/.test(v)) return false;
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
+  const host = u.hostname.toLowerCase();
+  const path = u.pathname;
+  if (host === 'lin.ee') return /^\/[A-Za-z0-9_-]{4,}\/?$/.test(path);
+  if (host === 'line.me' || host === 'www.line.me') return /^\/(R\/)?ti\/p\/[%@~A-Za-z0-9._-]{2,}\/?$/.test(path);
+  if (host === 'page.line.me') return /^\/[%@~A-Za-z0-9._-]{2,}\/?$/.test(path);
+  return false;
+}
+
+/** Settings input -> stored value: '' / null clears it, a valid link is kept trimmed, anything else is an error. */
+export function normalizeLineFriendUrl(raw: unknown): { ok: true; value: string | null } | { ok: false } {
+  if (raw === null || raw === undefined) return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false };
+  const t = raw.trim();
+  if (!t) return { ok: true, value: null };
+  return isLineFriendUrl(t) ? { ok: true, value: t } : { ok: false };
 }
 
 // ─── validation (untrusted input on the server AND on the display) ───
@@ -175,6 +220,9 @@ export function parseDisplaySnapshot(raw: unknown): DisplaySnapshot | null {
   if (total === null || discount === null || itemCount === null) return null;
   const lines = r.lines.map(parseLine).filter((l): l is DisplayLine => l !== null);
   const lineCount = num(r.lineCount, 0, 1e6);
+  // added after the first release: missing = none (an older POS page still publishes)
+  const earned = r.pointsEarned === undefined || r.pointsEarned === null ? null : num(r.pointsEarned, 0, 1e9);
+  const lineFriendUrl = isLineFriendUrl(r.lineFriendUrl) ? r.lineFriendUrl : null;
   return {
     v: 1,
     session,
@@ -188,6 +236,8 @@ export function parseDisplaySnapshot(raw: unknown): DisplaySnapshot | null {
     total,
     member,
     payment,
+    pointsEarned: earned !== null && earned > 0 && member ? earned : null,
+    lineFriendUrl,
   };
 }
 

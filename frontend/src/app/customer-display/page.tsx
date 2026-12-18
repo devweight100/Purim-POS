@@ -21,8 +21,11 @@ import { PairingView } from '@/components/customer-display/PairingView';
 import { ConnectingView } from '@/components/customer-display/ConnectingView';
 import { ConnectionBadge } from '@/components/customer-display/ConnectionBadge';
 
-/** Disconnected this long while paying: hide the QR (it may show an old amount). */
-const QR_HIDE_AFTER_MS = 5_000;
+/**
+ * Disconnected this long while paying: hide the QR (it may show an old amount). 4 s so the QR is gone within 5 s of
+ * the drop, render included (Playwright 78 checks it with the iPad offline).
+ */
+const QR_HIDE_AFTER_MS = 4_000;
 /** Disconnected this long: thin banner. */
 const BANNER_AFTER_MS = 10_000;
 const PAIR_POLL_MS = 2_000;
@@ -141,11 +144,14 @@ export default function CustomerDisplayPage() {
     });
   }, [phase, token]);
 
-  // ticks only while disconnected, to flip the QR-hide / banner flags on time
+  // while disconnected: flip the QR-hide / banner flags exactly on time, and tick for the "offline for" texts
   useEffect(() => {
     if (offlineSince === null) return;
+    const at = (ms: number) => setTimeout(() => setNow(Date.now()), Math.max(0, offlineSince + ms - Date.now()) + 20);
+    const hide = at(QR_HIDE_AFTER_MS);
+    const banner = at(BANNER_AFTER_MS);
     const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    return () => { clearTimeout(hide); clearTimeout(banner); clearInterval(t); };
   }, [offlineSince]);
 
   const mode = closed ? 'closed' : (snap?.mode ?? null);
@@ -179,7 +185,7 @@ export default function CustomerDisplayPage() {
       ) : mode === 'closed' ? (
         <ClosedView />
       ) : mode === 'idle' ? (
-        <IdleView storeName={snap?.storeName ?? ''} />
+        <IdleView storeName={snap?.storeName ?? ''} lineFriendUrl={snap?.lineFriendUrl ?? null} />
       ) : mode === 'payment' && snap ? (
         <PaymentView snap={snap} token={token} qrHidden={qrHidden} />
       ) : mode === 'thanks' && snap ? (

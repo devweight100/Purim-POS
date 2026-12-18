@@ -18,6 +18,8 @@ export interface StoreSettings {
   logoUrl?: string | null;
   qrImageUrl?: string | null;
   qrLabel?: string;
+  /** LINE OA "add friend" link (https://lin.ee/...), QR on the iPad customer display idle screen */
+  lineFriendUrl?: string | null;
   vatRate: number;
   /** the shop charges VAT on sales (prices VAT-inclusive); off = no VAT on bills/receipts */
   vatEnabled: boolean;

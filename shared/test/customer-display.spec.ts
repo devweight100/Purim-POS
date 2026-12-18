@@ -4,6 +4,8 @@ import {
   maskMemberName,
   normalizePairingCode,
   parseDisplaySnapshot,
+  isLineFriendUrl,
+  normalizeLineFriendUrl,
   DISPLAY_MAX_LINES,
 } from '../src/customer-display';
 import { buildPromptPayPayload } from '../src/promptpay';
@@ -21,6 +23,8 @@ const base = () => ({
   total: 190,
   member: { maskedName: 'สมชาย ก***', points: 120 },
   payment: null,
+  pointsEarned: null as number | null,
+  lineFriendUrl: null as string | null,
 });
 
 describe('customer display snapshot validation', () => {
@@ -122,5 +126,64 @@ describe('normalizePairingCode', () => {
     expect(normalizePairingCode('12345')).toBeNull();
     expect(normalizePairingCode('12345a')).toBeNull();
     expect(normalizePairingCode(123456)).toBeNull();
+  });
+});
+
+describe('points earned and LINE link on the snapshot', () => {
+  it('a snapshot from a POS page without the new fields still parses (both null)', () => {
+    const { pointsEarned: _p, lineFriendUrl: _l, ...old } = base();
+    expect(parseDisplaySnapshot(old)).toEqual(base());
+  });
+
+  it('keeps positive points of a member; drops them without a member, at 0 or when malformed', () => {
+    expect(parseDisplaySnapshot({ ...base(), mode: 'thanks', pointsEarned: 32 })?.pointsEarned).toBe(32);
+    expect(parseDisplaySnapshot({ ...base(), mode: 'thanks', pointsEarned: 32, member: null })?.pointsEarned).toBeNull();
+    expect(parseDisplaySnapshot({ ...base(), pointsEarned: 0 })?.pointsEarned).toBeNull();
+    expect(parseDisplaySnapshot({ ...base(), pointsEarned: -5 })?.pointsEarned).toBeNull();
+    expect(parseDisplaySnapshot({ ...base(), pointsEarned: '9' })?.pointsEarned).toBeNull();
+  });
+
+  it('keeps only a LINE add-friend link', () => {
+    expect(parseDisplaySnapshot({ ...base(), mode: 'idle', lineFriendUrl: 'https://lin.ee/AbCd123' })?.lineFriendUrl).toBe('https://lin.ee/AbCd123');
+    expect(parseDisplaySnapshot({ ...base(), lineFriendUrl: 'https://evil.example/lin.ee' })?.lineFriendUrl).toBeNull();
+  });
+});
+
+describe('isLineFriendUrl / normalizeLineFriendUrl', () => {
+  it('accepts LINE OA add-friend links on LINE hosts over https', () => {
+    for (const ok of [
+      'https://lin.ee/AbCd123',
+      'https://line.me/R/ti/p/@purimshop',
+      'https://line.me/R/ti/p/%40purimshop',
+      'https://line.me/ti/p/~purim',
+      'https://page.line.me/purimshop',
+      'https://line.me/R/ti/p/@purimshop?from=page',
+    ]) expect([ok, isLineFriendUrl(ok)]).toEqual([ok, true]);
+  });
+
+  it('refuses other hosts, http, credentials, ports, spaces and look-alikes', () => {
+    for (const bad of [
+      'http://lin.ee/AbCd123',
+      'https://lin.ee.evil.com/AbCd123',
+      'https://evil.com/https://lin.ee/AbCd',
+      'https://user@lin.ee/AbCd123',
+      'https://lin.ee:8443/AbCd123',
+      'https://lin.ee/ab',
+      'https://line.me/en/',
+      'https://line.me/R/ti/p/@a b',
+      'javascript:alert(1)',
+      '@purimshop',
+      'https://lin.ee/' + 'a'.repeat(200),
+      42,
+      null,
+    ]) expect([bad, isLineFriendUrl(bad)]).toEqual([bad, false]);
+  });
+
+  it('settings input: empty clears, a valid link is trimmed, anything else is an error', () => {
+    expect(normalizeLineFriendUrl('')).toEqual({ ok: true, value: null });
+    expect(normalizeLineFriendUrl(null)).toEqual({ ok: true, value: null });
+    expect(normalizeLineFriendUrl('  https://lin.ee/AbCd123 ')).toEqual({ ok: true, value: 'https://lin.ee/AbCd123' });
+    expect(normalizeLineFriendUrl('https://facebook.com/x')).toEqual({ ok: false });
+    expect(normalizeLineFriendUrl(5)).toEqual({ ok: false });
   });
 });
