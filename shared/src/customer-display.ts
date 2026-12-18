@@ -1,0 +1,228 @@
+/**
+ * Customer display (iPad facing the customer) — wire format between the cashier POS, the server relay and the
+ * display page (docs/customer-display-ipad.md). Used by the backend (validates every publish) and by the display
+ * page (validates every message it receives), so both sides accept exactly the same shape.
+ *
+ * The cashier sends a FULL snapshot on every change (never deltas): a display that reconnects needs one message.
+ * Amounts are computed by the cashier's cart getters (shared/src/pricing.ts) and only drawn by the display.
+ */
+
+export const DISPLAY_PROTOCOL_VERSION = 1;
+
+/** closed = the till has no open shift; idle = no customer; cart = scanning; payment = paying; thanks = sale saved */
+export const DISPLAY_MODES = ['closed', 'idle', 'cart', 'payment', 'thanks'] as const;
+export type DisplayMode = (typeof DISPLAY_MODES)[number];
+
+/** Most lines a snapshot carries (newest first; the display shows the count of all lines separately). */
+export const DISPLAY_MAX_LINES = 200;
+/** Largest JSON body the server accepts for one snapshot. */
+export const DISPLAY_MAX_SNAPSHOT_BYTES = 96 * 1024;
+/** The cashier republishes at least this often so the server knows the till is alive. */
+export const DISPLAY_HEARTBEAT_MS = 60_000;
+/** No publish for this long: the server tells the display the till is closed. */
+export const DISPLAY_STALE_MS = 3 * 60_000;
+/** Empty cart for this long: idle screen. */
+export const DISPLAY_IDLE_AFTER_MS = 30_000;
+/** Thank-you screen after a sale. */
+export const DISPLAY_THANKS_MS = 5_000;
+
+export interface DisplayLine {
+  key: string;
+  name: string;
+  qty: number;
+  unitName: string;
+  unitPrice: number;
+  lineTotal: number;
+  /** e.g. "ลด ฿5.00/หน่วย" */
+  discountNote: string | null;
+  /** relative /api/product-images/... URL only */
+  thumbUrl: string | null;
+}
+
+export type DisplayMember = null | { maskedName: string; points: number | null };
+
+export type DisplayPayment =
+  | null
+  | { method: 'CASH'; total: number; received: number; change: number }
+  | { method: 'QR'; amount: number; qrPayload: string | null; qrImageUrl: string | null; accountName: string }
+  | { method: 'SPLIT'; total: number; cash: number; qrAmount: number; qrPayload: string | null; qrImageUrl: string | null; accountName: string };
+
+export interface DisplaySnapshot {
+  v: 1;
+  /** random id of one POS page load; with seq it orders snapshots */
+  session: string;
+  seq: number;
+  mode: DisplayMode;
+  storeName: string;
+  lines: DisplayLine[];
+  /** number of lines in the cart (lines[] may be capped) */
+  lineCount: number;
+  itemCount: number;
+  discount: number;
+  total: number;
+  member: DisplayMember;
+  payment: DisplayPayment;
+}
+
+// ─── validation (untrusted input on the server AND on the display) ───
+
+const MONEY_MAX = 1e10;
+
+function text(v: unknown, max: number): string | null {
+  if (typeof v !== 'string') return null;
+  return v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+}
+
+function num(v: unknown, min: number, max: number): number | null {
+  return typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : null;
+}
+
+/** Only same-origin API pictures may be drawn on the customer screen (never an outside address). */
+export function isDisplayImageUrl(v: unknown): v is string {
+  return typeof v === 'string' && v.length <= 300 && /^\/api\/[A-Za-z0-9/_.?=&%-]+$/.test(v) && !v.includes('..');
+}
+
+/** EMVCo QR payload characters (PromptPay payloads are digits and upper-case letters). */
+function qrPayload(v: unknown): string | null | undefined {
+  if (v === null) return null;
+  if (typeof v !== 'string' || v.length < 20 || v.length > 512 || !/^[0-9A-Za-z .\-]+$/.test(v)) return undefined;
+  return v;
+}
+
+function imageOrNull(v: unknown): string | null | undefined {
+  if (v === null || v === undefined || v === '') return null;
+  return isDisplayImageUrl(v) ? v : undefined;
+}
+
+function parseLine(raw: unknown): DisplayLine | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const key = text(r.key, 120);
+  const name = text(r.name, 200);
+  const qty = num(r.qty, -1e6, 1e6);
+  const unitPrice = num(r.unitPrice, -MONEY_MAX, MONEY_MAX);
+  const lineTotal = num(r.lineTotal, -MONEY_MAX, MONEY_MAX);
+  if (!key || name === null || qty === null || unitPrice === null || lineTotal === null) return null;
+  const thumb = imageOrNull(r.thumbUrl);
+  return {
+    key,
+    name: name || 'สินค้า',
+    qty,
+    unitName: text(r.unitName, 40) ?? '',
+    unitPrice,
+    lineTotal,
+    discountNote: r.discountNote == null ? null : (text(r.discountNote, 80) || null),
+    thumbUrl: thumb === undefined ? null : thumb,
+  };
+}
+
+function parseMember(raw: unknown): DisplayMember | undefined {
+  if (raw === null) return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const maskedName = text(r.maskedName, 80);
+  if (!maskedName) return undefined;
+  const points = r.points === null || r.points === undefined ? null : num(r.points, -1e9, 1e9);
+  return { maskedName, points: points ?? null };
+}
+
+function parsePayment(raw: unknown): DisplayPayment | undefined {
+  if (raw === null) return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const money = (k: string) => num(r[k], 0, MONEY_MAX);
+  if (r.method === 'CASH') {
+    const total = money('total'), received = money('received'), change = money('change');
+    if (total === null || received === null || change === null) return undefined;
+    return { method: 'CASH', total, received, change };
+  }
+  if (r.method === 'QR' || r.method === 'SPLIT') {
+    const payload = qrPayload(r.qrPayload);
+    const image = imageOrNull(r.qrImageUrl);
+    if (payload === undefined || image === undefined) return undefined;
+    const accountName = text(r.accountName, 120) ?? '';
+    if (r.method === 'QR') {
+      const amount = money('amount');
+      if (amount === null) return undefined;
+      return { method: 'QR', amount, qrPayload: payload, qrImageUrl: image, accountName };
+    }
+    const total = money('total'), cash = money('cash'), qrAmount = money('qrAmount');
+    if (total === null || cash === null || qrAmount === null) return undefined;
+    return { method: 'SPLIT', total, cash, qrAmount, qrPayload: payload, qrImageUrl: image, accountName };
+  }
+  return undefined;
+}
+
+/**
+ * Untrusted value -> a clean snapshot, or null when it is not a valid v1 snapshot. Strings are trimmed and capped,
+ * control characters removed, pictures limited to same-origin /api/ URLs, malformed lines dropped.
+ */
+export function parseDisplaySnapshot(raw: unknown): DisplaySnapshot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (r.v !== DISPLAY_PROTOCOL_VERSION) return null;
+  if (!DISPLAY_MODES.includes(r.mode as DisplayMode)) return null;
+  const session = text(r.session, 64);
+  const seq = num(r.seq, 0, Number.MAX_SAFE_INTEGER);
+  if (!session || seq === null || !Number.isInteger(seq)) return null;
+  if (!Array.isArray(r.lines) || r.lines.length > DISPLAY_MAX_LINES) return null;
+  const member = parseMember(r.member);
+  const payment = parsePayment(r.payment);
+  if (member === undefined || payment === undefined) return null;
+  const total = num(r.total, -MONEY_MAX, MONEY_MAX);
+  const discount = num(r.discount, -MONEY_MAX, MONEY_MAX);
+  const itemCount = num(r.itemCount, -1e9, 1e9);
+  if (total === null || discount === null || itemCount === null) return null;
+  const lines = r.lines.map(parseLine).filter((l): l is DisplayLine => l !== null);
+  const lineCount = num(r.lineCount, 0, 1e6);
+  return {
+    v: 1,
+    session,
+    seq,
+    mode: r.mode as DisplayMode,
+    storeName: text(r.storeName, 120) ?? '',
+    lines,
+    lineCount: lineCount === null ? lines.length : Math.max(Math.floor(lineCount), lines.length),
+    itemCount,
+    discount,
+    total,
+    member,
+    payment,
+  };
+}
+
+/** Is `next` newer than `current`? A new POS page load (other session) always wins. */
+export function isNewerSnapshot(current: Pick<DisplaySnapshot, 'session' | 'seq'> | null, next: Pick<DisplaySnapshot, 'session' | 'seq'>): boolean {
+  if (!current) return true;
+  if (current.session !== next.session) return true;
+  return next.seq > current.seq;
+}
+
+/**
+ * Name shown to the customer: never the full name or phone. Person -> first name + first letter of the next word;
+ * company -> first 6 characters; a name without letters (a phone number) -> first 3 digits.
+ */
+export function maskMemberName(name: string, isCompany: boolean): string {
+  const clean = name.trim().replace(/\s+/g, ' ');
+  if (!clean) return '***';
+  if (!/\p{L}/u.test(clean)) return `${Array.from(clean.replace(/\D/g, '')).slice(0, 3).join('')}***`;
+  if (isCompany) return `${Array.from(clean).slice(0, 6).join('')}***`;
+  const [first, second] = clean.split(' ');
+  return second ? `${first} ${Array.from(second)[0]}***` : first;
+}
+
+// ─── pairing ───
+
+/** 6-digit pairing code shown on the iPad. */
+export const PAIRING_CODE_RE = /^\d{6}$/;
+/** How long a pairing code stays valid. */
+export const PAIRING_CODE_TTL_MS = 10 * 60_000;
+/** Display token: 43 base64url characters (32 random bytes). */
+export const DISPLAY_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+
+/** Typed code -> 6 digits (spaces / dashes ignored), or null. */
+export function normalizePairingCode(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const digits = raw.replace(/[\s-]/g, '');
+  return PAIRING_CODE_RE.test(digits) ? digits : null;
+}

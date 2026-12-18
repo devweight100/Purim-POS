@@ -41,6 +41,7 @@ import {
 import { api } from "@/lib/api";
 import { useProductStore } from "@/lib/store/product-store";
 import { SellingDeviceSetting } from "@/components/settings/SellingDeviceSetting";
+import { CustomerDisplaySettings } from "@/components/settings/CustomerDisplaySettings";
 import { useShiftStore } from "@/lib/store/shift-store";
 import { useCartStore } from "@/lib/store/cart-store";
 import { 
@@ -1370,6 +1371,7 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
           <SellingDeviceSetting />
+          {(user?.role === "ADMIN" || user?.role === "MANAGER") && <CustomerDisplaySettings />}
         </div>
       )}
 

@@ -77,3 +77,14 @@ export function setTerminalId(id: string) {
     /* old desktop app */
   }
 }
+
+/** The till's display name: the custom name set on this machine, else "จุดขาย #<first 6 of the id>". */
+export function getTerminalName(terminalId = getTerminalId()): string {
+  let custom: string | null = null;
+  try {
+    custom = localStorage.getItem('purim_terminal_custom_name');
+  } catch {
+    custom = null;
+  }
+  return custom || `จุดขาย #${terminalId.slice(0, 6).toUpperCase()}`;
+}

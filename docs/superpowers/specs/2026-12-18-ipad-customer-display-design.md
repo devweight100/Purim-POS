@@ -1,11 +1,12 @@
-# iPad customer display — design plan (no code yet)
+# iPad customer display — design plan
 
 > **สรุปสำหรับเจ้าของร้าน:** แผนใช้ไอแพดเป็นจอฝั่งลูกค้า เปิดหน้าเว็บ `http://<เครื่องแม่>:3000/customer-display` จาก Safari
 > (เพิ่มลงหน้าจอโฮม) จับคู่กับเครื่องขายด้วยรหัส 6 หลักครั้งเดียว แล้วเห็นตะกร้า ยอดเงิน และ QR พร้อมเพย์แบบสดผ่านเครื่องแม่
 > ล็อกไอแพดด้วย Guided Access ไม่ต้องติดตั้งแอปเพิ่ม และไม่ต้องอัปเดตโปรแกรมเครื่องลูก Windows
-> แผนนี้ยังไม่ได้เขียนโค้ด รอเจ้าของร้านตอบคำถามท้ายเอกสาร (หัวข้อ 11) ก่อน
+> เจ้าของร้านเลือก "ตามที่แนะนำ" ทุกข้อ (หัวข้อ 11) และทำเฟส 1 แล้ว: ดู `docs/customer-display-ipad.md`
 
-Status: **draft, waiting for owner answers** (section 11). Date: 2026-12-18.
+Status: **phase 1 built** (2026-12-18). The owner accepted every recommendation in section 11; the LINE QR on the
+idle screen was left out because the system has no LINE add-friend link setting yet. Implementation: `docs/customer-display-ipad.md`.
 Related: `docs/android-pos.md` and the Android dual-screen work on branch `ccr-50ffce6b-o1ttxx` (not merged into `main`).
 
 ---

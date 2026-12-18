@@ -722,3 +722,9 @@ html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .
     break-inside: avoid;
   }
 }
+
+/* Customer display (iPad): the newest line flashes once when it appears (docs/customer-display-ipad.md). */
+@keyframes display-flash {
+  0% { background-color: #fef08a; }
+  100% { background-color: transparent; }
+}

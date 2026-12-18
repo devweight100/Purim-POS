@@ -28,6 +28,7 @@ import { convertThaiToEnBarcode } from '@/lib/thai-barcode-converter';
 import { reportUnknownBarcodeScan } from '@/lib/store/unknown-scan-store';
 import { toast } from 'sonner';
 import { PosLogoutButton } from '@/components/pos/PosLogoutButton';
+import { PosCustomerDisplayButton } from '@/components/pos/PosCustomerDisplayButton';
 import { PosViewModeSwitch } from '@/components/pos/PosViewModeSwitch';
 import { PosCountBadge } from '@/components/pos/PosCountBadge';
 import { useDebtorCounts } from '@/lib/pos/debtor-counts';
@@ -409,7 +410,8 @@ export function PosListLayout({
 
       {/* ─── 1. TOP CONTROL & DIGITAL LED DISPLAY BAR ─── */}
       <div className="bg-white p-3 sm:p-4 border-b border-slate-200 flex items-start gap-3 shrink-0 shadow-sm">
-        {/* Program logo = back to main menu */}
+        {/* Program logo = back to main menu; under it the customer display (iPad) button (the bottom bar is full at 1093 px) */}
+        <div className="shrink-0 flex flex-col items-center gap-2.5">
 {backOfficeHome ? (
         <Link
           href={backOfficeHome}
@@ -422,6 +424,8 @@ export function PosListLayout({
         ) : (
           <PosShopLogo className="shrink-0 block w-13 h-13 rounded-xl bg-white object-contain p-1 shadow-sm ring-1 ring-slate-200" />
         )}
+          <PosCustomerDisplayButton iconOnly className="w-13 !h-13 justify-center !px-0" />
+        </div>
       <div className="flex-1 min-w-0 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-center">
         
         {/* Left Search & Note Input Area (4 cols) */}

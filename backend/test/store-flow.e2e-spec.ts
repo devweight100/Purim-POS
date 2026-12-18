@@ -5881,4 +5881,189 @@ d('store flow (e2e)', () => {
     });
   });
 
+  describe('customer display (iPad): pairing, live relay, token scope, unpair, LAN only', () => {
+    type SseEvent = { type: string; data: any };
+    let base = '';
+    beforeAll(async () => {
+      const server = app.getHttpServer() as httpModule.Server;
+      if (!server.listening) await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+      base = `http://127.0.0.1:${(server.address() as any).port}`;
+    });
+
+    /** Opens the display stream and parses its events (Nest SSE: "event: x\ndata: {...}\n\n"). */
+    const openStream = (token: string) =>
+      new Promise<{ status: number; events: SseEvent[]; ended: () => boolean; close: () => void; waitFor: (pred: (e: SseEvent) => boolean, ms?: number) => Promise<SseEvent> }>((resolve, reject) => {
+        const req = httpModule.get(`${base}/api/customer-display/stream?t=${encodeURIComponent(token)}`, (res) => {
+          const events: SseEvent[] = [];
+          const waiters: Array<() => void> = [];
+          let buf = '';
+          let ended = false;
+          res.setEncoding('utf8');
+          res.on('data', (chunk: string) => {
+            buf += chunk;
+            let i: number;
+            while ((i = buf.indexOf('\n\n')) >= 0) {
+              const blockText = buf.slice(0, i);
+              buf = buf.slice(i + 2);
+              let type = 'message';
+              let data = '';
+              for (const line of blockText.split('\n')) {
+                if (line.startsWith('event: ')) type = line.slice(7);
+                else if (line.startsWith('data: ')) data += line.slice(6);
+              }
+              let parsed: any = null;
+              try { parsed = data ? JSON.parse(data) : null; } catch { parsed = data; }
+              events.push({ type, data: parsed });
+              waiters.slice().forEach((w) => w());
+            }
+          });
+          res.on('end', () => { ended = true; waiters.slice().forEach((w) => w()); });
+          resolve({
+            status: res.statusCode || 0,
+            events,
+            ended: () => ended,
+            close: () => req.destroy(),
+            waitFor: (pred, ms = 3000) => new Promise((ok, fail) => {
+              const check = () => { const e = events.find(pred); if (e) { ok(e); return true; } return false; };
+              if (check()) return;
+              const t = setTimeout(() => fail(new Error('no matching display event: ' + JSON.stringify(events))), ms);
+              waiters.push(() => { if (check()) clearTimeout(t); });
+            }),
+          });
+        });
+        req.on('error', reject);
+      });
+
+    const snapshot = (seq: number, over: Record<string, any> = {}) => ({
+      v: 1, session: 'e2e-session', seq, mode: 'cart', storeName: 'ร้าน E2E',
+      lines: [{ key: 'p:u:0', name: 'ปูนซีเมนต์', qty: 2, unitName: 'ถุง', unitPrice: 150, lineTotal: 300, discountNote: null, thumbUrl: null }],
+      lineCount: 1, itemCount: 2, discount: 0, total: 300, member: null, payment: null, ...over,
+    });
+    const TERMINAL = 'e2e-display-till-1';
+    const state2: { token?: string; deviceId?: string } = {};
+
+    it('pairs an iPad: code -> cashier enters it on the till -> the iPad collects its token once', async () => {
+      const start = (await http.post('/api/customer-display/pair/start').expect(200)).body;
+      expect(start.code).toMatch(/^\d{6}$/);
+      expect(typeof start.secret).toBe('string');
+      const status = (q: string) => http.get(`/api/customer-display/pair/status?${q}`);
+      expect((await status(`code=${start.code}&s=${start.secret}`).expect(200)).body).toMatchObject({ status: 'waiting' });
+      await status(`code=${start.code}&s=wrong`).expect(404);
+
+      // no login -> 401; wrong code -> 400; bad terminal id -> 400
+      await http.post('/api/customer-display/pair').send({ code: start.code, terminalId: TERMINAL }).expect(401);
+      const wrong = start.code === '000000' ? '000001' : '000000';
+      await api('post', '/customer-display/pair', C, { code: wrong, terminalId: TERMINAL }).expect(400);
+      await api('post', '/customer-display/pair', C, { code: start.code, terminalId: 'bad id!' }).expect(400);
+
+      const paired = (await api('post', '/customer-display/pair', C, { code: start.code, terminalId: TERMINAL, terminalName: 'เคาน์เตอร์ 1' }).expect(200)).body;
+      expect(paired.label).toBe('จอลูกค้า เคาน์เตอร์ 1');
+      // the same code cannot pair a second time
+      await api('post', '/customer-display/pair', C, { code: start.code, terminalId: TERMINAL }).expect(400);
+
+      const done = (await status(`code=${start.code}&s=${start.secret}`).expect(200)).body;
+      expect(done).toMatchObject({ status: 'paired', deviceId: paired.id, label: paired.label });
+      expect(done.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      await status(`code=${start.code}&s=${start.secret}`).expect(404); // handed over once only
+      state2.token = done.token;
+      state2.deviceId = paired.id;
+
+      // only the hash is stored
+      const prisma = new PrismaClient();
+      const row = await prisma.customerDisplayDevice.findUnique({ where: { id: paired.id } });
+      const audit = await prisma.auditLog.count({ where: { action: 'CUSTOMER_DISPLAY_PAIR', entityId: paired.id } });
+      await prisma.$disconnect();
+      expect(row?.tokenHash).toHaveLength(64);
+      expect(row?.tokenHash).not.toContain(done.token);
+      expect(audit).toBe(1);
+
+      expect((await http.get(`/api/customer-display/me?t=${done.token}`).expect(200)).body).toMatchObject({ id: paired.id, terminalId: TERMINAL });
+      await http.get(`/api/customer-display/me?t=${'x'.repeat(43)}`).expect(401);
+      await http.get('/api/customer-display/me').expect(401);
+      const till = (await api('get', `/customer-display/terminal?terminalId=${TERMINAL}`, C).expect(200)).body.devices;
+      expect(till.map((x: any) => x.id)).toEqual([paired.id]);
+    });
+
+    it('relays the till\'s snapshots live to its display only; drops older / invalid ones', async () => {
+      const s = await openStream(state2.token!);
+      try {
+        expect(s.status).toBe(200);
+        await s.waitFor((e) => e.type === 'closed'); // nothing published yet
+        expect((await api('get', '/customer-display/devices', A).expect(200)).body.devices.find((x: any) => x.id === state2.deviceId).connected).toBe(true);
+
+        expect((await api('post', '/customer-display/publish', C, { terminalId: TERMINAL, snapshot: snapshot(1) }).expect(200)).body).toEqual({ forwarded: true });
+        const got = await s.waitFor((e) => e.type === 'snapshot' && e.data.seq === 1);
+        expect(got.data).toMatchObject({ total: 300, lines: [{ name: 'ปูนซีเมนต์' }] });
+
+        expect((await api('post', '/customer-display/publish', C, { terminalId: TERMINAL, snapshot: snapshot(1, { total: 1 }) }).expect(200)).body).toEqual({ forwarded: false });
+        await api('post', '/customer-display/publish', C, { terminalId: TERMINAL, snapshot: { ...snapshot(2), v: 9 } }).expect(400);
+        await api('post', '/customer-display/publish', C, { terminalId: TERMINAL, snapshot: snapshot(2, { lines: new Array(201).fill(snapshot(1).lines[0]) }) }).expect(400);
+        await http.post('/api/customer-display/publish').send({ terminalId: TERMINAL, snapshot: snapshot(3) }).expect(401);
+        // another till's snapshot never reaches this display
+        await api('post', '/customer-display/publish', C, { terminalId: 'e2e-other-till', snapshot: snapshot(50, { total: 999 }) }).expect(200);
+
+        const pay = { method: 'QR', amount: 300, qrPayload: '00020101021229370016A000000677010111011300668123456785802TH530376454063000.006304ABCD', qrImageUrl: null, accountName: 'ร้าน E2E' };
+        await api('post', '/customer-display/publish', C, { terminalId: TERMINAL, snapshot: snapshot(4, { mode: 'payment', payment: pay }) }).expect(200);
+        expect((await s.waitFor((e) => e.type === 'snapshot' && e.data.seq === 4)).data.payment).toEqual(pay);
+        expect(s.events.some((e) => e.type === 'snapshot' && e.data.total === 999)).toBe(false);
+        expect(s.events.some((e) => e.type === 'snapshot' && e.data.total === 1)).toBe(false);
+      } finally {
+        s.close();
+      }
+      // a reconnecting display gets the latest snapshot at once
+      const again = await openStream(state2.token!);
+      try {
+        expect((await again.waitFor((e) => e.type === 'snapshot')).data.seq).toBe(4);
+      } finally {
+        again.close();
+      }
+    });
+
+    it('fixed bank QR picture only with a display token', async () => {
+      const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+      const acc = (await api('post', '/bank-accounts', A, { bankName: 'กสิกรไทย', accountName: 'ร้าน QR รูป', accountNumber: '555-0-00001-1', qrCodeUrl: png }).expect(201)).body;
+      const r = await http.get(`/api/customer-display/bank-qr/${acc.id}?t=${state2.token}`).expect(200);
+      expect(r.headers['content-type']).toBe('image/png');
+      expect(Buffer.isBuffer(r.body) ? r.body.length : 0).toBeGreaterThan(10);
+      await http.get(`/api/customer-display/bank-qr/${acc.id}`).expect(401);
+      await http.get(`/api/customer-display/bank-qr/${randomUUID()}?t=${state2.token}`).expect(404);
+      await api('delete', `/bank-accounts/${acc.id}`, A);
+    });
+
+    it('back office: list / rename for ADMIN and MANAGER only', async () => {
+      await api('get', '/customer-display/devices', C).expect(403);
+      await api('patch', `/customer-display/devices/${state2.deviceId}`, C, { label: 'x' }).expect(403);
+      await api('patch', `/customer-display/devices/${state2.deviceId}`, A, { label: '  ' }).expect(400);
+      expect((await api('patch', `/customer-display/devices/${state2.deviceId}`, A, { label: 'ไอแพดหน้าร้าน' }).expect(200)).body.label).toBe('ไอแพดหน้าร้าน');
+      const row = (await api('get', '/customer-display/devices', A).expect(200)).body.devices.find((x: any) => x.id === state2.deviceId);
+      expect(row).toMatchObject({ label: 'ไอแพดหน้าร้าน', terminalId: TERMINAL });
+      expect(row.lastSeenAt).toBeTruthy();
+    });
+
+    it('LAN only: every customer display path is 404 through the tunnel', async () => {
+      const h = { 'cf-ray': '8f00aa-SIN' };
+      await http.post('/api/customer-display/pair/start').set(h).expect(404);
+      await http.get(`/api/customer-display/me?t=${state2.token}`).set(h).expect(404);
+      await http.get(`/api/customer-display/stream?t=${state2.token}`).set(h).expect(404);
+      await http.get('/api/customer-display/pair/status?code=123456&s=x').set(h).expect(404);
+      await (http as any).post('/api/customer-display/publish').set(h).set('Authorization', 'Bearer ' + C).send({ terminalId: TERMINAL, snapshot: snapshot(9) }).expect(404);
+    });
+
+    it('unpair from the till: the display is told, its stream ends, its token stops working', async () => {
+      const s = await openStream(state2.token!);
+      try {
+        await s.waitFor((e) => e.type === 'snapshot' || e.type === 'closed');
+        await api('delete', `/customer-display/terminal/devices/${state2.deviceId}?terminalId=other-till`, C).expect(404);
+        await api('delete', `/customer-display/terminal/devices/${state2.deviceId}?terminalId=${TERMINAL}`, C).expect(200);
+        await s.waitFor((e) => e.type === 'revoked');
+      } finally {
+        s.close();
+      }
+      await http.get(`/api/customer-display/me?t=${state2.token}`).expect(401);
+      await http.get(`/api/customer-display/stream?t=${state2.token}`).expect(401);
+      expect((await api('get', `/customer-display/terminal?terminalId=${TERMINAL}`, C).expect(200)).body.devices).toEqual([]);
+      await api('delete', `/customer-display/devices/${state2.deviceId}`, A).expect(404);
+    });
+  });
+
 });

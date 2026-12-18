@@ -16,6 +16,7 @@ import type { PosController } from '@/lib/pos/use-pos-controller';
 import { PosViewModeSwitch } from '../PosViewModeSwitch';
 import type { Product, ProductUnit } from '@/lib/types';
 import { PosLogoutButton } from '../PosLogoutButton';
+import { PosCustomerDisplayButton } from '../PosCustomerDisplayButton';
 import { PosCountBadge } from '../PosCountBadge';
 import { PosScannerInput } from '../PosDialogs';
 import { useCartStore } from '@/lib/store/cart-store';
@@ -313,6 +314,7 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
         )}
 
         {/* Logout last, away from the sale buttons */}
+        <PosCustomerDisplayButton compact />
         <PosLogoutButton compact />
       </div>
 

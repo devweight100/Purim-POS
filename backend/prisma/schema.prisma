@@ -1646,3 +1646,23 @@ model DocumentCounter {
   @@id([docType, period])
   @@map("document_counters")
 }
+
+// ─────────────────────────────────────────────
+// Customer display (iPad facing the customer, docs/customer-display-ipad.md)
+// ─────────────────────────────────────────────
+
+/// An iPad paired with one sales terminal. Only the SHA-256 of its display token is stored.
+model CustomerDisplayDevice {
+  id          String    @id @default(uuid())
+  label       String
+  terminalId  String    @map("terminal_id")
+  tokenHash   String    @unique @map("token_hash")
+  createdById String?   @map("created_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  lastSeenAt  DateTime? @map("last_seen_at")
+  lastIp      String?   @map("last_ip")
+  revokedAt   DateTime? @map("revoked_at")
+
+  @@index([terminalId])
+  @@map("customer_display_devices")
+}

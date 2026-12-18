@@ -682,6 +682,16 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Verified for both 2026-12-17 rounds: backend tsc + jest 278 + e2e 205 passed / 9 skipped; frontend tsc + eslint 0 errors + vitest 616 +
   next build + Playwright full suite 268 passed / 4 skipped (incl. new 76, 77); `prisma migrate diff` empty.
 
+## 2026-12-18 iPad customer display, phase 1 (docs/customer-display-ipad.md)
+
+- Owner request: an iPad facing the customer shows the items, the PromptPay QR and the amount, live from the server PC, 8-9 h a day. Plan `docs/superpowers/specs/2026-12-18-ipad-customer-display-design.md`; the owner accepted every recommendation (landscape, one iPad per till, touch off, thumbnails, idle logo + clock, Android branch parked, any cashier pairs their own till).
+- `/customer-display` (no login): 6-digit pairing code -> the cashier types it in the new POS button "จอลูกค้า" (touch screen: next to log out; list view: under the logo, the bottom bar is full at 1093 px; dot = connected) -> display token (sha256 stored). Screens: cart (newest on top, thumbnails, total, masked member), payment (the SAME PromptPay QR as the cashier, also after a numpad amount; cash received / change; split), thanks 5 s, idle after 30 s (logo + Bangkok clock), closed (no open shift / no publish for 3 min), offline badge + QR hidden after 5 s offline.
+- Transport: the POS posts full snapshots (`POST /api/customer-display/publish`, coalesced 100 ms, heartbeat 60 s), the server keeps the latest per terminal in memory and streams it over SSE (`GET /api/customer-display/stream?t=`). Protocol + validation in `shared/src/customer-display.ts`; QR amount rule `qrPaymentAmount` shared by PaymentModal and the display.
+- Settings > อุปกรณ์: "จอลูกค้า (ไอแพด)" list for ADMIN / MANAGER (rename, unpair; audited). Unpair sends the iPad back to the pairing screen.
+- LAN only: no tunnel allowlist change (tunnelled requests 404). Home Screen icon opens the display (`/manifest.webmanifest?app=display`).
+- Additive migration `20261231000000_customer_display_devices`. Server update only, no desktop change. Thai iPad guide `Installer/Server/คู่มือ-จอลูกค้า-iPad.txt` (Add to Home Screen, Auto-Lock never, Guided Access, Focus).
+- Verified: backend tsc + jest 297 + e2e 211 passed / 9 skipped (fresh DB); `prisma migrate diff` empty; frontend tsc + eslint 0 errors + vitest 636 (incl. shared) + next build + Playwright full suite 277 passed / 4 skipped on a fresh DB (new 78). Before / after screenshots at 1366x768, 1920x1080, 1093x614 (DSF 2) plus iPad sizes in the session scratchpad `shots/`.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

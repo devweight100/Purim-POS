@@ -16,6 +16,21 @@ export function promptPayOf(acc: { promptpayType?: string | null; promptpayId?: 
   return n.ok ? { type, id: n.id } : null;
 }
 
+/** QR modules (error correction M) for an already-built payload, e.g. the one the cashier sends to the customer display. */
+export function qrModules(payload: string): boolean[][] {
+  const qr = qrcode(0, 'M');
+  qr.addData(payload, 'Byte');
+  qr.make();
+  const n = qr.getModuleCount();
+  const modules: boolean[][] = [];
+  for (let r = 0; r < n; r++) {
+    const row: boolean[] = [];
+    for (let c = 0; c < n; c++) row.push(qr.isDark(r, c));
+    modules.push(row);
+  }
+  return modules;
+}
+
 export type PromptPayQrData = { payload: string; modules: boolean[][]; masked: string };
 
 /**
@@ -31,17 +46,7 @@ export function promptPayQr(type: PromptPayIdType, id: string, amount: number): 
   } catch {
     return null;
   }
-  const qr = qrcode(0, 'M');
-  qr.addData(payload, 'Byte');
-  qr.make();
-  const n = qr.getModuleCount();
-  const modules: boolean[][] = [];
-  for (let r = 0; r < n; r++) {
-    const row: boolean[] = [];
-    for (let c = 0; c < n; c++) row.push(qr.isDark(r, c));
-    modules.push(row);
-  }
-  return { payload, modules, masked: maskPromptPayId(type, id) };
+  return { payload, modules: qrModules(payload), masked: maskPromptPayId(type, id) };
 }
 
 /** One SVG path ("M x y h1 v1 h-1 z" per dark module, runs merged) for a module matrix. */

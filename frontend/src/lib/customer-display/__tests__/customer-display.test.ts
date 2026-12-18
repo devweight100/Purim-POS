@@ -1,0 +1,110 @@
+import { describe, expect, it, beforeEach } from 'vitest';
+import type { CartItem } from '@/lib/types';
+import { buildSnapshot, displayModeOf, type SnapshotInput } from '../build-snapshot';
+import { qrPaymentAmount, toDisplayPayment, usePaymentDisplay } from '../payment-display-store';
+import { displayImageSrc } from '../display-client';
+import { promptPayQr } from '@/lib/promptpay-qr';
+import { parseDisplaySnapshot, DISPLAY_IDLE_AFTER_MS } from '@shared/customer-display';
+
+const item = (over: Partial<CartItem> = {}): CartItem => ({
+  productId: 'p1', name: 'สว่าน', sku: 'S1', originalPrice: 100, customPrice: null, quantity: 2, unitId: 'u1', unitName: 'ชิ้น',
+  conversionFactor: 1, discountType: 'baht', discountValue: 0, hasVat: false, ...over,
+} as CartItem);
+
+const input = (over: Partial<SnapshotInput> = {}): SnapshotInput => ({
+  session: 's', seq: 1, shiftOpen: true, items: [item()], getLineTotal: (i) => i.quantity * (i.customPrice ?? i.originalPrice),
+  thumbOf: () => '/api/product-images/1?size=thumb', totals: { total: 200, discount: 0, itemCount: 2 }, member: null,
+  paymentPhase: 'none', payment: null, storeName: 'ร้าน', emptySinceMs: null, nowMs: 1000, ...over,
+});
+
+describe('displayModeOf', () => {
+  it('cart while scanning, payment only with a payment view, thanks after the sale', () => {
+    expect(displayModeOf(input())).toBe('cart');
+    expect(displayModeOf(input({ paymentPhase: 'paying', payment: null }))).toBe('cart');
+    expect(displayModeOf(input({ paymentPhase: 'paying', payment: { method: 'CASH', total: 200, received: 500, change: 300 } }))).toBe('payment');
+    expect(displayModeOf(input({ items: [], paymentPhase: 'done' }))).toBe('thanks');
+    // the sold bill can still be in the cart while the till shows its success screen
+    expect(displayModeOf(input({ paymentPhase: 'done' }))).toBe('thanks');
+  });
+
+  it('empty cart: welcome, idle after 30 s, closed without a shift', () => {
+    expect(displayModeOf(input({ items: [], emptySinceMs: 0, nowMs: DISPLAY_IDLE_AFTER_MS - 1 }))).toBe('cart');
+    expect(displayModeOf(input({ items: [], emptySinceMs: 0, nowMs: DISPLAY_IDLE_AFTER_MS }))).toBe('idle');
+    expect(displayModeOf(input({ items: [], shiftOpen: false, emptySinceMs: 0, nowMs: 1 }))).toBe('closed');
+    // a bill already on the till still shows, shift or not
+    expect(displayModeOf(input({ shiftOpen: false }))).toBe('cart');
+  });
+});
+
+describe('buildSnapshot', () => {
+  it('newest line first, passes the server validation, carries no QR outside payment', () => {
+    const s = buildSnapshot(input({
+      items: [item(), item({ productId: 'p2', name: 'ดอกสว่าน', quantity: 1, originalPrice: 45 })],
+      paymentPhase: 'none',
+      payment: { method: 'QR', amount: 1, qrPayload: null, qrImageUrl: null, accountName: '' },
+    }));
+    expect(s.lines.map((l) => l.name)).toEqual(['ดอกสว่าน', 'สว่าน']);
+    expect(s.lineCount).toBe(2);
+    expect(s.payment).toBeNull();
+    expect(parseDisplaySnapshot(s)).toEqual(s);
+  });
+});
+
+describe('toDisplayPayment', () => {
+  const bank = { id: '0b8b7c56-3c1e-4d0f-9f3a-2a7f1d2a9c11', accountName: 'ร้านภูริม', promptpayType: 'MOBILE', promptpayId: '0812345678', qrImageUrl: 'data:image/png;base64,AAAA' };
+
+  it('QR uses the same locked-amount payload as the cashier QR', () => {
+    const p = toDisplayPayment({ method: 'QR', total: 190.5, cashReceived: 0, qrReceived: 0, bank });
+    expect(p).toMatchObject({ method: 'QR', amount: 190.5, accountName: 'ร้านภูริม', qrImageUrl: null });
+    expect(p && 'qrPayload' in p ? p.qrPayload : null).toBe(promptPayQr('MOBILE', '0812345678', 190.5)?.payload);
+  });
+
+  it('QR follows the amount typed on the numpad, exactly like the cashier QR', () => {
+    const p = toDisplayPayment({ method: 'QR', total: 190.5, cashReceived: 0, qrReceived: 100, bank });
+    expect(p).toMatchObject({ method: 'QR', amount: 100 });
+    expect(p && 'qrPayload' in p ? p.qrPayload : null).toBe(promptPayQr('MOBILE', '0812345678', 100)?.payload);
+    expect(qrPaymentAmount(190.5, 0)).toBe(190.5);
+  });
+
+  it('fixed QR picture when there is no PromptPay ID; never the data URL itself', () => {
+    const p = toDisplayPayment({ method: 'QR', total: 100, cashReceived: 0, qrReceived: 0, bank: { ...bank, promptpayType: null, promptpayId: null } });
+    expect(p).toMatchObject({ qrPayload: null, qrImageUrl: `/api/customer-display/bank-qr/${bank.id}` });
+    expect(toDisplayPayment({ method: 'QR', total: 100, cashReceived: 0, qrReceived: 0, bank: null })).toMatchObject({ qrPayload: null, qrImageUrl: null });
+  });
+
+  it('cash change, split cash part, card / zero total -> no payment view', () => {
+    expect(toDisplayPayment({ method: 'CASH', total: 190.25, cashReceived: 200, qrReceived: 0, bank: null })).toEqual({ method: 'CASH', total: 190.25, received: 200, change: 9.75 });
+    expect(toDisplayPayment({ method: 'CASH', total: 190, cashReceived: 100, qrReceived: 0, bank: null })).toMatchObject({ change: 0 });
+    expect(toDisplayPayment({ method: 'SPLIT', total: 190, cashReceived: 90, qrReceived: 100, bank })).toMatchObject({ method: 'SPLIT', cash: 90, qrAmount: 100 });
+    expect(toDisplayPayment({ method: 'SPLIT', total: 190, cashReceived: 90, qrReceived: 0, bank })).toBeNull();
+    expect(toDisplayPayment({ method: 'CARD', total: 190, cashReceived: 0, qrReceived: 0, bank })).toBeNull();
+    expect(toDisplayPayment({ method: 'CASH', total: 0, cashReceived: 0, qrReceived: 0, bank })).toBeNull();
+  });
+});
+
+describe('usePaymentDisplay', () => {
+  beforeEach(() => usePaymentDisplay.getState().reset());
+
+  it('closing the dialog clears a payment but keeps a finished sale for the thank-you screen', () => {
+    const s = usePaymentDisplay.getState();
+    s.set({ method: 'CASH', total: 1, received: 1, change: 0 });
+    usePaymentDisplay.getState().clear();
+    expect(usePaymentDisplay.getState().phase).toBe('none');
+    usePaymentDisplay.getState().set({ method: 'CASH', total: 1, received: 5, change: 4 });
+    usePaymentDisplay.getState().markDone();
+    const doneAt = usePaymentDisplay.getState().doneAt;
+    usePaymentDisplay.getState().clear();
+    usePaymentDisplay.getState().markDone();
+    expect(usePaymentDisplay.getState()).toMatchObject({ phase: 'done', doneAt, payment: { change: 4 } });
+    usePaymentDisplay.getState().reset();
+    expect(usePaymentDisplay.getState().phase).toBe('none');
+  });
+});
+
+describe('displayImageSrc', () => {
+  it('adds the display token only to the display API', () => {
+    expect(displayImageSrc('/api/customer-display/bank-qr/x', 'tok')).toBe('/api/customer-display/bank-qr/x?t=tok');
+    expect(displayImageSrc('/api/product-images/1?size=thumb', 'tok')).toBe('/api/product-images/1?size=thumb');
+    expect(displayImageSrc('/api/customer-display/bank-qr/x', null)).toBe('/api/customer-display/bank-qr/x');
+  });
+});

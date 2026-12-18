@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { apiFetch } from '@/lib/api';
-import { getTerminalId } from '@/lib/terminal-id';
+import { getTerminalId, getTerminalName } from '@/lib/terminal-id';
 import { formatQty } from '@/lib/qty';
 import { useCartStore } from '@/lib/store/cart-store';
 import type { CartItem } from '@/lib/types';
@@ -19,8 +19,7 @@ const LIVE_STATE_DEBOUNCE_MS = 300;
 
 function terminalIdentity(user: TerminalUser | null | undefined) {
   const terminalId = getTerminalId();
-  const terminalName =
-    localStorage.getItem('purim_terminal_custom_name') || `จุดขาย #${terminalId.slice(0, 6).toUpperCase()}`;
+  const terminalName = getTerminalName(terminalId);
   return { terminalId, terminalName, userName: user?.name || user?.username || 'แคชเชียร์' };
 }
 

@@ -1,0 +1,305 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import jsQR from 'jsqr';
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { ADMIN, CASHIER, FRONTEND_URL } from './env';
+import { api, apiLogin, scan, uiLogin } from './helpers';
+import { horizontalOverflow, SIZES, spacingIssues } from './layout';
+
+/**
+ * Customer display on an iPad (docs/customer-display-ipad.md): the iPad opens /customer-display, shows a 6-digit
+ * code, the cashier types it on the till (POS button "จอลูกค้า"), and from then on the iPad mirrors the till live:
+ * items + total, the PromptPay QR (the SAME payload as the cashier's QR, decoded from both screens), cash change,
+ * thank-you, idle; the back office unpairs it. CUSTOMER_DISPLAY_SHOT_DIR=<dir> saves screenshots of every screen.
+ */
+const SHOT_DIR_DSF = process.env.CUSTOMER_DISPLAY_SHOT_DIR ? 2 : 1;
+test.describe.configure({ mode: 'serial' });
+test.use({ deviceScaleFactor: SHOT_DIR_DSF });
+
+const TAG = String(Date.now()).slice(-5);
+const TERMINAL = `e2e-display-till-${TAG}`;
+const P = {
+  drill: { name: `สว่านไฟฟ้าไร้สาย 18V จอลูกค้า-${TAG}`, barcode: `8858${TAG}01`, price: 2890 },
+  cement: { name: `ปูนซีเมนต์ 50 กก. จอลูกค้า-${TAG}`, barcode: `8858${TAG}02`, price: 165.5 },
+  tape: { name: `เทปพันเกลียว จอลูกค้า-${TAG}`, barcode: `8858${TAG}03`, price: 25 },
+};
+/** iPad 10th gen / Air 11" landscape, iPad 9th gen, older iPads, portrait. */
+const IPAD_SIZES = [
+  { width: 1180, height: 820 },
+  { width: 1080, height: 810 },
+  { width: 1024, height: 768 },
+  { width: 820, height: 1180 },
+] as const;
+const SHOT_DIR = process.env.CUSTOMER_DISPLAY_SHOT_DIR;
+
+let adminToken = '';
+let bankNumber = '';
+let ipadCtx: BrowserContext;
+let ipad: Page;
+let tillCtx: BrowserContext;
+let till: Page;
+
+const mode = () => ipad.getByTestId('display-root');
+
+async function shoot(page: Page, name: string, sizes: readonly { width: number; height: number }[]) {
+  const before = page.viewportSize()!;
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    expect(await horizontalOverflow(page), `${name} ${size.width}x${size.height}`).toEqual([]);
+    if (SHOT_DIR) {
+      fs.mkdirSync(SHOT_DIR, { recursive: true });
+      await page.screenshot({ path: path.join(SHOT_DIR, `${name}-${size.width}x${size.height}.png`) });
+    }
+  }
+  await page.setViewportSize(before);
+}
+
+/** An on-screen QR (svg) decoded with jsQR. */
+async function decodeSvg(page: Page, svg: Locator): Promise<string | null> {
+  const png = await svg.screenshot();
+  const { w, h, data } = await page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    return { w: c.width, h: c.height, data: Array.from(ctx.getImageData(0, 0, c.width, c.height).data) };
+  }, png.toString('base64'));
+  return jsQR(Uint8ClampedArray.from(data), w, h)?.data ?? null;
+}
+
+async function openShiftIfAsked(page: Page) {
+  const dlg = page.getByRole('dialog').filter({ hasText: 'ระบุเงินในลิ้นชัก' });
+  await dlg.or(page.getByRole('button', { name: 'ปิดกะ', exact: true })).first().waitFor();
+  if (await dlg.isVisible()) {
+    await dlg.getByLabel('ยอดเงินรวมในลิ้นชัก', { exact: true }).fill('500');
+    await dlg.getByRole('button', { name: 'ตกลง' }).click();
+    await expect(dlg).toBeHidden();
+  }
+}
+
+async function newIpad(browser: Browser) {
+  const ctx = await browser.newContext({ viewport: IPAD_SIZES[0], deviceScaleFactor: SHOT_DIR ? 2 : 1, hasTouch: true, locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
+  return { ctx, page: await ctx.newPage() };
+}
+
+test.beforeAll(async ({ browser }) => {
+  await apiLogin(CASHIER);
+  adminToken = await apiLogin(ADMIN);
+  for (const p of Object.values(P)) {
+    const created = await api<{ id: string }>('POST', '/products', adminToken, {
+      name: p.name, barcodes: [p.barcode], unit: 'ชิ้น', basePrice: p.price, priceLevel1: p.price, priceLevel2: p.price, priceLevel3: p.price,
+    });
+    await api('POST', '/inventory/adjust', adminToken, { productId: created.id, type: 'ADD', amount: 50, reason: 'ปรับยอดเริ่มต้น' });
+  }
+  // a PromptPay ID on the default account (spec 14 may already have set it)
+  const banks = await api<{ id: string; isDefault: boolean; accountNumber: string }[]>('GET', '/bank-accounts', adminToken);
+  const bank = banks.find((b) => b.isDefault) ?? banks[0];
+  bankNumber = bank.accountNumber;
+  await api('PATCH', `/bank-accounts/${bank.id}`, adminToken, { promptpayType: 'MOBILE', promptpayId: '0812345678' });
+
+  ({ ctx: ipadCtx, page: ipad } = await newIpad(browser));
+  tillCtx = await browser.newContext({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: SHOT_DIR ? 2 : 1, locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
+  await tillCtx.addInitScript((id) => localStorage.setItem('purim_terminal_id', id), TERMINAL);
+  till = await tillCtx.newPage();
+});
+
+test.afterAll(async () => {
+  await ipadCtx?.close();
+  await tillCtx?.close();
+});
+
+test('the iPad shows a pairing code; the cashier types it on the till (keyboard only)', async () => {
+  await ipad.goto('/customer-display');
+  await expect(ipad.getByTestId('display-pairing')).toBeVisible();
+  const codeText = ipad.getByTestId('display-pair-code');
+  await expect(codeText).toHaveText(/^\d{3} \d{3}$/);
+  // the Home Screen icon opens this page (its own manifest), not the POS
+  await expect(ipad.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.webmanifest?app=display');
+  const manifest = await (await ipad.request.get('/manifest.webmanifest?app=display')).json();
+  expect(manifest).toMatchObject({ start_url: '/customer-display', display: 'standalone' });
+  await shoot(ipad, 'display-pairing', IPAD_SIZES);
+  const code = (await codeText.innerText()).replace(/\s/g, '');
+
+  await uiLogin(till, CASHIER.username, CASHIER.password);
+  await expect(till).toHaveURL(/\/pos/);
+  await openShiftIfAsked(till);
+  await expect(till.getByTestId('pos-customer-display-dot')).toHaveCount(0); // nothing paired yet
+  await till.getByTestId('pos-customer-display-button').click();
+  const dlg = till.getByRole('dialog').filter({ hasText: 'จอลูกค้า (ไอแพด) ของเครื่องนี้' });
+  await expect(dlg).toBeVisible();
+  const input = dlg.getByTestId('customer-display-code');
+  await expect(input).toBeFocused();
+
+  // a wrong code: Thai error, the dialog stays
+  await till.keyboard.type(code === '000000' ? '000001' : '000000', { delay: 90 });
+  await till.keyboard.press('Enter');
+  await expect(dlg.getByRole('alert')).toContainText('รหัสไม่ถูกต้องหรือหมดอายุ');
+
+  await input.fill('');
+  await till.keyboard.type(code, { delay: 90 }); // slower than the scanner detector
+  for (const size of SIZES) {
+    await till.setViewportSize(size);
+    expect(await horizontalOverflow(till)).toEqual([]);
+    expect(await spacingIssues(till, '[role="dialog"]')).toEqual([]);
+  }
+  await shoot(till, 'pos-pair-dialog', SIZES);
+  await till.keyboard.press('Enter');
+  await expect(dlg).toBeHidden();
+  await expect(till.getByTestId('pos-customer-display-dot')).toBeVisible();
+
+  // the iPad collects its token and goes live: empty cart + open shift = welcome
+  await expect(mode()).toHaveAttribute('data-mode', 'cart', { timeout: 20_000 });
+  await expect(ipad.getByTestId('display-status')).toHaveAttribute('data-live', 'true');
+  await expect(till.getByTestId('pos-customer-display-dot')).toHaveAttribute('data-connected', 'true', { timeout: 15_000 });
+  await shoot(ipad, 'display-welcome', IPAD_SIZES);
+});
+
+test('scanning on the till shows the items and the total on the iPad at once, newest on top', async () => {
+  await scan(till, P.drill.barcode);
+  await scan(till, P.cement.barcode);
+  await scan(till, P.cement.barcode);
+  await scan(till, P.tape.barcode);
+  await expect(ipad.getByTestId('display-line')).toHaveCount(3);
+  await expect(ipad.getByTestId('display-line').first()).toContainText(P.tape.name);
+  // 2890 + 2 x 165.50 + 25
+  await expect(ipad.getByTestId('display-total')).toHaveText('฿3,246.00');
+  await expect(ipad.getByTestId('display-count')).toHaveText('3 รายการ');
+  await shoot(ipad, 'display-cart', IPAD_SIZES);
+  for (const size of SIZES) {
+    await till.setViewportSize(size);
+    expect(await horizontalOverflow(till)).toEqual([]);
+  }
+  await shoot(till, 'pos-with-display', SIZES);
+  await till.setViewportSize({ width: 1366, height: 768 });
+});
+
+test('QR payment: the iPad shows the SAME PromptPay QR as the cashier, follows the numpad amount', async () => {
+  await till.getByRole('button', { name: 'ชำระเงิน' }).first().click();
+  const pay = till.getByRole('dialog').filter({ hasText: 'เลือกช่องทางการชำระเงิน' });
+  await pay.getByRole('button', { name: /QR PromptPay \/ โอนเงิน/ }).click();
+  const dlg = till.getByRole('dialog').filter({ hasText: 'รับชำระผ่าน QR PromptPay' });
+  const cashierQr = dlg.getByTestId('promptpay-qr');
+  // several accounts (left by earlier specs): the cashier picks the one set up above
+  const choice = dlg.getByTestId('pay-bank-choice');
+  await expect(cashierQr.or(choice)).toBeVisible();
+  if (await choice.isVisible()) {
+    await choice.getByRole('radio', { name: new RegExp(bankNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).click();
+  }
+  await expect(cashierQr).toHaveAttribute('data-amount', '3246.00');
+
+  await expect(mode()).toHaveAttribute('data-mode', 'payment');
+  await expect(ipad.getByTestId('display-qr-amount')).toHaveText('฿3,246.00');
+  const ipadQr = ipad.getByTestId('display-qr');
+  await expect(ipadQr).toBeVisible();
+  const payload = await cashierQr.getAttribute('data-payload');
+  expect(await decodeSvg(ipad, ipadQr)).toBe(payload);
+  const box = (await ipadQr.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(300); // easy to scan across the counter
+  await shoot(ipad, 'display-qr', IPAD_SIZES);
+
+  // the cashier types another amount: both QR codes follow
+  await dlg.getByRole('button', { name: 'กดเพื่อเปิด Numpad' }).click();
+  const pad = till.getByRole('dialog').filter({ hasText: 'ระบุยอดโอนเงิน' });
+  await expect(pad).toBeVisible();
+  await till.keyboard.press('Delete');
+  await till.keyboard.type('3000', { delay: 90 });
+  await till.keyboard.press('Enter');
+  await expect(pad).toBeHidden();
+  await expect(cashierQr).toHaveAttribute('data-amount', '3000.00');
+  await expect(ipad.getByTestId('display-qr-amount')).toHaveText('฿3,000.00');
+  await expect.poll(async () => decodeSvg(ipad, ipadQr)).toBe(await cashierQr.getAttribute('data-payload'));
+
+  // back to the method list: the QR leaves the iPad at once
+  await till.keyboard.press('Escape');
+  await expect(mode()).toHaveAttribute('data-mode', 'cart');
+  await expect(ipad.getByTestId('display-qr')).toHaveCount(0);
+});
+
+test('cash payment: received and change on the iPad, then thank-you with the change, then the next sale', async () => {
+  // the payment dialog may still be open on the method list (Escape stepped back), else open it
+  const pay = till.getByRole('dialog').filter({ hasText: 'เลือกช่องทางการชำระเงิน' });
+  if (!(await pay.isVisible())) await till.getByRole('button', { name: 'ชำระเงิน' }).first().click();
+  await pay.getByRole('button', { name: /เงินสด \(Cash\)/ }).click();
+  const dlg = till.getByRole('dialog').last();
+  for (let i = 0; i < 5; i++) await dlg.getByRole('button', { name: '฿1,000', exact: true }).click();
+  await expect(mode()).toHaveAttribute('data-mode', 'payment');
+  await expect(ipad.getByTestId('display-change')).toContainText('฿1,754.00');
+  await shoot(ipad, 'display-cash', IPAD_SIZES);
+  await dlg.getByRole('button', { name: 'ยืนยันรับเงินสด' }).click();
+  await expect(till.getByRole('dialog').filter({ hasText: 'ชำระเงินสำเร็จ!' })).toBeVisible();
+
+  await expect(mode()).toHaveAttribute('data-mode', 'thanks');
+  await expect(ipad.getByTestId('display-thanks-change')).toContainText('฿1,754.00');
+  await shoot(ipad, 'display-thanks', IPAD_SIZES);
+  await till.keyboard.press('Escape');
+  // after about 5 s the thank-you screen ends (empty cart: welcome)
+  await expect(mode()).toHaveAttribute('data-mode', 'cart', { timeout: 15_000 });
+  await expect(ipad.getByTestId('display-line')).toHaveCount(0);
+});
+
+test('no customer for 30 s: idle screen with the Bangkok clock', async () => {
+  test.setTimeout(120_000);
+  await expect(mode()).toHaveAttribute('data-mode', 'idle', { timeout: 60_000 });
+  await expect(ipad.getByTestId('display-clock')).toHaveText(/^\d{2}:\d{2}$/);
+  await shoot(ipad, 'display-idle', IPAD_SIZES);
+  // the next scan wakes it up
+  await scan(till, P.tape.barcode);
+  await expect(mode()).toHaveAttribute('data-mode', 'cart');
+  await expect(ipad.getByTestId('display-line')).toHaveCount(1);
+});
+
+test('a reloaded iPad stays paired and gets the live state at once', async () => {
+  await ipad.reload();
+  await expect(mode()).toHaveAttribute('data-mode', 'cart', { timeout: 20_000 });
+  await expect(ipad.getByTestId('display-line')).toHaveCount(1);
+});
+
+test('the till closes (no publish): the iPad shows the closed screen', async () => {
+  // as the server would after the till went quiet: a newer session publishing "closed"
+  await api('POST', '/customer-display/publish', adminToken, {
+    terminalId: TERMINAL,
+    snapshot: { v: 1, session: `closed-${TAG}`, seq: 1, mode: 'closed', storeName: '', lines: [], lineCount: 0, itemCount: 0, discount: 0, total: 0, member: null, payment: null },
+  });
+  await expect(mode()).toHaveAttribute('data-mode', 'closed');
+  await shoot(ipad, 'display-closed', IPAD_SIZES);
+  // the till's next change takes over again
+  await scan(till, P.tape.barcode);
+  await expect(mode()).toHaveAttribute('data-mode', 'cart');
+});
+
+test('back office lists the display; unpairing sends the iPad back to the pairing code', async ({ page }) => {
+  await uiLogin(page, ADMIN.username, ADMIN.password);
+  await page.goto('/settings?tab=devices');
+  const card = page.getByTestId('customer-display-settings');
+  const row = card.locator('tr').filter({ hasText: 'จอลูกค้า' }).filter({ hasText: 'เชื่อมต่ออยู่' }).first();
+  await expect(row).toBeVisible();
+  await row.scrollIntoViewIfNeeded();
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    expect(await horizontalOverflow(page)).toEqual([]);
+  }
+  if (SHOT_DIR) {
+    for (const size of SIZES) {
+      await page.setViewportSize(size);
+      await card.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(SHOT_DIR, `settings-displays-${size.width}x${size.height}.png`) });
+    }
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await row.getByRole('button', { name: 'เลิกจับคู่' }).click();
+  const confirm = page.getByRole('dialog').filter({ hasText: 'เลิกจับคู่' });
+  await expect(confirm.getByRole('button', { name: 'เลิกจับคู่' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(confirm).toBeHidden();
+  await expect(ipad.getByTestId('display-pairing')).toBeVisible({ timeout: 15_000 });
+  await expect(till.getByTestId('pos-customer-display-dot')).toHaveCount(0, { timeout: 15_000 });
+});
+
+test('the display page and its API are not reachable through the internet tunnel', async ({ request }) => {
+  expect((await request.get(`${FRONTEND_URL}/customer-display`, { headers: { 'cf-ray': '8f00aa-SIN' } })).status()).toBe(404);
+  expect((await request.post(`${FRONTEND_URL}/api/customer-display/pair/start`, { headers: { 'cf-ray': '8f00aa-SIN' } })).status()).toBe(404);
+});

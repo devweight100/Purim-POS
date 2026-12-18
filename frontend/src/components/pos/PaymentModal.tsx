@@ -31,6 +31,7 @@ import { getReceiptOptions } from '@/lib/receipt-options';
 import { loadBankAccounts, BankAccount } from '@/lib/bank-account-storage';
 import { PromptPayQr } from '@/components/common/PromptPayQr';
 import { promptPayOf } from '@/lib/promptpay-qr';
+import { qrPaymentAmount, toDisplayPayment, usePaymentDisplay } from '@/lib/customer-display/payment-display-store';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
 import { POS_CHANGE_SCREEN_DEFAULT_SECONDS } from '@shared/pos-change-screen';
 import { printDocumentIframe } from '@/lib/pdf-print-service';
@@ -790,6 +791,23 @@ export function PaymentModal({
     }).catch(() => toast.warning('โหลดบัญชีธนาคารจากเซิร์ฟเวอร์ไม่ได้'));
   }, [open, initialMethod, total, orderToEditPayment]);
 
+  // Customer display (iPad): mirror the payment (QR / cash + change) while the dialog is open; payment edits of old
+  // bills never show (docs/customer-display-ipad.md).
+  const isNewSale = open && !orderToEditPayment;
+  useEffect(() => {
+    if (!isNewSale) return;
+    const display = usePaymentDisplay.getState();
+    if (step === 'PROCESS' && method) {
+      display.set(toDisplayPayment({ method, total, cashReceived, qrReceived, bank: selectedBank }));
+    } else if (step === 'SUCCESS') {
+      display.markDone();
+    } else {
+      display.clear();
+    }
+  }, [isNewSale, step, method, total, cashReceived, qrReceived, selectedBank]);
+  // closing / cancelling the dialog returns the display to the cart (a finished sale keeps its thank-you screen)
+  useEffect(() => (isNewSale ? () => usePaymentDisplay.getState().clear() : undefined), [isNewSale]);
+
   const handleFinish = () => {
     operationId.current = null;
     cart.clearCart();
@@ -1222,7 +1240,7 @@ export function PaymentModal({
                       <PromptPayQr
                         type={selectedPromptPay.type}
                         id={selectedPromptPay.id}
-                        amount={qrReceived > 0 ? qrReceived : total}
+                        amount={qrPaymentAmount(total, qrReceived)}
                         accountName={selectedBank.accountName}
                         size={260}
                       />

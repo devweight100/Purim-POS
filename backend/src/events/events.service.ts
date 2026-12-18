@@ -4,7 +4,9 @@ import { Observable, Subject } from 'rxjs';
 export type RealtimeEntity =
   | 'product' | 'stock' | 'order' | 'shift' | 'customer' | 'debt' | 'category'
   | 'bankAccount' | 'settings' | 'supplier' | 'purchaseOrder' | 'claim'
-  | 'supplierReturn' | 'payable' | 'user' | 'approval' | 'onlineOrder';
+  | 'supplierReturn' | 'payable' | 'user' | 'approval' | 'onlineOrder'
+  /** customer display paired / renamed / unpaired / connected (emitted by CustomerDisplayService, not by a table) */
+  | 'customerDisplay';
 
 export interface RealtimeEvent {
   entity: RealtimeEntity;

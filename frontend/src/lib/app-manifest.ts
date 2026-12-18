@@ -29,3 +29,20 @@ export function appManifest(): MetadataRoute.Manifest {
     ],
   };
 }
+
+/** The customer display iPad (docs/customer-display-ipad.md): opens /customer-display full screen, landscape. */
+export function displayManifest(): MetadataRoute.Manifest {
+  return {
+    name: 'จอลูกค้า ร้านปุริม',
+    short_name: 'จอลูกค้า',
+    start_url: '/customer-display',
+    scope: '/customer-display',
+    display: 'standalone',
+    background_color: '#0f172a',
+    theme_color: '#0f172a',
+    icons: [
+      { src: '/app-icon/192', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/app-icon/512', sizes: '512x512', type: 'image/png', purpose: 'any' },
+    ],
+  };
+}

@@ -23,6 +23,7 @@ import { ClaimsModule } from './claims/claims.module';
 import { BankAccountsModule } from './bank-accounts/bank-accounts.module';
 import { DocumentsModule } from './documents/documents.module';
 import { EventsModule } from './events/events.module';
+import { CustomerDisplayModule } from './customer-display/customer-display.module';
 import { ServerControlModule } from './server-control/server-control.module';
 import { VersionModule } from './version/version.module';
 import { FinanceModule } from './finance/finance.module';
@@ -57,6 +58,7 @@ import { maintenanceMiddleware } from './server-control/maintenance';
     ServerControlModule,
     VersionModule,
     EventsModule,
+    CustomerDisplayModule,
     FinanceModule,
     ApprovalsModule,
     OnlineShopModule,
