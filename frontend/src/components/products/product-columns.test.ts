@@ -6,6 +6,15 @@ import { levelSubtitle } from '@/lib/use-level-names';
 const W = { w1093open: 795, w1093rail: 971, w1366open: 1068, w1366rail: 1244, w1920open: 1542, w1920rail: 1718 };
 
 describe('productColumns (round 3: price levels as columns; round 4: narrow category column)', () => {
+  it('the shop uses fewer levels (setting, owner 2026-12-17): only ราคา 1..n, no 4-5 switch, force adds nothing', () => {
+    for (const w of [W.w1093open, W.w1366open, W.w1920open]) {
+      const c3 = productColumns(w, { showCost: true, force45: true, maxLevels: 3 });
+      expect(c3).toMatchObject({ levels: [1, 2, 3], canForce: false, tight: false });
+      expect(productColumns(w, { showCost: true, force45: false, maxLevels: 1 }).levels).toEqual([1]);
+    }
+    expect(productColumns(W.w1093open, { showCost: true, force45: true, maxLevels: 4 }).levels).toEqual([1, 2, 3, 4]);
+    expect(productColumns(W.w1920open, { showCost: true, force45: false, maxLevels: 4 })).toMatchObject({ levels: [1, 2, 3, 4], canForce: false });
+  });
   it('shows ราคา 1-5 at 1920 and 1366, at least 1-3 at 1093 with the sidebar open, 1-5 with it collapsed', () => {
     for (const w of [W.w1920open, W.w1920rail, W.w1366open, W.w1366rail, W.w1093rail]) {
       expect(productColumns(w, { showCost: true, force45: false }).levels).toEqual([1, 2, 3, 4, 5]);

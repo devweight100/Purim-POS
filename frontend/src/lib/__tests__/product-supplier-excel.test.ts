@@ -39,6 +39,26 @@ describe('product-supplier-excel & unassigned barcode form mapping', () => {
     ]);
   });
 
+  it('one row per barcode: a supplier with 2 barcodes is 2 rows; a joined stored code is split (owner bug report)', () => {
+    const form = productToForm({
+      id: 'prod-etc',
+      name: 'ของเล่น ETC',
+      sku: 'SKU-ETC',
+      // older data: the two codes were stored as ONE barcode "111,222"
+      barcodes: ['6956373121337,6956373213322'],
+      supplierEntries: [
+        { supplierId: 'sup-etc', barcodes: ['6956373121337', '6956373213322'], lastCost: 40, supplierSku: 'E-1' },
+      ],
+    });
+    expect(form.mainBarcode).toBe('6956373121337');
+    expect(form.supplierEntries).toEqual([
+      { supplierId: 'sup-etc', barcode: '6956373121337', lastCost: '40', supplierProductName: '', supplierSku: 'E-1' },
+      { supplierId: 'sup-etc', barcode: '6956373213322', lastCost: '40', supplierProductName: '', supplierSku: 'E-1' },
+    ]);
+    // no extra "waiting for supplier" row holding the joined text
+    expect(form.supplierEntries.some((e) => e.barcode.includes(','))).toBe(false);
+  });
+
   it('keeps linked supplier rows and appends remaining unassigned barcodes without duplicating mainBarcode', () => {
     const form = productToForm({
       id: 'prod-abc-456',

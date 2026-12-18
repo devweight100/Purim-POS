@@ -1,5 +1,6 @@
 "use client";
 
+import { useVisibleLevels } from '@/lib/use-level-count';
 import { Copy, Package } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { formatQty, qtyInputMode, qtyStep, useAllowDecimalQty } from "@/lib/qty";
 import { useLevelNames } from "@/lib/use-level-names";
 import { computeMultipliers } from "../product-helpers";
-import { PRICE_LEVELS, priceLevelKey, type ProductForm, type SetForm, type UpdateForm } from "../types";
+import { priceLevelKey, type ProductForm, type SetForm, type UpdateForm } from "../types";
 
 /** Copy the product code; falls back to a hidden textarea where the Clipboard API is blocked (http on the LAN). */
 async function copySku(sku: string) {
@@ -66,6 +67,8 @@ export function MainFieldsSection({ form, updateForm, setForm, editing, stockSee
   canEditStock: boolean;
 }) {
   const levelNames = useLevelNames();
+  // ราคา 1..n the shop uses; a hidden level keeps its stored price (the form sends it back unchanged)
+  const shownLevels = useVisibleLevels();
   const allowDecimal = useAllowDecimalQty();
   const unit = form.unit.trim() || "ชิ้น";
   const firstBarcode = form.mainBarcode;
@@ -115,7 +118,7 @@ export function MainFieldsSection({ form, updateForm, setForm, editing, stockSee
               className="border-slate-300 text-right tabular-nums"
             />
           </div>
-          {PRICE_LEVELS.map((n) => (
+          {shownLevels.map((n) => (
             <div key={n} className="min-w-0 space-y-1.5">
               <label htmlFor={`product-form-price-${n}`} className={label} title={levelNames[n as 1]}>
                 {n}. {levelNames[n as 1] || `ราคา ${n}`}

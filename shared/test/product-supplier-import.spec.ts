@@ -27,6 +27,13 @@ describe('shared/product-supplier-import', () => {
       '885002',
       '8850000000000',
     ]);
+    // each list element is split too: a joined "111, 222" must never come back as one code
+    expect(splitBarcodeList(['6956373121337, 6956373213322', '885001', 885002])).toEqual([
+      '6956373121337',
+      '6956373213322',
+      '885001',
+      '885002',
+    ]);
   });
 
   it('parses valid upsert and delete rows and skips untouched unlinked export rows', () => {

@@ -41,6 +41,7 @@ import { addToCart } from '@/lib/pos/pos-add';
 import { LineLevelNote, PosLevelControl } from '@/components/pos/PosLevelControl';
 import { shownUnitPrice } from '@/lib/pos/price-level';
 import { refocusAfterScan, registerScanBox, registerScanHandler } from '@/lib/pos/scan-burst';
+import { ProductPhotoButton } from '@/components/products/ProductPhotoButton';
 import { openCartPickingCheck } from '@/lib/pos/picking-check-store';
 import { useDeliveryFeeDialog } from '@/lib/pos/delivery-fee';
 
@@ -99,7 +100,10 @@ export function PosListLayout({
   const heldCount = cart.heldBills.length;
   const backOfficeHome = backOfficeHomeFor(useAuthStore((st) => st.user));
   // disabled products (ปิดการใช้งาน) are not sold
-  const products = sellableProducts(useProductStore((s) => s.products));
+  const allProducts = useProductStore((s) => s.products);
+  const products = sellableProducts(allProducts);
+  // bill rows find their product (photos) by id; a product disabled after it was put in the bill still shows them
+  const productsById = useMemo(() => new Map(allProducts.map((p) => [p.id, p])), [allProducts]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -537,7 +541,11 @@ export function PosListLayout({
                       className={`p-3.5 text-sm flex items-center justify-between cursor-pointer transition-all ${isCurrentRow ? 'bg-sky-100/90 text-sky-950 font-bold border-l-4 border-l-sky-600 shadow-xs' : 'hover:bg-slate-50'}`}
                     >
                       <div className="flex-1 min-w-0 pr-3">
-                        <div className="font-extrabold text-base text-slate-900 truncate">{p.name}</div>
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          {/* photo icon (owner 2026-12-17): opens the photos, never adds the item */}
+                          <ProductPhotoButton product={p} name={p.name} />
+                          <div className="font-extrabold text-base text-slate-900 truncate">{p.name}</div>
+                        </div>
                         <SearchMatchHint product={p} query={searchQuery} />
                         <div className="text-xs text-slate-500 font-mono flex items-center gap-1.5">
                           <span>SKU: {p.sku}</span>
@@ -789,6 +797,7 @@ export function PosListLayout({
                             <span className="text-slate-500 font-bold text-base min-w-[24px]">
                               {isSelected ? <span className="text-sky-600 text-lg">👉</span> : `${idx + 1}.`}
                             </span>
+                            <ProductPhotoButton product={productsById.get(item.productId)} name={item.name} />
                             <span className="text-base sm:text-lg font-bold text-slate-900 leading-snug">{item.name}</span>
                             {item.customPrice === null && !item.fixedPrice && <LineLevelNote lineLevel={item.priceLevel} />}
                           </div>

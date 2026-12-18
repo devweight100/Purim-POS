@@ -279,6 +279,34 @@ d('store flow (e2e)', () => {
       // an unknown field inside a row is still refused like any bad input
       await api('patch', `/products/${made.id}`, A, { name: 'x', sku, basePrice: 20, supplierEntries: [{ supplierId: 5 }] }).expect(400);
     });
+    it('barcodes "111, 222" are always separate codes: form payload split on save, old joined rows split by the repair migration', async () => {
+      const sup = (await api('post', '/suppliers', A, { name: 'บริษัท ETC E2E' }).expect(201)).body;
+      const made = (await api('post', '/products', A, { name: 'ของเล่น ETC E2E', basePrice: 50, priceLevel1: 50, unit: 'ชิ้น',
+        barcodes: ['6956373121337, 6956373213322'],
+        supplierEntries: [{ supplierId: sup.id, barcodes: ['6956373121337, 6956373213322', '6956370000019;6956370000026'], unitCost: 40 }] }).expect(201)).body;
+      const p = (await api('get', `/products/${made.id}`, A).expect(200)).body;
+      const codes = ['6956373121337', '6956373213322', '6956370000019', '6956370000026'];
+      expect(p.barcodes.map((b: any) => b.barcode).sort()).toEqual([...codes].sort());
+      expect(p.supplierEntries[0].barcodes).toEqual(codes);
+      for (const c of codes) expect((await api('get', `/products/barcode/${c}`, A).expect(200)).body.id).toBe(made.id);
+
+      // data stored joined by the old form: the repair migration splits it (and keeps a code another row owns)
+      const db = new PrismaClient();
+      try {
+        await db.$executeRaw`DELETE FROM product_barcodes WHERE product_id = ${made.id}`;
+        await db.$executeRaw`INSERT INTO product_barcodes (id, product_id, barcode) VALUES (${randomUUID()}, ${made.id}, '6956373121337,6956373213322'), (${randomUUID()}, ${made.id}, '6956370000019')`;
+        await db.$executeRaw`UPDATE product_suppliers SET barcodes = ARRAY['6956373121337, 6956373213322', '6956370000019'] WHERE product_id = ${made.id}`;
+        const sql = require('fs').readFileSync(require('path').join(__dirname, '../prisma/migrations/20261230000000_split_joined_barcodes/migration.sql'), 'utf8') as string;
+        const statements = sql.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n').split(/;\s*(?:\n|$)/).map((x) => x.trim()).filter(Boolean);
+        for (const st of statements) await db.$executeRawUnsafe(st);
+        const rows = await db.productBarcode.findMany({ where: { productId: made.id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+        expect(rows.map((r) => r.barcode).sort()).toEqual(['6956370000019', '6956373121337', '6956373213322']);
+        const ps = await db.productSupplier.findFirst({ where: { productId: made.id } });
+        expect(ps?.barcodes).toEqual(['6956373121337', '6956373213322', '6956370000019']);
+      } finally {
+        await db.$disconnect();
+      }
+    });
     it('PO → receive → supplier return note → pay with the credit deducted', async () => {
       const sup = (await api('post', '/suppliers', A, { name: 'E2E Supplier', creditTerms: 30 })).body;
       const po = (await api('post', '/purchase-orders', A, { supplierId: sup.id, status: 'ISSUED', items: [{ productId: state.p.id, quantity: 10, unitCost: 5 }] }).expect(201)).body;
@@ -4105,6 +4133,31 @@ d('store flow (e2e)', () => {
       expect(st.usedLevels).toEqual(expect.arrayContaining([1, 2, 3]));
       await api('patch', '/settings', lv.S, { posAskCustomerAtStart: false }).expect(403);
       await api('patch', '/settings', A, { posAskCustomerAtStart: false }).expect(200);
+    });
+    it('how many price levels: 1-5, fewer refused while a member uses a hidden level, members above it refused, prices kept', async () => {
+      expect((await api('get', '/settings').expect(200)).body.priceLevelCount).toBe(5);
+      for (const bad of [0, 6, 2.5, 'x']) await api('patch', '/settings', A, { priceLevelCount: bad }).expect(400);
+      // a product priced at ราคา 4 keeps it after the count goes down
+      const p4 = (await api('post', '/products', A, { name: 'สินค้าราคา 4 ' + Date.now(), unit: 'ชิ้น', basePrice: 50, priceLevel1: 50, priceLevel4: 41 }).expect(201)).body;
+      // a member at ระดับ 4 blocks 3 levels; moved to 2 -> allowed
+      const m4 = (await api('post', '/customers', A, { name: 'สมาชิกระดับ 4 ' + Date.now(), phone: '08' + String(Date.now()).slice(-8), priceLevel: 4 }).expect(201)).body;
+      const refused = await api('patch', '/settings', A, { priceLevelCount: 3 }).expect(400);
+      expect(refused.body.message).toContain('ระดับ 4');
+      await api('patch', `/customers/${m4.id}`, A, { priceLevel: 2 }).expect(200);
+      // other members of earlier tests may sit at 4-5 too: move them the same way before checking the saved count
+      const db = new PrismaClient();
+      const above = await db.$queryRaw<{ id: string }[]>`SELECT id FROM customers WHERE profile->>'priceLevel' IN ('4','5')`;
+      for (const r of above) await api('patch', `/customers/${r.id}`, A, { priceLevel: 3 }).expect(200);
+      await db.$disconnect();
+      const saved = (await api('patch', '/settings', A, { priceLevelCount: 3 }).expect(200)).body;
+      expect(saved.priceLevelCount).toBe(3);
+      expect(saved.usedLevels.every((l: number) => l <= 3)).toBe(true);
+      // a member can no longer be set above 3; an unchanged level is fine
+      await api('post', '/customers', A, { name: 'สมาชิกระดับ 5 ' + Date.now(), phone: '09' + String(Date.now()).slice(-8), priceLevel: 5 }).expect(400);
+      await api('patch', `/customers/${m4.id}`, A, { priceLevel: 4 }).expect(400);
+      expect(Number((await api('get', `/products/${p4.id}`, A).expect(200)).body.priceLevel4)).toBe(41);
+      await api('patch', '/settings', A, { priceLevelCount: 5 }).expect(200);
+      expect((await api('get', '/settings').expect(200)).body.usedLevels).toEqual(expect.arrayContaining([1, 4]));
     });
   });
   describe('POS live data: every back-office edit reaches the delta syncs (docs/pos-keys-refresh.md)', () => {

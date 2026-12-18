@@ -296,11 +296,13 @@ export class ProductsService {
     const result: Array<{ barcode: string; label?: string | null }> = [];
     for (const item of barcodes) {
       const rawCode = typeof item === 'string' ? item : item?.barcode;
-      const code = rawCode ? String(rawCode).trim() : '';
-      if (!code || seen.has(code)) continue;
-      seen.add(code);
       const label = typeof item === 'object' && item?.label ? String(item.label).trim() : null;
-      result.push({ barcode: code, ...(label ? { label } : {}) });
+      // "111, 222" sent as one code is two codes (never stored joined: docs/product-supplier-excel.md)
+      for (const code of splitBarcodeList(rawCode ?? '')) {
+        if (seen.has(code)) continue;
+        seen.add(code);
+        result.push({ barcode: code, ...(label ? { label } : {}) });
+      }
     }
     return result;
   }

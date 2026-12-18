@@ -1,5 +1,6 @@
 'use client';
 
+import { useVisibleLevels } from '@/lib/use-level-count';
 import { SearchableSelect } from '@/components/common/SearchableSelect';
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -110,6 +111,7 @@ function BarcodeLabelsStudio() {
   const initialProductId = searchParams?.get('productId') || '';
 
   const [config, setConfig] = useState<BarcodeLabelConfig>(() => loadBarcodeLabelConfig());
+  const shownLevels = useVisibleLevels();
   const [storeName] = useState(() => loadStoreSettings().storeName || 'ร้านปุริม POS');
 
   // Product search & catalog results
@@ -1160,10 +1162,9 @@ function BarcodeLabelsStudio() {
                               }
                               className="h-8 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium"
                             >
-                              <option value={2}>ราคา 2</option>
-                              <option value={3}>ราคา 3</option>
-                              <option value={4}>ราคา 4</option>
-                              <option value={5}>ราคา 5</option>
+                              {[2, 3, 4, 5].filter((l) => l <= shownLevels.length || l === config.wholesalePriceLevel).map((l) => (
+                                <option key={l} value={l}>ราคา {l}</option>
+                              ))}
                             </select>
                           </div>
                         )}

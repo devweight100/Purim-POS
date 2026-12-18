@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
 
-export default function manifest(): MetadataRoute.Manifest {
+export function appManifest(): MetadataRoute.Manifest {
   return {
     name: 'ระบบขายหน้าร้าน ร้านปุริม (Purim POS)',
     short_name: 'ปุริม POS',

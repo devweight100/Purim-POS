@@ -91,8 +91,15 @@ export function applyScan(lines: CheckLine[], productId: string, unitFactor: num
   return { lines: next, result: { kind: 'counted', key: target.key, done: isDone(updated), over: isOver(updated) } };
 }
 
+/** What productPhotos reads (a POS product, a back-office product row, ...). */
+export interface PhotoSource {
+  images?: Array<{ url?: string; dataUrl?: string; thumbUrl?: string }> | null;
+  imageUrl?: string | null;
+  image?: string | null;
+}
+
 /** Photos of a product for the "ดูรูป" option: catalogue photo URLs (full size), else the cover. */
-export function productPhotos(p: Product | undefined | null): string[] {
+export function productPhotos(p: Product | PhotoSource | undefined | null): string[] {
   if (!p) return [];
   const list = (p.images ?? []).map((i) => i.url || i.dataUrl || i.thumbUrl || '').filter(Boolean) as string[];
   if (list.length) return list;

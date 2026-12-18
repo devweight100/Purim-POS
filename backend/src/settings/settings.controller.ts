@@ -9,7 +9,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
 import { UpdateSettingsDto, SETTINGS_FIELDS } from './update-settings.dto';
-import { levelNames } from '../../../shared/src/price-level';
+import { levelNames, normalizeLevelCount } from '../../../shared/src/price-level';
+import { membersAboveLevel } from '../customers/customer-list';
 
 /** Images only: checked by MIME type AND extension, 5 MB max (served same-origin from /uploads). */
 export const IMAGE_TYPES: Record<string, string[]> = {
@@ -133,8 +134,10 @@ export class SettingsController {
     ]);
     const u = used[0];
     // ราคา 1 + every level some product has a price at; a shop without any yet gets 1-3 (retail / wholesale / special)
+    // only the levels the shop shows (setting priceLevelCount)
+    const count = normalizeLevelCount((await this.prisma.storeSettings.findFirst({ select: { priceLevelCount: true } }).catch(() => null))?.priceLevelCount);
     const levels = [2, 3, 4, 5].filter((l) => (u as Record<string, boolean> | undefined)?.[`l${l}`]);
-    const usedLevels = [1, ...(levels.length ? levels : [2, 3])];
+    const usedLevels = [1, ...(levels.length ? levels : [2, 3])].filter((l) => l <= count);
     return { levelNames: levelNames(cfg?.levelNames), usedLevels, updatedAt: cfg?.updatedAt ?? null };
   }
 
@@ -147,6 +150,14 @@ export class SettingsController {
     if (data.loyaltyConfig === null) data.loyaltyConfig = undefined;
     if (data.receiptOptions === null) data.receiptOptions = Prisma.DbNull; // back to the defaults
     const settings = await this.prisma.storeSettings.findFirst();
+    // fewer price levels: refused while a member still sells at a level that would be hidden (owner 2026-12-17)
+    if (data.priceLevelCount !== undefined && data.priceLevelCount < normalizeLevelCount(settings?.priceLevelCount)) {
+      const above = await membersAboveLevel(this.prisma, data.priceLevelCount);
+      if (above.length) {
+        const list = above.map((r) => `ระดับ ${r.level} ${r.count} คน`).join(', ');
+        throw new BadRequestException(`ยังมีสมาชิกใช้ราคาระดับที่จะซ่อน (${list}) กรุณาย้ายสมาชิกไประดับ 1-${data.priceLevelCount} ก่อน (หน้า ลูกค้าสมาชิก > กรองระดับราคา)`);
+      }
+    }
     const saved = settings
       ? await this.prisma.storeSettings.update({ where: { id: settings.id }, data })
       : await this.prisma.storeSettings.create({ data });

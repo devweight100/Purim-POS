@@ -14,6 +14,20 @@ import { round2 } from './money';
 export type PriceLevel = 1 | 2 | 3 | 4 | 5;
 export const PRICE_LEVELS: readonly PriceLevel[] = [1, 2, 3, 4, 5];
 
+/**
+ * How many price levels the shop uses (shop setting `priceLevelCount`, 1-5, default 5): screens show ราคา 1..count
+ * only. Prices stored at a higher level are kept and still follow the price rule below (hidden, never deleted).
+ */
+export const PRICE_LEVEL_COUNT_DEFAULT = 5;
+export function normalizeLevelCount(raw: unknown): number {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : PRICE_LEVEL_COUNT_DEFAULT;
+}
+/** The levels the screens show: ราคา 1..count. */
+export function visibleLevels(count: unknown): PriceLevel[] {
+  return PRICE_LEVELS.slice(0, normalizeLevelCount(count));
+}
+
 /** Customer / bill price level from anything (profile JSON, query string, payload); unknown -> 1 (retail). */
 export function normalizeLevel(raw: unknown): PriceLevel {
   const n = Number(raw);

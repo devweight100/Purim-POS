@@ -1,5 +1,6 @@
 "use client";
 
+import { ProductPhotoButton } from './ProductPhotoButton';
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import { Fragment, type HTMLAttributes } from "react";
 import { useRouter } from "next/navigation";
@@ -95,9 +96,11 @@ export function ProductTableRow({
           ) : null}
         </TableCell>
         <TableCell className="font-medium text-fg whitespace-normal">
-          {/* round 4 (owner): the name only - no photo / icon, no barcodes (search by barcode / SKU still works) */}
+          {/* round 4 (owner): the name, no barcodes (search by barcode / SKU still works); 2026-12-17: a photo icon
+              in front of the name when the product has photos (click = view, the row does not open) */}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-snug">
+              <ProductPhotoButton product={p} name={p.name} />
               <span className="line-clamp-2 break-words" title={p.name} data-testid="product-name">{p.name}</span>
               {inactive && (
                 <StatusChip tone="neutral" data-testid="product-inactive-chip">ปิดใช้งาน</StatusChip>

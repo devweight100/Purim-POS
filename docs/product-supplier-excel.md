@@ -29,6 +29,38 @@ Date: 2026-11-28
   - Reference cost (`products.cost_price`) update mode selectable on preview: `zero_only` (default: fill only when current `costPrice` is 0), `average` (average of positive supplier costs), or `none`.
   - Export (`POST /api/exports/product-suppliers`, kind `product-suppliers`) requires a manager/admin PIN every time, strips costs for users without `VIEW_COST`, and writes `DATA_EXPORT` to `audit_logs`.
 
+## One barcode per row (2026-12-17 owner bug)
+
+> พอใส่บาร์โค้ดลงไปในรายละเอียดสินค้ามากกว่า 1 บาร์โค้ด การแสดงผลกลายเป็นแบบนี้ ทั้งๆที่ควรแยกเป็นคนละบรรทัดไปเลย
+> ถึงแม้จะเป็นบริษัทเดียวกัน แล้วพอจะเอาสินค้านี้ไปทำบาร์โค้ด ระบบก็ดันไปดึงบาร์โค้ดในบรรทัดที่บาร์โค้ดวางต่อๆกันมา
+
+- **What went wrong:**
+  - A supplier row typed as `111, 222` was shown as one row `111, 222`, plus a stray "รอระบุผู้จำหน่าย" row `111,222`.
+  - The sticker page then printed that joined text.
+- **Root cause:**
+  - `splitBarcodeList` (`shared/src/product-supplier-import.ts`) split text, but it took a list as-is.
+  - The form saves `splitBarcodeList([mainBarcode, ...rows.barcode])`, so `"111, 222"` was kept as ONE code (spaces removed: `111,222`) in `product_barcodes`.
+  - The supplier row itself was split correctly.
+- **Fix:**
+  - `splitBarcodeList` now splits every list element too (`BARCODE_LIST_SEPARATOR`).
+  - The server's `buildBarcodeCreates` splits each sent code the same way, so no client can store a joined code.
+  - `getBaseProductBarcodes` splits defensively, so the sticker page lists each code on its own.
+- **Form (`SupplierCostSection`, `productToForm`):** one row per barcode.
+  - A supplier with 2 barcodes is 2 rows with the same supplier, cost and invoice name/code. The server already merges rows of the same supplier on save.
+  - Typing or pasting `111, 222` (or a trailing `,`) splits into rows of the same supplier.
+  - Each supplier row has a "+ อีกบาร์โค้ด" button that adds an empty, focused row for that supplier.
+  - Cost / invoice name / invoice code are kept in step on every row of one supplier.
+  - The average cost and "n ผู้จำหน่าย" count each supplier once.
+- **Data repair:** migration `20261230000000_split_joined_barcodes`.
+  - It is data only, with no schema change.
+  - It splits joined codes in `product_suppliers.barcodes` and in `product_barcodes`.
+  - A part another row already owns is skipped, and the joined text is dropped.
+- **Tests:**
+  - `shared/test/product-supplier-import.spec.ts`
+  - `src/lib/__tests__/product-supplier-excel.test.ts`
+  - backend `store-flow` "barcodes \"111, 222\" are always separate codes", which also runs the migration SQL
+  - Playwright `e2e/77-supplier-barcode-rows.spec.ts`
+
 ## What was not done
 
 - No changes under `desktop/` (no client app update required).

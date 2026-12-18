@@ -1,5 +1,6 @@
 'use client';
 
+import { useVisibleLevels } from '@/lib/use-level-count';
 import { MemberImport } from '@/components/customers/MemberImport';
 import { pointRatesText, rateValue, shopPointRates, type MemberPointFields } from '@shared/loyalty';
 import { memberRates, shopRates } from '@/lib/loyalty-rates';
@@ -45,6 +46,8 @@ export default function CustomersPage() {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'INDIVIDUAL' | 'COMPANY' | 'credit' | 'hasDebt'>('all');
   const [priceLevelFilter, setPriceLevelFilter] = useState<string>('all');
+  // only the levels the shop uses (ตั้งค่า > การขายและใบเสร็จ > จำนวนระดับราคา)
+  const shownLevels = useVisibleLevels();
   const [loyaltyConfig, setLoyaltyConfig] = useState<LoyaltySystemConfig>(loadLoyaltyConfig());
 
   // Dialog States
@@ -405,11 +408,13 @@ export default function CustomersPage() {
               className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 outline-none focus:border-sky-500 shadow-2xs"
             >
               <option value="all">ระดับราคาทั้งหมด</option>
-              <option value="1">ระดับ 1 (ทั่วไป)</option>
-              <option value="2">ระดับ 2 (สมาชิก)</option>
-              <option value="3">ระดับ 3 (ช่าง/ราคาส่ง)</option>
-              <option value="4">ระดับ 4 (VIP)</option>
-              <option value="5">ระดับ 5 (ตัวแทน)</option>
+              {[
+                ['1', 'ระดับ 1 (ทั่วไป)'],
+                ['2', 'ระดับ 2 (สมาชิก)'],
+                ['3', 'ระดับ 3 (ช่าง/ราคาส่ง)'],
+                ['4', 'ระดับ 4 (VIP)'],
+                ['5', 'ระดับ 5 (ตัวแทน)'],
+              ].filter(([v]) => Number(v) <= shownLevels.length).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
             </select>
           </div>
 
@@ -854,14 +859,14 @@ export default function CustomersPage() {
                   <label className="font-bold text-slate-700 block">
                     ระดับราคาขายเริ่มต้นของลูกค้า (Price Level) *
                   </label>
-                  <div className="grid grid-cols-5 gap-2 text-center font-bold">
+                  <div className="grid gap-2 text-center font-bold" style={{ gridTemplateColumns: `repeat(${Math.max(shownLevels.length, formData.priceLevel || 1)}, minmax(0, 1fr))` }}>
                     {[
                       { level: 1, label: 'ระดับ 1', sub: 'ราคาปกติทั่วไป' },
                       { level: 2, label: 'ระดับ 2', sub: 'ราคาสมาชิก' },
                       { level: 3, label: 'ระดับ 3', sub: 'ช่าง / ขายส่ง' },
                       { level: 4, label: 'ระดับ 4', sub: 'ลูกค้า VIP' },
                       { level: 5, label: 'ระดับ 5', sub: 'ตัวแทนพิเศษ' },
-                    ].map((lv) => (
+                    ].filter((lv) => lv.level <= shownLevels.length || lv.level === formData.priceLevel).map((lv) => (
                       <button
                         key={lv.level}
                         type="button"

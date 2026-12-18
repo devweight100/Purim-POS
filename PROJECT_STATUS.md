@@ -643,6 +643,45 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   is passed up; blur puts back 1 when empty / 0. Same box in the cart. No visible change, no migration, no desktop change.
 - Verified: frontend tsc + eslint 0 errors + vitest 596 + next build + Playwright specs 14 + 15 (new typing steps).
 
+## 2026-12-17 Phone home-screen app on pos.<domain>: manifest fetched with the Access cookie (docs/app-icon.md)
+
+- Owner: the phone shortcut has no rainbow "P" and opens in the browser, not as an app.
+- Root cause: Next renders the `app/manifest.ts` link without `crossorigin` (it adds `use-credentials` only on Vercel
+  previews), so browsers fetch the manifest WITHOUT cookies. On the staff host (Cloudflare Access) that request goes
+  to the Access login, the phone never reads the manifest: no icon from it, no `display: standalone`.
+- Fix: the manifest moved to a route handler `app/manifest.webmanifest/route.ts` (same URL and content, from
+  `lib/app-manifest.ts`), linked once in the root layout with `crossOrigin="use-credentials"`. No exposure change
+  (the staff host still needs the Access JWT for it), no migration, no desktop change.
+- Owner step after the server update: delete the old shortcut, open https://pos.<domain> and add it again
+  (Android Chrome "ติดตั้งแอป", iPhone Safari "เพิ่มไปยังหน้าจอโฮม").
+- Verified: frontend tsc + eslint 0 errors + vitest 613 + next build + Playwright full suite 264 passed / 4 skipped, incl. 66 (one manifest link with
+  `crossorigin="use-credentials"`, manifest content type and `standalone`) and 57.
+
+## 2026-12-17 Photo icon on product rows + price level count (docs/photo-icon-and-price-level-count.md)
+
+- **Photo icon:**
+  - A green icon on products with photos, in the products table and in the POS list layout (search rows + bill rows).
+  - Clicking it opens a photo viewer (‹ › / ← →, Esc back to the previous focus). It never opens the form or adds to the bill.
+- **Price level count:**
+  - New setting "จำนวนระดับราคา" 1–5 (default 5). Additive migration `20261229000000_price_level_count`.
+  - Hidden levels disappear from every page, and their prices stay stored.
+  - Lowering the count is refused while members use a hidden level.
+  - A member above the count is refused (form, POS quick member, Excel import, LINE link approval).
+  - The product Excel keeps all 5 levels.
+- No desktop change.
+
+## 2026-12-17 Supplier barcodes: one barcode per row, never stored joined (docs/product-supplier-excel.md)
+
+- Owner bug: `111, 222` on one supplier row was stored as one code `111,222`. It showed as a stray "รอระบุผู้จำหน่าย" row and the sticker page printed it.
+- Root cause: `splitBarcodeList` did not split list elements.
+- Fix:
+  - `splitBarcodeList` splits list elements, and the server splits every sent code.
+  - The form shows one row per barcode. `a, b` splits into rows, and "+ อีกบาร์โค้ด" adds a row for the same supplier.
+  - Data repair migration `20261230000000_split_joined_barcodes` (data only).
+- No desktop change.
+- Verified for both 2026-12-17 rounds: backend tsc + jest 278 + e2e 205 passed / 9 skipped; frontend tsc + eslint 0 errors + vitest 616 +
+  next build + Playwright full suite 268 passed / 4 skipped (incl. new 76, 77); `prisma migrate diff` empty.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

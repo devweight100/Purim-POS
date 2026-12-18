@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { parseMemberRow, type MemberImportRow, type MemberRowData } from '../../../shared/src/member-import';
 import { userHasPermission } from '../auth/permissions';
 import { canManageCredit } from './customers.controller';
+import { normalizeLevelCount } from '../../../shared/src/price-level';
 
 /**
  * Member import (docs/round-shift-today-bundle-replace.md section 5b). Rows are matched by รหัสสมาชิก
@@ -70,7 +71,7 @@ export async function planImport(db: any, rawRows: unknown, user: any): Promise<
     const rows: any[] = await db.$queryRaw(Prisma.sql`SELECT id, name, phone, email, address, note, points, profile FROM customers WHERE regexp_replace(COALESCE(phone, ''), '[^0-9+]', '', 'g') = ANY(${keys}::text[])`);
     for (const r of rows) byPhone.set(phoneKey(r.phone), r);
   }
-  const settings = await db.storeSettings.findFirst({ select: { walkInLevelNeedsDiscount: true } });
+  const settings = await db.storeSettings.findFirst({ select: { walkInLevelNeedsDiscount: true, priceLevelCount: true } });
 
   const seenPhone = new Map<string, number>();
   const seenCode = new Map<string, number>();
@@ -107,6 +108,9 @@ export async function planImport(db: any, rawRows: unknown, user: any): Promise<
     const creditChange = (d.creditLimit !== undefined && Number(profile.creditLimit ?? 0) !== d.creditLimit)
       || (d.creditTerms !== undefined && Number(profile.creditTerms ?? 30) !== d.creditTerms);
     if (creditChange && !canManageCredit(user)) errors.push('ไม่มีสิทธิ์กำหนดวงเงิน / เครดิต (ต้องมีสิทธิ์จัดการลูกหนี้)');
+    if (d.priceLevel !== undefined && d.priceLevel > normalizeLevelCount(settings?.priceLevelCount) && d.priceLevel !== Number(profile.priceLevel || 1)) {
+      errors.push(`ร้านใช้ราคา ${normalizeLevelCount(settings?.priceLevelCount)} ระดับ ตั้งระดับ ${d.priceLevel} ไม่ได้`);
+    }
     if (d.priceLevel !== undefined && d.priceLevel > 1 && d.priceLevel !== Number(profile.priceLevel || 1)
       && settings?.walkInLevelNeedsDiscount && !userHasPermission(user, 'POS_DISCOUNT')) {
       errors.push('ตั้งระดับราคา 2-5 ต้องมีสิทธิ์ให้ส่วนลด');

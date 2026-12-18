@@ -1,4 +1,5 @@
 import { getLowStockThreshold } from '@/lib/store-settings-storage';
+import { splitBarcodeList } from '@shared/product-supplier-import';
 import type {
   PackagingUnitForm,
   ProductForm,
@@ -261,9 +262,12 @@ export const makeInitialForm = (): ProductForm => ({
  * to `barcodeForSelling` / `sku` — AGENTS.md: "SKU and barcode are different identifiers. Never copy SKU into barcode").
  */
 export function getBaseProductBarcodes(p: ProductRecord): string[] {
-  const fromBarcodes = Array.isArray(p?.barcodes)
-    ? p.barcodes.map((b) => (typeof b === 'string' ? b : b?.barcode))
-    : [p?.barcode, p?.customBarcodeId];
+  // a code stored joined ("111,222", older data) is still two codes here, e.g. for the sticker page
+  const fromBarcodes = splitBarcodeList(
+    Array.isArray(p?.barcodes)
+      ? p.barcodes.map((b) => (typeof b === 'string' ? b : b?.barcode ?? ''))
+      : [p?.barcode ?? '', p?.customBarcodeId ?? ''],
+  );
   const packCodes = new Set(
     (Array.isArray(p.packagingUnits) ? p.packagingUnits : [])
       .map((u) => normalizeKey(u?.barcode))
@@ -292,29 +296,22 @@ export function productToForm(p: ProductRecord): ProductForm {
   const baseBarcodes = getBaseProductBarcodes(p);
   const mainBarcode = baseBarcodes[0] || "";
 
+  // one row per barcode: a supplier with 2 barcodes is 2 rows with the same supplier, cost and invoice name/code
+  // (owner rule: never one row "111, 222"; the server merges rows of the same supplier on save)
   const savedSuppliers = (Array.isArray(p.supplierEntries) ? p.supplierEntries : [])
     .filter((e) => e && e.supplierId)
-    .map((e) => {
-      const codes = Array.isArray(e.barcodes)
-        ? e.barcodes.map((b) => String(b || "").trim()).filter(Boolean)
-        : [];
-      return {
+    .flatMap((e) => {
+      const codes = splitBarcodeList(Array.isArray(e.barcodes) ? e.barcodes : []);
+      const row = {
         supplierId: String(e.supplierId),
-        barcode: codes.join(", "),
         lastCost: e.lastCost !== undefined && e.lastCost !== null && e.lastCost !== '' ? String(e.lastCost) : '',
         supplierProductName: e.supplierProductName ?? '',
         supplierSku: e.supplierSku ?? e.notes ?? '',
       };
+      return (codes.length > 0 ? codes : [""]).map((barcode) => ({ ...row, barcode }));
     });
 
-  const assignedKeys = new Set(
-    savedSuppliers.flatMap((s) =>
-      s.barcode
-        .split(/[,;\n]+/)
-        .map((c) => normalizeKey(c))
-        .filter(Boolean),
-    ),
-  );
+  const assignedKeys = new Set(savedSuppliers.map((s) => normalizeKey(s.barcode)).filter(Boolean));
   const unassigned = baseBarcodes.filter((c) => !assignedKeys.has(normalizeKey(c)));
   // When no supplier is linked yet (e.g. Product A has 3 barcodes and 0 suppliers), list every barcode as its own row
   // waiting for supplier & cost; when suppliers already exist, list any unassigned barcode not already shown in mainBarcode.

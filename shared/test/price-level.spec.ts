@@ -2,7 +2,7 @@
  * The price-level rule shared by the POS cart, the checkout validation and the online shop
  * (docs/pos-price-level.md). Runs under backend jest and frontend vitest.
  */
-import { baseCandidates, hasNoPrice, lineUnitCandidates, normalizeLevel, packCandidates, pickLevelPrice, productUnitPrices, shortLevelName } from '../src/price-level';
+import { baseCandidates, hasNoPrice, lineUnitCandidates, normalizeLevel, normalizeLevelCount, packCandidates, pickLevelPrice, productUnitPrices, shortLevelName, visibleLevels } from '../src/price-level';
 
 const product = { basePrice: 12, priceLevel1: 12, priceLevel2: 11, priceLevel3: 10, priceLevel4: null, priceLevel5: 0, unit: 'ชิ้น' };
 const packs = [
@@ -68,5 +68,16 @@ describe('packs: same rule per unit with the factor fallback', () => {
     expect(shortLevelName('ราคาส่ง', 2)).toBe('ส่ง');
     expect(shortLevelName('ราคาปลีก', 1)).toBe('ปลีก');
     expect(shortLevelName('', 4)).toBe('ระดับ 4');
+  });
+});
+
+describe('how many price levels the screens show (setting priceLevelCount, owner 2026-12-17)', () => {
+  it('1-5, anything else = 5; visible levels are ราคา 1..count', () => {
+    expect(normalizeLevelCount(3)).toBe(3);
+    for (const bad of [0, 6, 2.5, '3x', null, undefined]) expect(normalizeLevelCount(bad)).toBe(5);
+    expect(normalizeLevelCount('4')).toBe(4);
+    expect(visibleLevels(3)).toEqual([1, 2, 3]);
+    expect(visibleLevels(1)).toEqual([1]);
+    expect(visibleLevels(undefined)).toEqual([1, 2, 3, 4, 5]);
   });
 });

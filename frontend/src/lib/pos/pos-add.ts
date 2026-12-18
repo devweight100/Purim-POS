@@ -147,11 +147,13 @@ let lastNames: Record<PriceLevel, string> = DEFAULT_LEVEL_NAMES;
 let lastLevels: PriceLevel[] = [1, 2, 3];
 const namesSnapshot = () => {
   const s = loadStoreSettings();
-  const key = JSON.stringify([s.levelNames, s.usedLevels]);
+  const key = JSON.stringify([s.levelNames, s.usedLevels, s.priceLevelCount]);
   if (key !== lastKey) {
     lastKey = key;
     lastNames = levelNames(s.levelNames);
-    lastLevels = (s.usedLevels && s.usedLevels.length ? s.usedLevels : [1, 2, 3]) as PriceLevel[];
+    // only the levels the shop shows (setting จำนวนระดับราคา; the server already caps usedLevels, this covers an older mirror)
+    const max = s.priceLevelCount ?? 5;
+    lastLevels = ((s.usedLevels && s.usedLevels.length ? s.usedLevels : [1, 2, 3]) as PriceLevel[]).filter((l) => l <= max);
   }
   return lastKey;
 };

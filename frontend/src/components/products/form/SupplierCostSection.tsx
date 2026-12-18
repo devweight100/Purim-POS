@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatCurrency } from "@/lib/utils";
 import { NAME_LIMITS } from "@shared/product-names";
-import { computeAverageSupplierCost, splitBarcodeList } from "@shared/product-supplier-import";
+import { BARCODE_LIST_SEPARATOR, computeAverageSupplierCost, splitBarcodeList } from "@shared/product-supplier-import";
 import type { ProductForm, ProductSupplierEntry, SetForm, SupplierOption, UpdateForm } from "../types";
 import { FormSection } from "./FormSection";
 
@@ -16,7 +16,12 @@ import { FormSection } from "./FormSection";
  * - Replaces the old separate "บาร์โค้ดทั้งหมด" section so supplier, barcode(s), cost, and invoice name/code are entered once.
  * - Existing unassigned barcodes (e.g. a product with 3 barcodes and no suppliers yet) appear here as separate rows
  *   with blank supplier & cost, ready to be linked.
+ * - One barcode per row (owner rule): a supplier with 2 barcodes is 2 rows. Typing / pasting "111, 222" splits into
+ *   rows of the same supplier; cost and invoice name/code are kept the same on every row of one supplier.
  */
+
+const SHARED_KEYS = ["lastCost", "supplierProductName", "supplierSku"] as const;
+const focusBarcode = (i: number) => setTimeout(() => document.getElementById(`supplier-barcode-${i}`)?.focus(), 0);
 export function SupplierCostSection({ form, setForm, updateForm, suppliers, onCreateSupplier }: {
   form: ProductForm;
   setForm: SetForm;
@@ -34,10 +39,58 @@ export function SupplierCostSection({ form, setForm, updateForm, suppliers, onCr
       ],
     }));
 
-  const updateSupplierEntry = (i: number, key: keyof ProductSupplierEntry, val: string) =>
+  /** one more barcode row for the same supplier, right below row i */
+  const addBarcodeRow = (i: number) => {
+    setForm((prev) => {
+      const base = prev.supplierEntries[i];
+      if (!base) return prev;
+      const supplierEntries = [...prev.supplierEntries];
+      supplierEntries.splice(i + 1, 0, { ...base, barcode: "" });
+      return { ...prev, supplierEntries };
+    });
+    focusBarcode(i + 1);
+  };
+
+  const updateSupplierEntry = (i: number, key: keyof ProductSupplierEntry, val: string) => {
+    // "111, 222" (typed comma or pasted list): this row keeps 111, each other code gets its own row of the same supplier
+    if (key === "barcode" && BARCODE_LIST_SEPARATOR.test(val)) {
+      const codes = splitBarcodeList(val);
+      const trailing = /[,;\n]\s*$/.test(val);
+      setForm((prev) => {
+        const base = prev.supplierEntries[i];
+        if (!base) return prev;
+        const taken = new Set(splitBarcodeList(prev.supplierEntries.filter((_, j) => j !== i).map((s) => s.barcode)));
+        const [first = "", ...rest] = codes;
+        const extra = rest.filter((c) => !taken.has(c)).map((barcode) => ({ ...base, barcode }));
+        if (trailing) extra.push({ ...base, barcode: "" });
+        const supplierEntries = [...prev.supplierEntries];
+        supplierEntries.splice(i, 1, { ...base, barcode: first }, ...extra);
+        let mainBarcode = prev.mainBarcode;
+        if (i === 0 && (!mainBarcode.trim() || mainBarcode.trim() === base.barcode.trim())) mainBarcode = first;
+        return { ...prev, mainBarcode, supplierEntries };
+      });
+      if (trailing) {
+        const taken = new Set(splitBarcodeList(form.supplierEntries.filter((_, j) => j !== i).map((s) => s.barcode)));
+        focusBarcode(i + 1 + codes.slice(1).filter((c) => !taken.has(c)).length);
+      }
+      return;
+    }
     setForm((prev) => {
       const oldEntry = prev.supplierEntries[i];
-      const supplierEntries = prev.supplierEntries.map((s, j) => (j === i ? { ...s, [key]: val } : s));
+      const sid = oldEntry?.supplierId;
+      const supplierEntries = prev.supplierEntries.map((s, j) => {
+        if (j === i) {
+          if (key !== "supplierId" || !val) return { ...s, [key]: val };
+          // picked a supplier that already has rows: take its cost / names where this row is blank
+          const sibling = prev.supplierEntries.find((o, k) => k !== i && o.supplierId === val);
+          const next = { ...s, supplierId: val };
+          if (sibling) for (const k of SHARED_KEYS) if (!next[k].trim()) next[k] = sibling[k];
+          return next;
+        }
+        // cost / invoice name / code are one value per supplier: keep every row of it in step
+        if (sid && s.supplierId === sid && (SHARED_KEYS as readonly string[]).includes(key)) return { ...s, [key]: val };
+        return s;
+      });
       let mainBarcode = prev.mainBarcode;
       if (key === "barcode" && i === 0 && oldEntry) {
         const oldFirst = splitBarcodeList(oldEntry.barcode)[0] || "";
@@ -47,6 +100,7 @@ export function SupplierCostSection({ form, setForm, updateForm, suppliers, onCr
       }
       return { ...prev, mainBarcode, supplierEntries };
     });
+  };
 
   const removeSupplierEntry = (i: number) =>
     setForm((prev) => {
@@ -63,11 +117,16 @@ export function SupplierCostSection({ form, setForm, updateForm, suppliers, onCr
     });
 
   const avgCostFromSuppliers = useMemo(() => {
-    const avg = computeAverageSupplierCost(form.supplierEntries.map((s) => s.lastCost));
+    // one cost per supplier, however many barcode rows it has
+    const seen = new Set<string>();
+    const costs = form.supplierEntries
+      .filter((s) => !s.supplierId || (!seen.has(s.supplierId) && seen.add(s.supplierId)))
+      .map((s) => s.lastCost);
+    const avg = computeAverageSupplierCost(costs);
     return avg !== null ? avg.toFixed(2) : null;
   }, [form.supplierEntries]);
 
-  const linkedCount = form.supplierEntries.filter((e) => Boolean(e.supplierId)).length;
+  const linkedCount = new Set(form.supplierEntries.map((e) => e.supplierId).filter(Boolean)).size;
   const waitingBarcodeCount = form.supplierEntries.filter((e) => !e.supplierId && Boolean(e.barcode.trim())).length;
   const sectionNote = useMemo(() => {
     const parts: string[] = [];
@@ -101,7 +160,7 @@ export function SupplierCostSection({ form, setForm, updateForm, suppliers, onCr
         <div>
           <p className="font-semibold mb-1">ผู้จำหน่าย บาร์โค้ด และต้นทุนในจุดเดียว (FIFO Pool)</p>
           <p>
-            สแกนบาร์โค้ดของผู้จำหน่ายรายไหนก็ขายและตัดสต็อกรวมกันในสินค้าเดียวกันได้ทันที · หากผู้จำหน่ายรายเดียวมีหลายบาร์โค้ดให้คั่นด้วยเครื่องหมายจุลภาค (,)
+            สแกนบาร์โค้ดของผู้จำหน่ายรายไหนก็ขายและตัดสต็อกรวมกันในสินค้าเดียวกันได้ทันที · หนึ่งแถวต่อหนึ่งบาร์โค้ด · ผู้จำหน่ายรายเดียวมีหลายบาร์โค้ดให้กด &quot;+ อีกบาร์โค้ด&quot; (หรือพิมพ์/วางคั่นด้วย , ระบบแยกเป็นแถวให้)
           </p>
         </div>
       </div>
@@ -147,10 +206,24 @@ export function SupplierCostSection({ form, setForm, updateForm, suppliers, onCr
                     />
                   </div>
                   <div className="space-y-1 min-w-0">
-                    <label className="text-xs font-medium text-slate-600">บาร์โค้ด (ผู้จำหน่ายนี้)</label>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <label htmlFor={`supplier-barcode-${i}`} className="text-xs font-medium text-slate-600">บาร์โค้ด (ผู้จำหน่ายนี้)</label>
+                      {entry.supplierId && (
+                        <button
+                          type="button"
+                          data-testid="supplier-add-barcode"
+                          aria-label={`เพิ่มบาร์โค้ดอีกตัวของ${who}`}
+                          onClick={() => addBarcodeRow(i)}
+                          className="text-xs font-medium leading-none text-primary hover:underline"
+                        >
+                          + อีกบาร์โค้ด
+                        </button>
+                      )}
+                    </div>
                     <Input
+                      id={`supplier-barcode-${i}`}
                       aria-label={`บาร์โค้ด ผู้จำหน่าย ${i + 1}`}
-                      placeholder="สแกนหรือพิมพ์ (คั่น , ได้)"
+                      placeholder="สแกนหรือพิมพ์ 1 บาร์โค้ด"
                       value={entry.barcode}
                       onChange={(e) => updateSupplierEntry(i, "barcode", e.target.value)}
                       data-own-enter

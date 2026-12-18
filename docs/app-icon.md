@@ -11,6 +11,7 @@ slips and documents).
 | Web tab, phone home-screen shortcut, installed app (`/app-icon/<32\|180\|192\|512>`) | `app/app-icon/[size]/route.ts` renders `public/brand/purim-logo.png` (header `X-Icon-Source: brand`) |
 | `/favicon.ico` (16–256 px) | `frontend/public/favicon.ico` |
 | `icon.svg` (online shop tab, fallback when `sharp` is missing) | `frontend/public/icon.svg` (the P as an embedded PNG) |
+| Manifest (`/manifest.webmanifest`) | `app/manifest.webmanifest/route.ts` + `lib/app-manifest.ts`, linked with `crossOrigin="use-credentials"` in `app/layout.tsx` |
 | PWA files | `frontend/public/icon-192.png`, `icon-512.png` (on white, 12 % margin) |
 | Desktop app (window, taskbar, installer, uninstaller) | `desktop/build/icon.ico`; `desktop/package.json` `win.icon`, NSIS icons; `main.js` `BrowserWindow.icon` |
 | Server control panel / server installer | `Installer/Server/control/server.ico`; `server-installer.nsi` `MUI_ICON` / `MUI_UNICON` |
@@ -19,6 +20,23 @@ slips and documents).
   desktop client** to see it on the taskbar / desktop shortcut.
 - A shortcut already on a phone's home screen keeps its old icon: delete it and add it again.
 - Tests: vitest `app-icon.test.ts`; e2e `66-app-icon` ("the rainbow P at every size, also with a shop logo set").
+
+## Phone app on the staff host: manifest with the Access cookie (2026-12-17)
+
+> "ทำทางลัดบนมือถือแล้วแต่ไอคอนยังไม่เป็นโลโก้ตัว P สีรุ้ง ... อยากให้เป็นแอปเลย"
+
+- Root cause: the `app/manifest.ts` file convention renders `<link rel="manifest">` without `crossorigin` (Next adds
+  `use-credentials` only on Vercel previews). Browsers then fetch the manifest without cookies; on `pos.<domain>`
+  Cloudflare Access answers that request with its login redirect, so the phone never reads the manifest (no icon from
+  it, no standalone app). e2e 57 did not catch it: its `fetch()` from the page sends cookies.
+- Fix: `app/manifest.webmanifest/route.ts` serves the same manifest (`lib/app-manifest.ts`, `application/manifest+json`,
+  5 min cache); the root layout links it once with `crossOrigin="use-credentials"`. The staff host still needs the
+  Access JWT for it (no exposure change).
+- Owner: after the server update, delete the old shortcut and add it again from `https://pos.<domain>` (Android Chrome:
+  ⋮ > "ติดตั้งแอป" / "เพิ่มลงในหน้าจอหลัก"; iPhone: Safari > แชร์ > "เพิ่มไปยังหน้าจอโฮม"). A shortcut made from the
+  Tailscale `http://100.x` address cannot install as an app (not https).
+- Test: e2e `66-app-icon` checks exactly one manifest link with `crossorigin="use-credentials"`, its content type,
+  `display: standalone` and `start_url: /pos`.
 
 The sections below are the earlier rounds; the 2026-12-09 "icon = shop logo" rule is replaced by the above.
 
@@ -46,7 +64,7 @@ the phone's home screen. The icon of that shortcut, the browser tab and the inst
   - No app login is needed: a phone adds the shortcut from the login page too, and the logo is on every slip anyway.
     - On the staff host the Cloudflare Access check still applies, like every other path.
 - `app/layout.tsx` metadata: `icon` = `/app-icon/32`, `apple` = `/app-icon/180`.
-- `app/manifest.ts`:
+- `app/manifest.ts` (since 2026-12-17 `lib/app-manifest.ts` + `app/manifest.webmanifest/route.ts`):
   - `icons` = 192 and 512, each as `any` and as `maskable`.
   - The `/m` shortcut uses the 192 icon.
 - `favicon.ico` moved from `app/` to `public/`: Next no longer links it on every page (it was a second, 256 px tab
