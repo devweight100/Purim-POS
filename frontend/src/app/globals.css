@@ -728,3 +728,11 @@ html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .
   0% { background-color: #fef08a; }
   100% { background-color: transparent; }
 }
+
+/* POS phone view: while the floating cart button is shown (bottom-4, h-16), toasts sit above it
+   so an "added to cart" toast never hides the button. See docs/pos-touch-categories-cart.md. */
+@media (max-width: 1023.98px) {
+  body:has(.pos-cart-fab) [data-sonner-toaster][data-y-position='bottom'] {
+    bottom: 6rem !important;
+  }
+}

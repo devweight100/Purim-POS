@@ -722,6 +722,14 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   - Receive dialogs' footers fit 1093×614 (the confirm button was off-screen).
 - No migration. Server update only, no desktop change.
 
+## 2026-12-19 Touch POS: categories on one row + phone floating cart button; CI spec 64 fix (docs/pos-touch-categories-cart.md)
+
+- Owner request: the category chips took several rows above the products; on a phone the cart was at the very bottom of the page.
+- Categories: one row ("ทั้งหมด", the chips that fit, "หมวดหมู่ทั้งหมด (N)"); the rest in a picker with search, product counts and arrow keys (`PosCategoryBar.tsx`, `lib/pos/category-bar.ts`).
+- Phone (< 1024 px): round cart button with count and total at the bottom right from anywhere; tap = full-screen cart (customer, lines, pay), "เลือกสินค้าต่อ" / Esc goes back. Toasts move above the button.
+- CI: `e2e/64…:88` failed on every main run (list bar wrapped at 1093 on CI fonts, 2 px slack locally). "ใบจัดของ" / "รูปบิล" are icon-only below xl → 52 px slack.
+- No migration. Server update only, no desktop change.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

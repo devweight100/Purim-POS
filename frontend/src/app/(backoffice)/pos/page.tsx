@@ -1,7 +1,7 @@
 'use client';
 
-import { ShoppingCart, CreditCard } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ShoppingCart } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { formatQty } from '@/lib/qty';
 import { CLASSIC_POS } from '@/lib/pos/pos-variant';
@@ -20,6 +20,26 @@ export default function POSPage() {
   const pos = usePosController(CLASSIC_POS);
   useCustomerDisplay();
   const { cart, dialogs: d } = pos;
+  // phone / small tablet (< lg): the cart opens over the products from the floating cart button
+  // (owner 2026-12-19: the cart was at the very bottom of a long page; docs/pos-touch-categories-cart.md)
+  const [cartOpen, setCartOpen] = useState(false);
+  useEffect(() => {
+    if (!cartOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) setCartOpen(false); };
+    // a window that grows to lg shows the cart beside the products again
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onWide = () => { if (mq.matches) setCartOpen(false); };
+    window.addEventListener('keydown', onKey);
+    mq.addEventListener('change', onWide);
+    return () => { window.removeEventListener('keydown', onKey); mq.removeEventListener('change', onWide); };
+  }, [cartOpen]);
+  // after a sale (or "ล้างตะกร้า") the emptied cart closes: back to the products for the next customer
+  const itemCount = cart.items.length;
+  const hadItems = useRef(itemCount > 0);
+  useEffect(() => {
+    if (hadItems.current && itemCount === 0) setCartOpen(false);
+    hadItems.current = itemCount > 0;
+  }, [itemCount]);
 
   if (!pos.mounted) {
     return (
@@ -38,7 +58,6 @@ export default function POSPage() {
       <OnlineOrderWatcher />
       <OnlineOrderCartBanner />
       <PosUnknownScanAlert onDismissRefocus={() => focusScanBox()} />
-      <a href="#pos-cart" className="lg:hidden fixed bottom-3 left-3 right-3 z-40 rounded-xl bg-sky-700 px-4 py-3 text-center font-bold text-white shadow-lg">ดูตะกร้า / ชำระเงิน</a>
 
       {/* --- MAIN CONTENT --- */}
       {pos.viewMode === 'list_view' ? (
@@ -67,39 +86,56 @@ export default function POSPage() {
       ) : (
         <div className="flex flex-1 flex-col overflow-visible lg:flex-row lg:overflow-hidden">
           <ClassicProductPanel pos={pos} />
-          <ClassicCartPanel pos={pos} />
+          {/* < lg: hidden until the cart button opens it as a full-screen panel; lg+: beside the products as before */}
+          <div
+            data-testid="pos-mobile-cart-sheet"
+            className={`${cartOpen ? 'fixed inset-0 z-40 flex flex-col overflow-y-auto bg-white pb-6' : 'hidden'} lg:contents`}
+            role={cartOpen ? 'region' : undefined}
+            aria-label={cartOpen ? 'ตะกร้าสินค้า' : undefined}
+          >
+            {cartOpen && (
+              <div className="sticky top-0 z-10 flex items-center gap-btn border-b border-slate-200 bg-white px-edge py-2 shadow-sm lg:hidden">
+                <button
+                  type="button"
+                  data-testid="pos-mobile-cart-back"
+                  onClick={() => setCartOpen(false)}
+                  className="flex h-11 items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm font-bold text-slate-700"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  เลือกสินค้าต่อ
+                </button>
+                <span className="ml-auto text-sm font-bold text-slate-700 tabular-nums">{formatCurrency(cart.getTotal())}</span>
+              </div>
+            )}
+            <ClassicCartPanel pos={pos} />
+          </div>
         </div>
       )}
 
-      {/* Mobile Sticky Bottom Summary Bar (< lg) */}
-      {cart.items.length > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 z-30 lg:hidden bg-white/95 backdrop-blur-md border-t border-slate-200 px-4 py-3 shadow-[0_-4px_20px_rgba(0,0,0,0.1)] flex items-center justify-between gap-3">
-          <div className="flex flex-col">
-            <span className="text-xs text-slate-500 font-bold">ตะกร้า ({formatQty(cart.getItemCount())} ชิ้น)</span>
-            <span className="text-xl font-semibold text-primary tabular-nums">{formatCurrency(cart.getTotal())}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => document.getElementById('pos-cart')?.scrollIntoView({ behavior: 'smooth' })}
-              className="border-slate-300 text-slate-700"
-            >
-              <ShoppingCart className="w-4 h-4 mr-1" />
-              ดูตะกร้า
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={d.openPayment}
-              className="bg-primary hover:bg-primary/90 text-white flex items-center gap-1.5"
-            >
-              <CreditCard className="w-4 h-4" />
-              ชำระเงิน
-            </Button>
-          </div>
-        </div>
+      {/* Floating cart button (< lg, touch view): opens the cart from anywhere on the page.
+          Toasts move up above it (globals.css, .pos-cart-fab) so an "added" toast never hides it;
+          hidden while a dialog is open. */}
+      {pos.viewMode !== 'list_view' && !cartOpen && (
+        <button
+          type="button"
+          data-testid="pos-mobile-cart-fab"
+          onClick={() => setCartOpen(true)}
+          aria-label={`ตะกร้าสินค้า ${formatQty(cart.getItemCount())} ชิ้น ${formatCurrency(cart.getTotal())}`}
+          className="pos-cart-fab fixed bottom-4 right-4 z-30 flex [body:has([data-slot=dialog-overlay],[data-slot=sheet-overlay])_&]:hidden h-16 items-center gap-2.5 rounded-full bg-primary pl-5 pr-5 text-white shadow-[0_6px_24px_rgba(0,0,0,0.25)] hover:bg-primary/90 lg:hidden"
+        >
+          <span className="relative">
+            <ShoppingCart className="h-7 w-7" />
+            {cart.items.length > 0 && (
+              <span data-testid="pos-mobile-cart-count" className="absolute -left-2.5 -top-3 min-w-6 rounded-full bg-rose-500 px-1.5 text-center text-xs font-bold leading-6 text-white ring-2 ring-white tabular-nums">
+                {formatQty(cart.getItemCount())}
+              </span>
+            )}
+          </span>
+          <span className="flex flex-col items-start leading-tight">
+            <span className="text-xs font-semibold opacity-90">ตะกร้า</span>
+            <span className="text-base font-bold tabular-nums">{formatCurrency(cart.getTotal())}</span>
+          </span>
+        </button>
       )}
 
       <PosDialogs pos={pos} />

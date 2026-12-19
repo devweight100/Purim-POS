@@ -147,7 +147,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 1. **Auth & Launcher (`(backoffice)/`)**:
    - `/login`, `/change-password` — authentication
    - `/start` — role-aware launcher screen (`หน้าขาย POS` vs `ระบบหลังบ้าน`)
-   - `/pos` — main cashier POS screen (`Touch Screen` card grid + `แบบรายการ` list layout)
+   - `/pos` — main cashier POS screen (`Touch Screen` card grid + `แบบรายการ` list layout; touch: one-row `PosCategoryBar` + category picker, phone floating cart button + full-screen cart, docs/pos-touch-categories-cart.md)
    - `/m` — owner/manager mobile summary (`ยอดขาย`, `สต็อก`, `บิล`, `เพิ่มเติม`)
    - `/monitor` — live store terminal monitor
    - `/customer-display` — iPad customer display (no login, display token; pairing / cart / QR / thanks / idle / closed; `?app=display` manifest)

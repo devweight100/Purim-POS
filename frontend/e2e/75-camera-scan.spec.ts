@@ -146,6 +146,8 @@ test('เช็คของ on a phone: the camera counts against the bill', asy
   await expect.poll(() => qtyOf(page, P.name), { timeout: 20_000 }).toBe(2);
   await cam.getByRole('button', { name: 'ปิดกล้อง' }).click();
   await expect(cam).toBeHidden();
+  // on a phone the cart (with เช็คของ) opens from the floating cart button (docs/pos-touch-categories-cart.md)
+  await page.getByTestId('pos-mobile-cart-fab').click();
   await page.getByRole('button', { name: /เช็คของ/ }).first().click();
   const check = page.getByTestId('picking-check-dialog');
   await expect(check).toBeVisible();

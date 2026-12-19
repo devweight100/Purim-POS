@@ -1032,11 +1032,13 @@ export function PosListLayout({
             type="button"
             onClick={() => void printCartPickingSlip()}
             disabled={cart.items.length === 0}
-            className="flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
+            className="flex items-center justify-center min-w-[44px] gap-1.5 bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
             title="พิมพ์ใบจัดของของตะกร้านี้ (ชื่อสินค้า หน่วย จำนวน ไม่มีราคา) (F8)"
+            aria-label="ใบจัดของ"
           >
-            <ClipboardList className="hidden 2xl:block w-4 h-4" />
-            <span>ใบจัดของ</span>
+            {/* icon only below 1280 px (like เช็คของ): at 1093x614 the bar had ~2 px left and wrapped on other machines (CI) */}
+            <ClipboardList className="w-4 h-4" />
+            <span className="hidden xl:inline">ใบจัดของ</span>
             <span className="hidden 2xl:inline text-xs opacity-80 font-normal">(F8)</span>
           </button>
 
@@ -1062,11 +1064,12 @@ export function PosListLayout({
             data-testid="pos-bill-image-copy"
             onClick={() => void startCartBillShare('copy')}
             disabled={cart.items.length === 0}
-            className="flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
+            className="flex items-center justify-center min-w-[44px] gap-1.5 bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
             title="คัดลอกรูปบิล (รายการสินค้า ราคา ยอดรวม) ไปวางในแชทลูกค้า"
+            aria-label="รูปบิล"
           >
-            <ImageIcon className="hidden 2xl:block w-4 h-4" />
-            <span>รูปบิล</span>
+            <ImageIcon className="w-4 h-4" />
+            <span className="hidden xl:inline">รูปบิล</span>
           </button>
           <button
             type="button"

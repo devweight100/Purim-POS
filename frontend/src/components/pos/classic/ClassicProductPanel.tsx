@@ -1,5 +1,6 @@
 'use client';
 
+import { PosCategoryBar } from '@/components/pos/PosCategoryBar';
 import { SearchMatchHint } from '@/components/common/SearchMatchHint';
 import Link from 'next/link';
 import { Search, ScanLine, Camera, Clock, LogOut, ArrowLeft, CreditCard, X } from 'lucide-react';
@@ -318,30 +319,8 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
         <PosLogoutButton compact />
       </div>
 
-      {/* Categories */}
-      {/* wraps (max 2 rows, then scrolls down) instead of scrolling sideways */}
-      <div className="flex shrink-0 flex-wrap gap-btn max-h-[6.25rem] overflow-y-auto border-b border-slate-200 bg-slate-50 px-edge py-3" role="toolbar" aria-label="หมวดหมู่สินค้า">
-        <Button
-          variant={activeCategory === null ? 'default' : 'outline'}
-          aria-pressed={activeCategory === null}
-          className={activeCategory === null ? 'bg-primary hover:bg-primary/90 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'}
-          onClick={() => filter.setActiveCategory(null)}
-        >
-          ทั้งหมด
-        </Button>
-        {categories.map((c) => (
-          <Button
-            key={c.id}
-            variant={activeCategory === c.id ? 'default' : 'outline'}
-            aria-pressed={activeCategory === c.id}
-            className={`max-w-[16rem] ${activeCategory === c.id ? 'bg-primary hover:bg-primary/90 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'}`}
-            onClick={() => filter.setActiveCategory(c.id)}
-            title={c.name}
-          >
-            <span className="truncate">{c.name}</span>
-          </Button>
-        ))}
-      </div>
+      {/* Categories: one row + "หมวดหมู่ทั้งหมด" picker (owner 2026-12-19, docs/pos-touch-categories-cart.md) */}
+      <PosCategoryBar categories={categories} active={activeCategory} onChange={filter.setActiveCategory} />
 
       {/* Status info bar */}
       <div className="flex flex-wrap items-center justify-between gap-btn px-edge py-2 bg-slate-100 border-b border-slate-200 text-xs text-slate-600 font-medium">
