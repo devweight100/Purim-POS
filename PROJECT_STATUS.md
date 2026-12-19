@@ -682,6 +682,16 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Verified for both 2026-12-17 rounds: backend tsc + jest 278 + e2e 205 passed / 9 skipped; frontend tsc + eslint 0 errors + vitest 616 +
   next build + Playwright full suite 268 passed / 4 skipped (incl. new 76, 77); `prisma migrate diff` empty.
 
+## 2026-12-19 Desktop server screen no longer reconnects the old server by itself (docs/desktop-server-setup.md)
+
+- Owner bug: Ctrl+Shift+S to point a client at a new server bounced straight back before the new address could be typed.
+- Root cause: the server screen always retried the address in the box every 3 s; the box holds the old address and the old server still answered.
+- Fix (`desktop/connect-retry.js`, `connect-server.html`, `main.js`):
+  - Opened by the cashier (Ctrl+Shift+S, menu, "เลือกเครื่องแม่เอง", hang dialog) = manual: nothing connects by itself; old address selected; only Test / Save / LAN scan connect. Also stops the start-up search and the page-load watchdog.
+  - Shown because no server was found = auto as before, but the first touch on the box or a button stops the retry for good.
+- **Desktop change**: every client PC needs the new client installer.
+- Verified: `cd desktop && npm test` 43 passed (new `connect-retry.test.js`); page checked in Chromium with a stubbed `electronAPI`; no horizontal scroll at 1366×768, 1920×1080, 1093×614.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

@@ -3,6 +3,7 @@ const { copyPngToClipboard } = require('./copy-image');
 const path = require('path');
 const { startUrl, posUrl, appUrl, backOfficeUrl } = require('./start-url');
 const { DESKTOP_SHORTCUTS } = require('./menu-shortcuts');
+const { screenQuery } = require('./connect-retry');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -296,7 +297,7 @@ function createWindow() {
       if (!gpuDisabled) return restartApp(true);
       try { mainWindow.webContents.forcefullyCrashRenderer(); } catch (e) { /* ignore */ }
     } else if (response === 1) {
-      showConnectScreen('หน้าขายค้าง เลือกเครื่องแม่แล้วกด "เชื่อมต่อ" อีกครั้ง');
+      showConnectScreen('หน้าขายค้าง เลือกเครื่องแม่แล้วกด "เชื่อมต่อ" อีกครั้ง', { manual: true });
     }
     setTimeout(() => { hangHandled = false; }, 30000);
   };
@@ -406,8 +407,11 @@ async function autoConnectOrShowScreen() {
   if (!autoConnectCancelled) showConnectScreen(lastError ? `ไม่พบเครื่องแม่ (${lastError})` : 'ไม่พบเครื่องแม่ในวง LAN');
 }
 
-/** Server-search screen, with the reason it is shown. */
-function showConnectScreen(reason) {
+/**
+ * Server-search screen, with the reason it is shown. Automatic by default (it connects by itself once the server
+ * answers); { manual: true } when the cashier chose to pick the server (connect-retry.js).
+ */
+function showConnectScreen(reason, { manual = false } = {}) {
   if (!mainWindow) return;
   if (loadWatchdog) { clearTimeout(loadWatchdog); loadWatchdog = null; }
   const config = loadConfig();
@@ -422,7 +426,7 @@ function showConnectScreen(reason) {
       });
     }
   });
-  loadConnectScreen();
+  loadConnectScreen({ manual });
 }
 
 /** Open a server page (watchdog: a page that does not finish loading shows the server screen). */
@@ -463,9 +467,22 @@ function loadDashboardScreen() {
   openServerUrl(backOfficeUrl(loadConfig().serverUrl));
 }
 
-function loadConnectScreen() {
+/**
+ * Server screen. manual = the cashier opened it to change the server (Ctrl+Shift+S, menu, "เลือกเครื่องแม่เอง"):
+ * nothing connects by itself there, otherwise the old server (still in the box and usually still up) was
+ * reconnected within 3 s, before the new address could be typed.
+ */
+function loadConnectScreen({ manual = false } = {}) {
   if (!mainWindow) return;
-  mainWindow.loadFile(path.join(__dirname, 'connect-server.html'));
+  if (loadWatchdog) { clearTimeout(loadWatchdog); loadWatchdog = null; }
+  mainWindow.loadFile(path.join(__dirname, 'connect-server.html'), { query: screenQuery(manual) });
+}
+
+/** The cashier asked for the server screen: stop the start-up search and open it in manual mode. */
+function openServerScreenByUser(from) {
+  autoConnectCancelled = true;
+  log(`[Connect] server screen opened by user (${from})`);
+  loadConnectScreen({ manual: true });
 }
 
 function setupAppMenu() {
@@ -538,7 +555,7 @@ function setupAppMenu() {
         {
           label: '🌐 ตั้งค่าเชื่อมต่อเซิร์ฟเวอร์ (Server Setup)',
           accelerator: DESKTOP_SHORTCUTS.serverSetup,
-          click: () => loadConnectScreen()
+          click: () => openServerScreenByUser('menu')
         }
       ]
     }
@@ -668,9 +685,7 @@ ipcMain.handle('load-pos-screen', (event, customUrl) => {
 });
 
 ipcMain.handle('open-server-config', () => {
-  autoConnectCancelled = true; // the cashier chose to pick the server: stop the background search
-  log('[Connect] server screen opened by user');
-  loadConnectScreen();
+  openServerScreenByUser('button'); // the cashier chose to pick the server: stop the background search
   return true;
 });
 
