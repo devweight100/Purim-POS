@@ -258,6 +258,10 @@
       border-radius: 50%;
       animation: pulse 1.5s infinite;
     }
+    .auto-retry-badge.paused .dot {
+      background: #64748b;
+      animation: none;
+    }
     @keyframes pulse {
       0%, 100% { opacity: 1; transform: scale(1); }
       50% { opacity: 0.4; transform: scale(0.85); }
@@ -304,13 +308,14 @@
         <button class="btn-secondary" id="test-btn" onclick="testConnection()">🔍 ทดสอบการเชื่อมต่อ (Test Connection)</button>
       </div>
 
-      <div class="auto-retry-badge">
+      <div class="auto-retry-badge" id="auto-retry-badge">
         <div class="dot"></div>
-        <span>กำลังตรวจสอบเซิร์ฟเวอร์อัตโนมัติทุก 3 วินาที (หากเปิดเครื่องแม่จะเข้าสู่ระบบทันที)</span>
+        <span id="auto-retry-text">กำลังตรวจสอบเซิร์ฟเวอร์อัตโนมัติทุก 3 วินาที (หากเปิดเครื่องแม่จะเข้าสู่ระบบทันที)</span>
       </div>
     </div>
   </div>
 
+  <script src="connect-retry.js"></script>
   <script>
     const loadingState = document.getElementById('loading-state');
     const configSection = document.getElementById('config-section');
@@ -324,7 +329,19 @@
     const quickIpContainer = document.getElementById('quick-ip-container');
 
     let isScanning = false;
-    let autoRetryTimer = null;
+    // Ctrl+Shift+S / menu / "เลือกเครื่องแม่เอง" open the screen in manual mode: nothing connects by itself
+    const screenMode = window.ConnectRetry.screenMode(location.search);
+    const isManual = screenMode === window.ConnectRetry.MANUAL;
+    let userTouched = false;
+    const autoRetry = window.ConnectRetry.createAutoRetry({
+      test: (url) => window.electronAPI.testServerUrl(url),
+      getUrl: () => input.value,
+      onFound: async (url) => {
+        showStatus(`🎉 พบเซิร์ฟเวอร์ที่ ${url}! กำลังเข้าสู่ระบบขาย...`, 'success');
+        await window.electronAPI.saveServerUrl(url);
+        setTimeout(() => window.electronAPI.loadPosScreen(url), 500);
+      },
+    });
 
     function setIp(ip) {
       input.value = ip;
@@ -349,7 +366,8 @@
           if (data && data.localIps && data.localIps.length > 0) {
             updateMyIps(data.localIps);
           }
-          if (data && data.lastUrl) {
+          // never overwrite an address the cashier is typing
+          if (data && data.lastUrl && !userTouched) {
             input.value = data.lastUrl;
           }
           const why = data && data.reason ? data.reason : 'ยังไม่พบเครื่องเซิร์ฟเวอร์ กรุณาเปิด Purim POS Server บนเครื่องแม่ หรือกดสแกน';
@@ -363,12 +381,21 @@
         // Fetch initial config & local IPs
         try {
           const savedUrl = await window.electronAPI.getServerUrl();
-          input.value = savedUrl || 'http://localhost:3000';
+          if (!userTouched) input.value = savedUrl || 'http://localhost:3000';
 
           const ips = await window.electronAPI.getLocalIps();
           updateMyIps(ips);
         } catch (e) {
           console.error(e);
+        }
+
+        if (isManual) {
+          // opened by the cashier to change the server: form at once, address selected, nothing automatic
+          showConfigUI();
+          setRetryBadge(false);
+          showStatus('พิมพ์ที่อยู่เครื่องแม่ใหม่ แล้วกด "ทดสอบการเชื่อมต่อ" หรือ "บันทึกและเชื่อมต่อ"', 'info');
+          if (!userTouched) { input.focus(); input.select(); }
+          return;
         }
 
         // If after 2.5s we are still on loading state, fallback to show config
@@ -409,34 +436,26 @@
     }
 
     function startAutoHeartbeat() {
-      if (autoRetryTimer) clearInterval(autoRetryTimer);
-      autoRetryTimer = setInterval(async () => {
-        if (!window.electronAPI) return;
-        const targetUrl = (input.value || 'http://localhost:3000').trim();
-        try {
-          // Check localhost first (fastest)
-          const localRes = await window.electronAPI.testServerUrl('http://localhost:3000');
-          if (localRes.ok) {
-            clearInterval(autoRetryTimer);
-            showStatus('🎉 พบเซิร์ฟเวอร์ที่ localhost:3000! กำลังเข้าสู่ระบบขาย...', 'success');
-            await window.electronAPI.saveServerUrl('http://localhost:3000');
-            setTimeout(() => window.electronAPI.loadPosScreen('http://localhost:3000'), 500);
-            return;
-          }
+      if (!autoRetry.start()) return;
+      setRetryBadge(true);
+    }
 
-          // Check entered url
-          if (targetUrl && targetUrl !== 'http://localhost:3000') {
-            const res = await window.electronAPI.testServerUrl(targetUrl);
-            if (res.ok) {
-              clearInterval(autoRetryTimer);
-              showStatus(`🎉 พบเซิร์ฟเวอร์ที่ ${targetUrl}! กำลังเข้าสู่ระบบขาย...`, 'success');
-              await window.electronAPI.saveServerUrl(targetUrl);
-              setTimeout(() => window.electronAPI.loadPosScreen(targetUrl), 500);
-              return;
-            }
-          }
-        } catch (e) {}
-      }, 3000);
+    /** The cashier touched the screen (auto mode): stop connecting by itself, for good. */
+    function stopAutoHeartbeat() {
+      userTouched = true;
+      if (!autoRetry.isRunning()) return;
+      autoRetry.stop('user');
+      setRetryBadge(false);
+    }
+
+    function setRetryBadge(running) {
+      const badge = document.getElementById('auto-retry-badge');
+      const text = document.getElementById('auto-retry-text');
+      if (!badge || !text) return;
+      badge.classList.toggle('paused', !running);
+      text.textContent = running
+        ? 'กำลังตรวจสอบเซิร์ฟเวอร์อัตโนมัติทุก 3 วินาที (หากเปิดเครื่องแม่จะเข้าสู่ระบบทันที)'
+        : 'ไม่เชื่อมต่ออัตโนมัติ: พิมพ์ที่อยู่เครื่องแม่ แล้วกด "ทดสอบ" หรือ "บันทึกและเชื่อมต่อ"';
     }
 
     async function scanNetwork() {
@@ -515,6 +534,14 @@
         connectBtn.disabled = false;
       }
     }
+
+    // auto mode: the first touch on the address box or any button ends the automatic retry
+    input.addEventListener('focus', stopAutoHeartbeat);
+    input.addEventListener('input', stopAutoHeartbeat);
+    input.addEventListener('mousedown', stopAutoHeartbeat);
+    configSection.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('button')) stopAutoHeartbeat();
+    });
 
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {

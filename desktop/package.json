@@ -5,7 +5,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test print-route.test.js label-print.test.js start-url.test.js menu-shortcuts.test.js focus-keeper.test.js copy-image.test.js",
+    "test": "node --test print-route.test.js label-print.test.js start-url.test.js connect-retry.test.js menu-shortcuts.test.js focus-keeper.test.js copy-image.test.js",
     "test:label-pdf": "electron label-print.e2e.js",
     "build:dir": "electron-builder --dir",
     "build:exe": "electron-builder",
@@ -36,6 +36,7 @@
       "label-print.js",
       "label-printer.js",
       "start-url.js",
+      "connect-retry.js",
       "menu-shortcuts.js",
       "focus-keeper.js",
       "copy-image.js",
