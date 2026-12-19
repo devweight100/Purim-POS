@@ -85,15 +85,11 @@ export const LINE_FRIEND_URL_MAX = 200;
  */
 export function isLineFriendUrl(v: unknown): v is string {
   if (typeof v !== 'string' || v.length > LINE_FRIEND_URL_MAX || /[\s"'<>\\]/.test(v)) return false;
-  let u: URL;
-  try {
-    u = new URL(v);
-  } catch {
-    return false;
-  }
-  if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
-  const host = u.hostname.toLowerCase();
-  const path = u.pathname;
+  // no URL class here: shared code builds without DOM / Node types (shared/tsconfig.json)
+  const m = /^https:\/\/([A-Za-z0-9.-]+)(\/[^?#]*)?(?:[?#].*)?$/.exec(v);
+  if (!m) return false; // also refuses user@host and :port (not in the host pattern)
+  const host = m[1].toLowerCase();
+  const path = m[2] ?? '';
   if (host === 'lin.ee') return /^\/[A-Za-z0-9_-]{4,}\/?$/.test(path);
   if (host === 'line.me' || host === 'www.line.me') return /^\/(R\/)?ti\/p\/[%@~A-Za-z0-9._-]{2,}\/?$/.test(path);
   if (host === 'page.line.me') return /^\/[%@~A-Za-z0-9._-]{2,}\/?$/.test(path);
