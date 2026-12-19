@@ -347,6 +347,78 @@ d('store flow (e2e)', () => {
       const bill = (bills.data || bills).find((b: any) => b.poId === po.id);
       expect(Number(bill.remainingPayable)).toBe(196.65);
     });
+
+    // docs/po-over-receive.md: more goods than the PO need the cashier's choice; a rejected receipt changes nothing
+    it('over-receive: no choice = 400 and nothing changes; KEEP_PO keeps the PO amount and stocks all goods', async () => {
+      const sup = (await api('post', '/suppliers', A, { name: 'E2E Over Supplier', creditTerms: 30 })).body;
+      const po = (await api('post', '/purchase-orders', A, { supplierId: sup.id, status: 'ISSUED', items: [{ productId: state.p.id, quantity: 10, unitCost: 5 }] }).expect(201)).body;
+      const line = { purchaseOrderItemId: po.items[0].id, receivedQty: 12, unitCost: 5 };
+      const refused = await api('post', `/purchase-orders/${po.id}/receive`, A, { clientReceiptId: randomUUID(), items: [line] }).expect(400);
+      expect(refused.body.message).toContain('เกินใบสั่งซื้อ');
+      expect(refused.body.message).toContain('2');
+      await api('post', `/purchase-orders/${po.id}/receive`, A, { clientReceiptId: randomUUID(), overReceive: 'MAYBE', items: [line] }).expect(400);
+      let detail = (await api('get', `/purchase-orders/${po.id}`, A)).body;
+      expect(Number(detail.items[0].receivedQty)).toBe(0);
+      expect(detail.stockBatches).toHaveLength(0);
+      expect(detail.status).toBe('ISSUED');
+
+      const key = randomUUID();
+      const kept = (await api('post', `/purchase-orders/${po.id}/receive`, A, { clientReceiptId: key, overReceive: 'KEEP_PO', items: [line] }).expect(201)).body;
+      expect(kept.status).toBe('COMPLETED');
+      expect(Number(kept.items[0].quantity)).toBe(10);
+      expect(Number(kept.items[0].receivedQty)).toBe(12);
+      expect(Number(kept.totalAmount)).toBe(50);
+      // same key again: the first result, no second stock-in
+      const again = (await api('post', `/purchase-orders/${po.id}/receive`, A, { clientReceiptId: key, overReceive: 'KEEP_PO', items: [line] }).expect(201)).body;
+      expect(again.id).toBe(po.id);
+      detail = (await api('get', `/purchase-orders/${po.id}`, A)).body;
+      expect(detail.stockBatches.map((b: any) => Number(b.quantityReceived))).toEqual([12]);
+      expect(Number(detail.stockBatches[0].unitCost)).toBe(5);
+      const bills = (await api('get', `/payables/bills?supplierId=${sup.id}`, A)).body;
+      const bill = (bills.data || bills).find((b: any) => b.poId === po.id);
+      expect(Number(bill.remainingPayable)).toBe(50);
+      // the extra goods are not owed: paying the PO amount settles it (keeps the report fixtures free of open bills)
+      await api('post', '/payables/settle-multiple', A, { clientVoucherId: randomUUID(), supplierId: sup.id, billsToSettle: [{ poId: po.id, amountToPay: 51 }], paymentMethod: 'TRANSFER', moneyAccountId: state.bank.id }).expect(400);
+      await api('post', '/payables/settle-multiple', A, { clientVoucherId: randomUUID(), supplierId: sup.id, billsToSettle: [{ poId: po.id, amountToPay: 50 }], paymentMethod: 'TRANSFER', moneyAccountId: state.bank.id }).expect(201);
+      const db = new PrismaClient();
+      try {
+        const log = await db.auditLog.findFirst({ where: { action: 'PO_OVER_RECEIVE', entityId: po.id } });
+        expect((log?.details as any)?.choice).toBe('KEEP_PO');
+        expect((log?.details as any)?.lines?.[0]?.extra).toBe(2);
+      } finally {
+        await db.$disconnect();
+      }
+    });
+
+    it('over-receive ADJUST_PO: the PO becomes what arrived, the amount owed grows by the difference (after a payment too)', async () => {
+      const sup = (await api('post', '/suppliers', A, { name: 'E2E Over Adjust Supplier', creditTerms: 30 })).body;
+      const po = (await api('post', '/purchase-orders', A, { supplierId: sup.id, status: 'ISSUED', items: [{ productId: state.p.id, quantity: 10, unitCost: 5 }, { productId: state.p.id, quantity: 4, unitCost: 10 }] }).expect(201)).body;
+      expect(Number(po.totalAmount)).toBe(90);
+      const [a, b] = po.items;
+      // first delivery within the order, then a payment of 20
+      await api('post', `/purchase-orders/${po.id}/receive`, A, { clientReceiptId: randomUUID(), items: [{ purchaseOrderItemId: a.id, receivedQty: 5, unitCost: 5 }] }).expect(201);
+      await api('post', '/payables/settle-multiple', A, { clientVoucherId: randomUUID(), supplierId: sup.id, billsToSettle: [{ poId: po.id, amountToPay: 20 }], paymentMethod: 'TRANSFER', moneyAccountId: state.bank.id }).expect(201);
+      // second delivery: 7 more of line a (2 over the order), all 4 of line b
+      const res = (await api('post', `/purchase-orders/${po.id}/receive`, A, {
+        clientReceiptId: randomUUID(),
+        overReceive: 'ADJUST_PO',
+        items: [{ purchaseOrderItemId: a.id, receivedQty: 7, unitCost: 5 }, { purchaseOrderItemId: b.id, receivedQty: 4, unitCost: 10 }],
+      }).expect(201)).body;
+      const la = res.items.find((i: any) => i.id === a.id);
+      const lb = res.items.find((i: any) => i.id === b.id);
+      expect(Number(la.quantity)).toBe(12);
+      expect(Number(la.receivedQty)).toBe(12);
+      expect(Number(lb.quantity)).toBe(4);
+      expect(res.status).toBe('COMPLETED');
+      expect(Number(res.totalAmount)).toBe(100);
+      expect(Number(res.remainingPayable)).toBe(80); // 90 - 20 paid + 10 more goods
+      expect(res.paymentStatus).toBe('PARTIALLY_PAID');
+      const detail = (await api('get', `/purchase-orders/${po.id}`, A)).body;
+      expect(detail.stockBatches.map((x: any) => Number(x.quantityReceived)).sort((x: number, y: number) => x - y)).toEqual([4, 5, 7]);
+      // the new amount owed can be paid in full
+      await api('post', '/payables/settle-multiple', A, { clientVoucherId: randomUUID(), supplierId: sup.id, billsToSettle: [{ poId: po.id, amountToPay: 80 }], paymentMethod: 'TRANSFER', moneyAccountId: state.bank.id }).expect(201);
+      expect((await api('get', `/purchase-orders/${po.id}`, A)).body.paymentStatus).toBe('PAID');
+    });
   });
 
   describe('finance', () => {

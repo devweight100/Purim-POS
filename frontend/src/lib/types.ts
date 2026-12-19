@@ -1259,6 +1259,8 @@ export interface PurchaseOrderWriteRequest {
 export interface PurchaseReceiveRequest {
   clientReceiptId?: string;
   adjustAndComplete?: boolean;
+  /** required when a line receives more than the PO still expects (docs/po-over-receive.md) */
+  overReceive?: 'ADJUST_PO' | 'KEEP_PO';
   supplierInvoiceNo?: string;
   items: Array<{ purchaseOrderItemId: string; receivedQty: number; unitCost: number }>;
 }

@@ -15,6 +15,12 @@ import { Input } from '@/components/ui/input';
 import { CheckCircle, PackageOpen, Image as ImageIcon, AlertTriangle, Info } from 'lucide-react';
 import { addQty, formatQty, mulQty, parseQty, qtyInputMode, qtyStep, subQty } from '@/lib/qty';
 import type { PoReceiveItem, PreviewTarget, PurchaseOrder } from './po-shared';
+import { overReceivedLines, overReceivedQty, type OverReceiveChoice } from '@shared/po-receive';
+
+/** Lines of the receive form that go over the PO (shared rule, the server decides the same way). */
+export function poOverReceiveLines(items: PoReceiveItem[]) {
+  return overReceivedLines(items, (i) => ({ ordered: i.orderedQty, alreadyReceived: i.receivedQty, receiving: i.toReceive }));
+}
 
 interface ReceiveProps {
   isReceiveOpen: boolean;
@@ -179,6 +185,11 @@ export function PoReceiveDialog({
                           }}
                           className="bg-white border-slate-300 h-9 text-right font-medium text-sky-600 focus-visible:ring-sky-500 w-full"
                         />
+                        {overReceivedQty(item.orderedQty, item.receivedQty, toRec) > 0 && (
+                          <span className="block text-sub font-medium text-warn mt-1" data-testid="po-over-hint">
+                            เกินใบสั่งซื้อ +{formatQty(overReceivedQty(item.orderedQty, item.receivedQty, toRec))}
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex flex-col items-end">
@@ -228,7 +239,7 @@ export function PoReceiveDialog({
           })()}
         </div>
 
-        <DialogFooter className="border-t border-slate-200 px-8 py-4.5 bg-slate-50 shrink-0 flex justify-between items-center w-full">
+        <DialogFooter className="mx-0 mb-0 border-t border-slate-200 px-8 py-4.5 bg-slate-50 shrink-0 flex justify-between items-center gap-3 w-full">
           <Button variant="ghost" onClick={() => setIsReceiveOpen(false)} className="text-slate-600 hover:bg-slate-200/60">
             ยกเลิก
           </Button>
@@ -372,7 +383,7 @@ export function PoUnderReceiveDialog({
           </div>
         </div>
 
-        <DialogFooter className="border-t border-slate-200 px-8 py-5 bg-slate-50 shrink-0 flex justify-between items-center w-full">
+        <DialogFooter className="mx-0 mb-0 border-t border-slate-200 px-8 py-5 bg-slate-50 shrink-0 flex justify-between items-center gap-3 w-full">
           <Button
             variant="ghost"
             onClick={() => setIsUnderReceiveModalOpen(false)}
@@ -392,6 +403,123 @@ export function PoUnderReceiveDialog({
             {underReceiveAction === 'ADJUST_AND_COMPLETE'
               ? 'ยืนยันปรับยอด PO และปิดเอกสาร'
               : 'ยืนยันบันทึกรับบางส่วน'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface OverReceiveProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  currentPo: PurchaseOrder | null;
+  receiveItems: PoReceiveItem[];
+  choice: OverReceiveChoice;
+  setChoice: (c: OverReceiveChoice) => void;
+  onConfirm: (c: OverReceiveChoice) => void;
+  busy?: boolean;
+}
+
+const OVER_OPTIONS: { value: OverReceiveChoice; title: string; text: string }[] = [
+  {
+    value: 'KEEP_PO',
+    title: 'คงใบสั่งซื้อเดิม (ยอดเงินไม่เปลี่ยน)',
+    text: 'รับของเข้าสต็อกตามจำนวนที่มาจริงทั้งหมด จำนวนและยอดเงินในใบสั่งซื้อคงเดิม ระบบบันทึกไว้ว่ารับเกินกี่ชิ้น',
+  },
+  {
+    value: 'ADJUST_PO',
+    title: 'แก้ใบสั่งซื้อให้ตรงกับที่รับจริง',
+    text: 'เพิ่มจำนวนในใบสั่งซื้อเท่าที่รับจริง แล้วคำนวณยอดเงิน (ส่วนลด, VAT, ยอดสุทธิ) ใหม่ ยอดค้างจ่ายผู้จำหน่ายเพิ่มตามส่วนต่าง',
+  },
+];
+
+/** Warning when more goods arrived than the PO (รับสินค้าเกินใบสั่งซื้อ): keep the PO or change it to what arrived. */
+export function PoOverReceiveDialog({ open, onOpenChange, currentPo, receiveItems, choice, setChoice, onConfirm, busy }: OverReceiveProps) {
+  const over = poOverReceiveLines(receiveItems);
+  const move = (dir: 1 | -1) => {
+    const i = OVER_OPTIONS.findIndex((o) => o.value === choice);
+    setChoice(OVER_OPTIONS[(i + dir + OVER_OPTIONS.length) % OVER_OPTIONS.length].value);
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="bg-white border-slate-200 text-slate-900 w-[95vw] sm:w-[620px] max-w-[620px] max-h-[92vh] flex flex-col p-0 overflow-hidden rounded-2xl shadow-2xl"
+        data-testid="po-over-receive-dialog"
+        onKeyDown={(e) => {
+          // keyboard: up/down choose, Enter confirms (Esc closes through the dialog)
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); move(e.key === 'ArrowDown' ? 1 : -1); }
+          else if (e.key === 'Enter' && !busy) { e.preventDefault(); onConfirm(choice); }
+        }}
+      >
+        <DialogHeader className="border-b border-slate-200 px-8 py-5 bg-amber-50/70 shrink-0">
+          <DialogTitle className="flex items-center gap-2.5 text-xl font-bold text-amber-900">
+            <AlertTriangle className="w-6 h-6 text-amber-600 shrink-0" />
+            รับสินค้าเกินจำนวนในใบสั่งซื้อ
+          </DialogTitle>
+        </DialogHeader>
+        <div className="flex-1 overflow-y-auto px-8 pt-6 pb-8 space-y-5">
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs text-slate-700 space-y-2.5">
+            <div className="font-bold text-slate-900 text-sm flex items-center justify-between gap-4">
+              <span>ใบสั่งซื้อ: {currentPo?.poNumber}</span>
+              <span className="text-slate-500 font-normal">ผู้จำหน่าย: {currentPo?.supplier?.name || currentPo?.supplierName}</span>
+            </div>
+            <div className="border border-slate-200 rounded-lg overflow-hidden bg-white max-h-40 overflow-y-auto">
+              <table className="tbl w-full text-left text-xs">
+                <thead>
+                  <tr>
+                    <th>สินค้า</th>
+                    <th className="text-center">สั่งซื้อ</th>
+                    <th className="text-center">รับรวม</th>
+                    <th className="text-right text-amber-700">เกิน</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {over.map(({ line, ordered, receivedTotal, extra }, idx) => (
+                    <tr key={line.id || idx}>
+                      <td className="font-medium text-fg">{line.docName || line.name}</td>
+                      <td className="text-center font-medium text-fg">{formatQty(ordered)} {line.unitName}</td>
+                      <td className="text-center font-medium text-ok">{formatQty(receivedTotal)} {line.unitName}</td>
+                      <td className="text-right font-medium text-warn" data-testid="po-over-extra">+{formatQty(extra)} {line.unitName}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div className="space-y-3" role="radiogroup" aria-label="จัดการใบสั่งซื้อ">
+            <div className="text-sm font-bold text-slate-900">ต้องการแก้ใบสั่งซื้อไหม</div>
+            {OVER_OPTIONS.map((o) => (
+              <label
+                key={o.value}
+                className={`flex items-start gap-3.5 p-4 rounded-xl border transition-all cursor-pointer ${
+                  choice === o.value ? 'border-sky-500 bg-sky-50/70 ring-2 ring-sky-400/40' : 'border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="overReceiveChoice"
+                  value={o.value}
+                  checked={choice === o.value}
+                  onChange={() => setChoice(o.value)}
+                  autoFocus={choice === o.value}
+                  className="accent-sky-600 mt-1 h-4 w-4"
+                />
+                <div className="flex-1 space-y-1">
+                  <div className="font-bold text-slate-900 text-sm">{o.title}</div>
+                  <p className="text-xs text-slate-600 leading-relaxed">{o.text}</p>
+                </div>
+              </label>
+            ))}
+          </div>
+        </div>
+        <DialogFooter className="mx-0 mb-0 border-t border-slate-200 px-8 py-5 bg-slate-50 shrink-0 flex justify-between items-center gap-3 w-full">
+          <Button variant="ghost" onClick={() => onOpenChange(false)} className="text-slate-600 hover:bg-slate-200/60">
+            ย้อนกลับไปแก้ไขจำนวน
+          </Button>
+          <Button onClick={() => onConfirm(choice)} disabled={busy} className="bg-sky-600 hover:bg-sky-700 text-white">
+            <CheckCircle className="w-4 h-4 mr-2" />
+            {choice === 'ADJUST_PO' ? 'แก้ใบสั่งซื้อและรับสินค้า' : 'คงใบสั่งซื้อและรับสินค้า'}
           </Button>
         </DialogFooter>
       </DialogContent>

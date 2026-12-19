@@ -8,6 +8,7 @@ import { POStatus, PaymentStatus } from '@prisma/client';
 import { addQty, decimalQtyAllowed, parseQty, qn, toHund } from '../common/qty';
 import { nextDocNumber } from '../common/doc-number';
 import { matchSupplierLine, type SupplierLineQuery } from './supplier-line-match';
+import { isOverReceiveChoice, orderedQtyAfterReceive, overReceivedQty, type OverReceiveChoice } from '../../../shared/src/po-receive';
 import { docLineName, isDocNameMode, normDocNameMode, type DocNameMode } from '../../../shared/src/product-names';
 
 /** PO lines with what the product-name rule needs (docs/product-names.md): the product and its supplier names / codes. */
@@ -470,11 +471,18 @@ export class PurchaseOrdersService {
     return { totals, items: items2, header };
   }
 
-  async receive(id: string, data: { clientReceiptId?: string; adjustAndComplete?: boolean; supplierInvoiceNo?: string; items: { purchaseOrderItemId: string; receivedQty: number; unitCost: number }[] }) {
+  /**
+   * Receive goods against a PO. More than the PO still expects on a line needs the cashier's choice
+   * (docs/po-over-receive.md): overReceive ADJUST_PO = the PO line becomes what arrived (bill re-priced, amount owed
+   * grows by the difference); KEEP_PO = the PO stays as ordered, all goods go into stock and the extra is recorded.
+   */
+  async receive(id: string, data: { clientReceiptId?: string; adjustAndComplete?: boolean; overReceive?: OverReceiveChoice; supplierInvoiceNo?: string; items: { purchaseOrderItemId: string; receivedQty: number; unitCost: number }[] }) {
     if (!data.clientReceiptId || !/^[a-zA-Z0-9-]{16,80}$/.test(data.clientReceiptId)) throw new BadRequestException('กรุณาระบุรหัสการรับสินค้าเพื่อป้องกันการบันทึกซ้ำ');
     if (!Array.isArray(data.items) || !data.items.length || data.items.some(item => typeof item?.receivedQty !== 'number' || !Number.isFinite(item.receivedQty) || item.receivedQty <= 0 || !Number.isFinite(item.unitCost) || item.unitCost < 0)) throw new BadRequestException('จำนวนรับและต้นทุนไม่ถูกต้อง');
     if (new Set(data.items.map(item => item.purchaseOrderItemId)).size !== data.items.length) throw new BadRequestException('รายการรับสินค้าซ้ำกัน');
-    const fingerprint = JSON.stringify({ id, adjustAndComplete: !!data.adjustAndComplete, supplierInvoiceNo: data.supplierInvoiceNo || '', items: [...data.items].sort((a,b) => a.purchaseOrderItemId.localeCompare(b.purchaseOrderItemId)).map(item => ({ id: item.purchaseOrderItemId, qty: item.receivedQty, cost: item.unitCost })) });
+    if (data.overReceive !== undefined && data.overReceive !== null && !isOverReceiveChoice(data.overReceive)) throw new BadRequestException('ตัวเลือกการรับสินค้าเกินใบสั่งซื้อไม่ถูกต้อง');
+    const overChoice: OverReceiveChoice | null = isOverReceiveChoice(data.overReceive) ? data.overReceive : null;
+    const fingerprint = JSON.stringify({ id, adjustAndComplete: !!data.adjustAndComplete, ...(overChoice ? { overReceive: overChoice } : {}), supplierInvoiceNo: data.supplierInvoiceNo || '', items: [...data.items].sort((a,b) => a.purchaseOrderItemId.localeCompare(b.purchaseOrderItemId)).map(item => ({ id: item.purchaseOrderItemId, qty: item.receivedQty, cost: item.unitCost })) });
     return businessTransaction(this.prisma, async tx => {
       // Keep the receipt ledger in the same transaction as stock and PO changes.
       const receiptId = 'po-receive-' + data.clientReceiptId;
@@ -488,11 +496,18 @@ export class PurchaseOrdersService {
       if (!po || !([POStatus.ISSUED, POStatus.PARTIALLY_RECEIVED, POStatus.ORDERED] as POStatus[]).includes(po.status)) throw new BadRequestException('สถานะ PO ไม่ถูกต้องสำหรับการรับสินค้า');
       if (data.adjustAndComplete && Number(po.paidAmount) > 0) throw new BadRequestException('ไม่สามารถปรับลดใบสั่งซื้อที่มีการชำระเงินแล้ว');
       const allowDecimal = await decimalQtyAllowed(tx);
+      const overLines: { itemId: string; productId: string; name: string; ordered: number; receivedTotal: number; extra: number; unitName: string | null }[] = [];
       for (const item of data.items) {
         item.receivedQty = parseQty(item.receivedQty, { allowDecimal, message: 'จำนวนรับและต้นทุนไม่ถูกต้อง' });
         const original = po.items.find(row => row.id === item.purchaseOrderItemId);
-        if (!original || toHund(original.receivedQty) + toHund(item.receivedQty) > toHund(original.quantity)) throw new BadRequestException('รายการรับไม่อยู่ในใบสั่งซื้อหรือจำนวนรับเกินยอดคงเหลือ');
+        if (!original) throw new BadRequestException('รายการรับไม่อยู่ในใบสั่งซื้อ กรุณาเปิดใบสั่งซื้อใหม่แล้วรับอีกครั้ง');
         if (Math.abs(item.unitCost - Number(original.unitCost)) > 0.001) throw new BadRequestException('ต้นทุนรับไม่ตรงกับใบสั่งซื้อ กรุณาตรวจสอบเอกสาร');
+        const extra = overReceivedQty(original.quantity, original.receivedQty, item.receivedQty);
+        if (extra > 0) {
+          const name = (original as any).product?.name || 'สินค้า';
+          if (!overChoice) throw new BadRequestException(`จำนวนรับเกินใบสั่งซื้อ: ${name} เกิน ${qn(extra)} — กรุณาเลือกว่าจะแก้ใบสั่งซื้อตามที่รับจริง หรือคงใบสั่งซื้อเดิม`);
+          overLines.push({ itemId: original.id, productId: original.productId, name, ordered: qn(original.quantity), receivedTotal: addQty(qn(original.receivedQty), item.receivedQty), extra, unitName: original.unitName });
+        }
       }
       // VAT paid on purchases is part of the stock cost unless the shop is VAT-registered (claims it back)
       const shopVatRegistered = (await tx.storeSettings.findFirst())?.vatEnabled === true;
@@ -535,11 +550,12 @@ export class PurchaseOrdersService {
         });
       }
       const items = await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId: id } });
-      let adjusted: Record<string, number | string> | null = null;
+      let adjusted: Record<string, any> | null = null;
       if (data.adjustAndComplete) {
-        // re-price the bill for what was actually delivered (same discounts and VAT settings)
+        // re-price the bill for what was actually delivered (same discounts and VAT settings);
+        // KEEP_PO: a line received over the order stays at the ordered quantity
         const bill = this.priceBill(
-          items.map((i) => ({ productId: i.productId, quantity: qn(i.receivedQty), unitCost: Number(i.unitCost), discountType: i.discountType, discountValue: Number(i.discountValue), vatType: i.vatType, vatRate: Number(i.vatRate), unitId: i.unitId, unitName: i.unitName, unitFactor: i.unitFactor })),
+          items.map((i) => ({ productId: i.productId, quantity: overChoice === 'KEEP_PO' && toHund(i.receivedQty) > toHund(i.quantity) ? qn(i.quantity) : qn(i.receivedQty), unitCost: Number(i.unitCost), discountType: i.discountType, discountValue: Number(i.discountValue), vatType: i.vatType, vatRate: Number(i.vatRate), unitId: i.unitId, unitName: i.unitName, unitFactor: i.unitFactor })),
           po.billDiscountType,
           Number(po.billDiscountValue),
           false, // re-pricing what was delivered: the bill discount is capped, never rejected
@@ -550,6 +566,41 @@ export class PurchaseOrdersService {
           await tx.purchaseOrderItem.update({ where: { id: items[k].id }, data: line });
         }
         adjusted = { ...bill.header, remainingPayable: bill.totals.totalAmount };
+      } else if (overChoice === 'ADJUST_PO' && overLines.length) {
+        // the PO becomes what arrived on the lines received over it; the amount owed grows by the difference
+        const bill = this.priceBill(
+          items.map((i) => ({ productId: i.productId, quantity: orderedQtyAfterReceive(i.quantity, i.receivedQty, 'ADJUST_PO'), unitCost: Number(i.unitCost), discountType: i.discountType, discountValue: Number(i.discountValue), vatType: i.vatType, vatRate: Number(i.vatRate), unitId: i.unitId, unitName: i.unitName, unitFactor: i.unitFactor })),
+          po.billDiscountType,
+          Number(po.billDiscountValue),
+          false,
+        );
+        for (let k = 0; k < items.length; k++) {
+          const { productId, ...line } = bill.items[k];
+          void productId;
+          await tx.purchaseOrderItem.update({ where: { id: items[k].id }, data: line });
+        }
+        const grows = Math.round((bill.totals.totalAmount - Number(po.totalAmount)) * 100) / 100;
+        const remainingPayable = Math.max(0, Math.round((Number(po.remainingPayable) + grows) * 100) / 100);
+        adjusted = {
+          ...bill.header,
+          remainingPayable,
+          ...(remainingPayable > 0 && po.paymentStatus === PaymentStatus.PAID ? { paymentStatus: PaymentStatus.PARTIALLY_PAID } : {}),
+        };
+      }
+      if (overLines.length) {
+        await tx.auditLog.create({
+          data: {
+            action: 'PO_OVER_RECEIVE',
+            entity: 'PurchaseOrder',
+            entityId: id,
+            details: {
+              poNumber: po.poNumber,
+              choice: overChoice,
+              lines: overLines,
+              note: overChoice === 'ADJUST_PO' ? 'แก้ใบสั่งซื้อตามจำนวนที่รับจริง' : 'คงใบสั่งซื้อเดิม รับของเข้าสต็อกตามจริง (รับเกิน)',
+            },
+          },
+        });
       }
       const result = await tx.purchaseOrder.update({ where: { id }, data: {
         status: data.adjustAndComplete || items.every(item => toHund(item.receivedQty) >= toHund(item.quantity)) ? POStatus.COMPLETED : POStatus.PARTIALLY_RECEIVED,

@@ -77,7 +77,7 @@ export class PurchaseOrdersController {
   @Post(':id/receive')
   receive(
     @Param('id') id: string,
-    @Body() data: { clientReceiptId?: string; adjustAndComplete?: boolean; supplierInvoiceNo?: string; items: { purchaseOrderItemId: string; receivedQty: number; unitCost: number }[] }
+    @Body() data: { clientReceiptId?: string; adjustAndComplete?: boolean; overReceive?: 'ADJUST_PO' | 'KEEP_PO'; supplierInvoiceNo?: string; items: { purchaseOrderItemId: string; receivedQty: number; unitCost: number }[] }
   ) {
     return this.purchaseOrdersService.receive(id, data).then((po: any) => withDocNames(po));
   }

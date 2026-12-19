@@ -22,7 +22,8 @@ import {
 import { PoCreateView, type PoCreateInit } from './_components/PoCreateView';
 import { ProductImagePreviewDialog } from './_components/ProductImagePreviewDialog';
 import { PoListTable } from './_components/PoListTable';
-import { PoReceiveDialog, PoUnderReceiveDialog } from './_components/PoReceiveDialogs';
+import { PoOverReceiveDialog, PoReceiveDialog, PoUnderReceiveDialog, poOverReceiveLines } from './_components/PoReceiveDialogs';
+import type { OverReceiveChoice } from '@shared/po-receive';
 import { PoDetailDialog } from './_components/PoDetailDialog';
 import { PoIssueDialog, PoStatusChangeDialog, PoCancelDialog } from './_components/PoActionDialogs';
 import { PageTitleIcon } from '@/components/layout/NavIcon';
@@ -103,6 +104,10 @@ export default function PurchaseOrdersPage() {
   // Under-Receive Confirmation State (เมื่อรับสินค้าไม่ครบตามใบสั่งซื้อ)
   const [isUnderReceiveModalOpen, setIsUnderReceiveModalOpen] = useState(false);
   const [underReceiveAction, setUnderReceiveAction] = useState<'ADJUST_AND_COMPLETE' | 'PARTIAL'>('ADJUST_AND_COMPLETE');
+  // more goods than the PO: ask first (docs/po-over-receive.md); the choice is sent with the receipt
+  const [isOverReceiveOpen, setIsOverReceiveOpen] = useState(false);
+  const [overReceiveChoice, setOverReceiveChoice] = useState<OverReceiveChoice>('KEEP_PO');
+  const overChoiceRef = useRef<OverReceiveChoice | undefined>(undefined);
 
   // Server-side paging and status tab (GET /purchase-orders?page&limit&status&counts=1); before, the page asked
   // for 1,000 rows and the server capped the list at 500.
@@ -477,6 +482,17 @@ export default function PurchaseOrdersPage() {
       return;
     }
 
+    overChoiceRef.current = undefined;
+    if (poOverReceiveLines(receiveItems).length) {
+      setOverReceiveChoice('KEEP_PO');
+      setIsOverReceiveOpen(true);
+      return;
+    }
+    continueReceive();
+  };
+
+  /** After the over-receive question (if any): under-received lines ask how to close the PO, else receive. */
+  const continueReceive = () => {
     // Check if there are items under-received (total received < ordered)
     const hasIncompleteItems = receiveItems.some((i) => {
       const totalRec = addQty(Number(i.receivedQty) || 0, Number(i.toReceive) || 0);
@@ -498,6 +514,7 @@ export default function PurchaseOrdersPage() {
     try {
       const result = await submitPurchaseReceipt(currentPo.id, {
         adjustAndComplete,
+        ...(overChoiceRef.current ? { overReceive: overChoiceRef.current } : {}),
         supplierInvoiceNo: receiveSupplierInvoiceNo.trim(),
         items: receiveItems.filter((item): item is typeof item & { id: string } => !!item.id).map((item) => ({
           purchaseOrderItemId: item.id,
@@ -509,6 +526,7 @@ export default function PurchaseOrdersPage() {
       setPdfPoData(result);
       toast.success('ฐานข้อมูลยืนยันรับสินค้าและปรับสต็อกเรียบร้อยแล้ว');
       setIsUnderReceiveModalOpen(false);
+      setIsOverReceiveOpen(false);
       setIsReceiveOpen(false);
       await fetchPOs();
       void useProductStore.getState().refreshIfLoaded();
@@ -670,6 +688,21 @@ export default function PurchaseOrdersPage() {
         cancelCustomReason={cancelCustomReason}
         setCancelCustomReason={setCancelCustomReason}
         handleConfirmCancelPO={handleConfirmCancelPO}
+      />
+
+      {/* More goods than the PO: keep the PO or change it to what arrived */}
+      <PoOverReceiveDialog
+        open={isOverReceiveOpen}
+        onOpenChange={setIsOverReceiveOpen}
+        currentPo={currentPo}
+        receiveItems={receiveItems}
+        choice={overReceiveChoice}
+        setChoice={setOverReceiveChoice}
+        onConfirm={(choice) => {
+          overChoiceRef.current = choice;
+          setIsOverReceiveOpen(false);
+          continueReceive();
+        }}
       />
 
       {/* Under-Receive / Shortfall Confirmation Modal */}

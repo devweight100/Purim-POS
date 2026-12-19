@@ -711,6 +711,17 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - **Desktop change**: every client PC needs the new client installer.
 - Verified: `cd desktop && npm test` 43 passed (new `connect-retry.test.js`); page checked in Chromium with a stubbed `electronAPI`; no horizontal scroll at 1366×768, 1920×1080, 1093×614.
 
+## 2026-12-19 Receiving more than the PO: ask at once, no stuck status bar (docs/po-over-receive.md)
+
+- Owner bug: receiving more than the PO left "ใบรับสินค้ารอฐานข้อมูล … จำนวนรับเกินยอดคงเหลือ" at the top for good.
+- Root cause: the server refused the receipt (nothing saved), but `purchase-receipt-sync.ts` kept every refused receipt in localStorage and the status bar showed it forever.
+- Fix:
+  - Receive form hint "เกินใบสั่งซื้อ +N" and a new dialog "รับสินค้าเกินจำนวนในใบสั่งซื้อ": keep the PO (default: all goods to stock, PO amount unchanged, over-receipt recorded) or change the PO to what arrived (re-priced, amount owed grows).
+  - Server `receive` takes `overReceive: ADJUST_PO | KEEP_PO` (rule in `shared/src/po-receive.ts`); without it an over line is a clear 400.
+  - Refused receipts are never kept; old ones are removed on page load (the stuck row clears by itself after the server update).
+  - Receive dialogs' footers fit 1093×614 (the confirm button was off-screen).
+- No migration. Server update only, no desktop change.
+
 ## Production Readiness Work In Progress
 
 ### Product Data
