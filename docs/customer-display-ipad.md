@@ -32,7 +32,8 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
   lines (max 200), item count, discount, total, masked member name, payment view. Full snapshots only, so a reconnecting
   iPad is correct at once; `session` + `seq` drop stale ones.
 - **Mode** (`frontend/src/lib/customer-display/build-snapshot.ts`): sale done → thanks; paying → payment; items → cart;
-  no open shift → closed; empty for 30 s → idle. Thanks ends after 5 s or as soon as the cart changes after the sale.
+  no open shift → closed; empty for 30 s → idle. Thanks ends after 10 s (`DISPLAY_THANKS_MS`) or at the next sale's first
+  scan; after it, idle at once (never the paid bill) until the next scan. See the 2026-12-20 change-screen section.
 - **QR amount** = `qrPaymentAmount(total, qrReceived)` (`payment-display-store.ts`), the same helper the cashier's
   PaymentModal QR now uses, so both screens always encode the same PromptPay payload (also when the cashier types a
   different amount on the numpad). Fixed bank QR images are served to the iPad through `bank-qr/:id?t=`.
@@ -72,6 +73,104 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
 - Snapshot fields `pointsEarned` and `lineFriendUrl` are optional on input (protocol stays v1; a POS page from the first
   round still publishes fine).
 
+## Bank account without a QR (2026-12-20)
+
+- Owner request: "หน้าจ่ายเงินของลูกค้าถ้าเป็นบัญชีธนาคารที่ไม่มีคิวอาร์โค้ดให้แสดงเป็นตัวเลขที่บัญชี ธนาคาร".
+- When the account the cashier picked has neither a PromptPay ID nor a QR picture, the QR / SPLIT payment snapshot
+  carries `bankName` and `accountNumber` (`TransferTarget` in `shared/src/customer-display.ts`). The iPad then shows a
+  white card "โอนเข้าบัญชี" with the bank name, the account number (large) and the account name, next to the amount,
+  instead of "กรุณาสแกน QR ที่จอพนักงาน". Test ids `display-bank-text`, `display-bank-name`, `display-account-number`.
+- Data comes from the bank account record: หลังบ้าน > การเงิน > บัญชีธนาคาร & QR Code (`/accounts`): fields ธนาคาร
+  (`bankName`), ชื่อบัญชี (`accountName`), เลขที่บัญชี (`accountNumber`). Filled by `qrFor` in
+  `frontend/src/lib/customer-display/payment-display-store.ts` only when there is no QR (a QR always wins).
+- The parser keeps the number only if it is digits with spaces / dashes (4–30 chars) and drops both fields when a QR
+  is present; both are optional on input (protocol stays v1). When the iPad is offline the card is hidden like the QR
+  (the cashier may have switched accounts).
+- No migration, no setting. Server update only.
+
+## Change screen 10 s, then idle (2026-12-20)
+
+- Owner request: "หน้าจอฝั่งลูกค้าเวลารับเงินรอทอนเงิน ให้ค้างหน้าเงินทอน 10 วิ แต่ถ้ามีการขายต่อให้เด้งไปหน้าแสดงรายการเลย
+  หลังจากหน้าทอนเงินแล้วให้แสดงเป็นจอพักเลยไม่ต้องแสดงรายการสินค้าเดิมที่รับเงินไปแล้ว".
+- `DISPLAY_THANKS_MS` 5 s -> 10 s: the thank-you screen (change for cash, points for a member) stays 10 s after the
+  sale is saved, for every payment method.
+- The next sale's first scan during those 10 s switches to the live cart at once (unchanged rule, now tested).
+- When the 10 s end, the publisher (`frontend/src/lib/customer-display/publisher.ts`) keeps the paid bill as `paidItems`
+  and sends `afterSale`: `displayModeOf` returns idle (closed if the shift closed) and `buildSnapshot` sends no lines, no
+  totals and no member, even while the till still shows the paid bill. A cart with other lines ends it; once the cart has
+  been emptied any scan ends it (also the very same items). Bill compared by product / unit / quantity / price, so a
+  rebuilt cart array of the same bill does not bring it back.
+
+## Home Screen icon opened the login page; amounts centred (2026-12-20)
+
+- Owner report: "เพิ่มไปยังหน้าจอโฮม" from Safari, then opening the icon, showed the login page instead of
+  /customer-display.
+- Root cause: the root layout put `<link rel="manifest" href="/manifest.webmanifest">` (the POS app, `start_url: /pos`)
+  in every page's server HTML. The display page swapped the link to `?app=display` from a client effect, after Safari
+  had already read the page; the icon took the POS manifest, opened `/pos`, and the POS sent the unauthenticated iPad to
+  `/login`. Spec 78 checked the link after hydration, so it never saw the served HTML.
+- Fix: `components/common/ManifestLink.tsx`, rendered by each area's layout (React hoists it into `<head>` in the
+  server HTML): `(backoffice)/layout.tsx` -> the POS manifest, `customer-display/layout.tsx` -> `?app=display`
+  (`start_url` and `scope` `/customer-display`). The root layout no longer renders one; the client swap is gone. The
+  online shop never had a usable manifest through the tunnel (not on its allow list) and gets none.
+- On the iPad after the update: delete the old icon, add it again from Safari, open the new icon and pair again if it
+  shows a code (Home Screen web apps keep their own storage, separate from Safari), and unpair a leftover old entry in
+  ตั้งค่า > อุปกรณ์. An existing icon cannot be repaired: iOS stores the start URL when the icon is added.
+- Spec 78 now fetches the raw HTML of `/customer-display` (exactly one manifest link, `?app=display`, with
+  `crossorigin="use-credentials"`) and `/login` (exactly one, the POS manifest); spec 66 still checks the POS one.
+- Amounts centred: the transfer screen's amount column (`display-amount-panel`) is centred; the split rows keep label
+  left / amount right across the full width. Spec 78 checks the transfer amount is centred (±2 px). The cart screen's
+  total was centred too, then replaced the same day by the new cart layout below.
+
+## Cart screen: big total at the bottom, the product scanned last large on the right (2026-12-20)
+
+- Owner request: "ยอดรวมสินค้าระหว่างทำรายการ ให้เป็นตัวเลขอยู่ด้านล่างตัวใหญ่ ด้านขวาแสดงรูปสินค้าที่สแกนไปล่าสุดใหญ่ๆ"
+  (replaces the centring of the cart total).
+- `CartView`: landscape = lines left, `display-featured` right (40 %), `display-total-panel` across the bottom with the
+  count / discount / member on the left and "ยอดรวม" + the total (`clamp(64px, 9vw, 128px)`) on the right. Portrait =
+  lines, the product under them, the total bar at the bottom.
+- New optional snapshot field `featured: { name, imageUrl } | null` (cart mode only; `parseFeatured` in
+  `shared/src/customer-display.ts`: same-origin `/api/` photo only, junk = none, protocol stays v1). The publisher picks
+  the cart's `lastTouched` product (so scanning an item already on the bill shows it again), else the newest line, and
+  sends the cover photo's full-size `url` (`/api/product-images/:id`, public like the thumbnails). No photo = a dashed
+  "ไม่มีรูปสินค้า" box with the name. The photo pops in (`display-pop` in `globals.css`).
+- Spec 78 gives the drill and the cement colour photos: the right side shows the drill, then the cement (decoded pixel
+  colour of the full-size image), then the tape's no-photo box; the total bar spans the bottom under the list, nothing
+  overflows at the four iPad sizes.
+
+## Cash screen: only the amount; bright colours from the logo (2026-12-20)
+
+- Owner request: "หน้าตอนรอรับเงินสดให้แสดงแค่ยอดเงินที่จะรับ ขนาดใหญ่ แล้วปรับปรุงใหม่ไม่เอาสีโทนมืด ให้เป็นสีสันแนวเดียวกับโลโก้
+  ชัดเจน สดใส".
+- Cash payment view (`display-cash`): only "ยอดที่ต้องชำระ" and the amount (`display-cash-amount`,
+  `clamp(96px, 15vw, 220px)`) with a green "ชำระด้วยเงินสด" tag. Received / change are no longer shown while paying; the
+  change is on the thank-you screen (10 s, now a large bordered card).
+- Colours: no dark screens. Light gradients (amber-50 / white / sky-50, green-50 on thank-you) with the logo's rainbow
+  stripe (`RainbowBar`: amber-400, sky-500, red-500, green-500) along the top of every screen (also under the cart's
+  store header); amounts in sky-700, thank-you text green-600, QR / bank / change cards white with a sky-400 border, LINE
+  QR green border, cart total bar amber-50 with an amber top border, product photo panel sky-50. Pairing and connecting
+  screens light too; the page / manifest background and theme colour are white, status bar style `default`.
+- The closed screen (shift closed) stays almost black on purpose: it is on all night, and a bright screen in an empty
+  shop wastes power and draws attention. Easy to change if the owner wants it bright too.
+- `globals.css` has `* { border-color: var(--border) }`, which turned every coloured border grey; `.display-screen *`
+  (the customer display layout) reverts it, like `.shop-root *`.
+- Spec 78 checks the payment (QR and cash), thank-you and idle backgrounds are light (luminance ≥ 0.85 for every colour
+  of the gradient), that the rainbow stripe is there and a sky-400 card border really is coloured, and that the cash
+  view shows only the amount.
+
+## Photo only on the right; the photo the cashier opens shows on the iPad too (2026-12-20)
+
+- Owner request: "หน้าแสดงรายการสินค้าแสดงรูปแค่ด้านขวาพอ รูปที่อยู่บรรทัดเดียวกับรายการไม่ต้องแสดง แล้วถ้าแคชเชียร์กดแสดงรูป
+  รายการไหนบนหน้าจอแคชเชียร์ก็ให้แสดงที่จอฝั่งลูกค้าด้วย".
+- Cart rows have no thumbnails any more (the publisher sends `thumbUrl: null`; the field stays in protocol v1).
+- `lib/customer-display/shown-photo-store.ts` (`useShownPhoto`): `ProductPhotoButton`'s viewer sets `{ name, url }` of
+  the photo on screen (follows ‹ › / ← →) and clears it on close. The publisher subscribes and sends it as `featured`
+  (cart mode) in place of the product scanned last; a non-`/api/` source (an offline data URL) shows the name only. On
+  close the right side goes back to the product scanned last. Works from the bill rows and the search results of the
+  list view (the icon is only there); the back office products table sets it too, but no publisher runs there.
+- Spec 78: switches the till to the list view, opens the drill's photo from its bill row -> the iPad shows the drill
+  (decoded red pixel), Esc -> back to the tape (no-photo box); then back to the usual till screen.
+
 ## API (`/api/customer-display`)
 
 | Method / path | Auth | Purpose |
@@ -99,7 +198,8 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
   "customer display (iPad)" (7, real SSE reader), frontend vitest `customer-display.test.ts` (12),
   Playwright `78-customer-display.spec.ts` (9: pairing by keyboard, cart, QR equality decoded from both screens and
   after a numpad change, iPad offline -> QR hidden within 5 s and back online, Esc removes the QR, member + cash change +
-  thanks with "+32 แต้ม", idle after 30 s with the LINE QR decoded, reload stays paired, closed, settings LINE link
+  thanks with "+32 แต้ม" held 10 s then idle (not the paid bill), a scan during the change screen shows the new
+  items at once, idle with the LINE QR decoded, reload stays paired, closed, settings LINE link
   field + unpair, tunnel 404). `CUSTOMER_DISPLAY_SHOT_DIR=<dir>` saves screenshots at DSF 2.
 
 ## Known gaps (later rounds)

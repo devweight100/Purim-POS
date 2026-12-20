@@ -11,7 +11,7 @@ slips and documents).
 | Web tab, phone home-screen shortcut, installed app (`/app-icon/<32\|180\|192\|512>`) | `app/app-icon/[size]/route.ts` renders `public/brand/purim-logo.png` (header `X-Icon-Source: brand`) |
 | `/favicon.ico` (16–256 px) | `frontend/public/favicon.ico` |
 | `icon.svg` (online shop tab, fallback when `sharp` is missing) | `frontend/public/icon.svg` (the P as an embedded PNG) |
-| Manifest (`/manifest.webmanifest`) | `app/manifest.webmanifest/route.ts` + `lib/app-manifest.ts`, linked with `crossOrigin="use-credentials"` in `app/layout.tsx` |
+| Manifest (`/manifest.webmanifest`) | `app/manifest.webmanifest/route.ts` + `lib/app-manifest.ts`, linked with `crossOrigin="use-credentials"` by `components/common/ManifestLink.tsx` in each area layout (`(backoffice)/layout.tsx`; the customer display has its own `?app=display`, 2026-12-20) |
 | PWA files | `frontend/public/icon-192.png`, `icon-512.png` (on white, 12 % margin) |
 | Desktop app (window, taskbar, installer, uninstaller) | `desktop/build/icon.ico`; `desktop/package.json` `win.icon`, NSIS icons; `main.js` `BrowserWindow.icon` |
 | Server control panel / server installer | `Installer/Server/control/server.ico`; `server-installer.nsi` `MUI_ICON` / `MUI_UNICON` |

@@ -111,9 +111,6 @@ export default function CustomerDisplayPage() {
 
   useEffect(() => {
     loadedAt.current = Date.now();
-    // the Home Screen icon must open this page, not the POS (the root manifest's start_url)
-    const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-    if (link) link.href = '/manifest.webmanifest?app=display';
   }, []);
 
   const { code, error } = usePairing(phase === 'pairing', (t, l) => {
@@ -165,7 +162,7 @@ export default function CustomerDisplayPage() {
     return () => clearInterval(t);
   }, [mode]);
 
-  if (phase === 'boot') return <div data-testid="display-root" data-mode="boot" className="h-full w-full bg-slate-900" />;
+  if (phase === 'boot') return <div data-testid="display-root" data-mode="boot" className="h-full w-full bg-white" />;
   if (phase === 'pairing') {
     return (
       <main data-testid="display-root" data-mode="pairing" className="h-full w-full">

@@ -4,7 +4,7 @@ import { buildSnapshot, displayModeOf, type SnapshotInput } from '../build-snaps
 import { qrPaymentAmount, toDisplayPayment, usePaymentDisplay } from '../payment-display-store';
 import { displayImageSrc } from '../display-client';
 import { promptPayQr } from '@/lib/promptpay-qr';
-import { parseDisplaySnapshot, DISPLAY_IDLE_AFTER_MS } from '@shared/customer-display';
+import { parseDisplaySnapshot, DISPLAY_IDLE_AFTER_MS, DISPLAY_THANKS_MS } from '@shared/customer-display';
 
 const item = (over: Partial<CartItem> = {}): CartItem => ({
   productId: 'p1', name: 'สว่าน', sku: 'S1', originalPrice: 100, customPrice: null, quantity: 2, unitId: 'u1', unitName: 'ชิ้น',
@@ -41,12 +41,53 @@ describe('buildSnapshot', () => {
     const s = buildSnapshot(input({
       items: [item(), item({ productId: 'p2', name: 'ดอกสว่าน', quantity: 1, originalPrice: 45 })],
       paymentPhase: 'none',
-      payment: { method: 'QR', amount: 1, qrPayload: null, qrImageUrl: null, accountName: '' },
+      payment: { method: 'QR', amount: 1, qrPayload: null, qrImageUrl: null, accountName: '', bankName: null, accountNumber: null },
     }));
     expect(s.lines.map((l) => l.name)).toEqual(['ดอกสว่าน', 'สว่าน']);
     expect(s.lineCount).toBe(2);
     expect(s.payment).toBeNull();
     expect(parseDisplaySnapshot(s)).toEqual(s);
+  });
+});
+
+describe('the product scanned last (shown large)', () => {
+  const imageOf = (id: string) => `/api/product-images/${id}-full`;
+  it('the touched product, else the newest line; full-size photo; cart screen only', () => {
+    const items = [item({ productId: 'p1', name: 'สว่าน' }), item({ productId: 'p2', name: 'ปูน' })];
+    expect(buildSnapshot(input({ items, imageOf })).featured).toEqual({ name: 'ปูน', imageUrl: '/api/product-images/p2-full' });
+    // scanning the drill again (no new line): the drill is shown
+    expect(buildSnapshot(input({ items, imageOf, featuredProductId: 'p1' })).featured).toEqual({ name: 'สว่าน', imageUrl: '/api/product-images/p1-full' });
+    // a product no longer in the cart: the newest line
+    expect(buildSnapshot(input({ items, imageOf, featuredProductId: 'gone' })).featured?.name).toBe('ปูน');
+    expect(buildSnapshot(input({ items, featuredProductId: 'p1' })).featured).toEqual({ name: 'สว่าน', imageUrl: null });
+    expect(buildSnapshot(input({ items: [], imageOf })).featured).toBeNull();
+    expect(buildSnapshot(input({ items, imageOf, afterSale: true })).featured).toBeNull();
+    const s = buildSnapshot(input({ items, imageOf }));
+    expect(parseDisplaySnapshot(s)).toEqual(s);
+  });
+  it('the photo the cashier has open on the till wins, on the cart screen only', () => {
+    const items = [item({ productId: 'p1', name: 'สว่าน' })];
+    const shownPhoto = { name: 'ปูน', imageUrl: '/api/product-images/x' };
+    expect(buildSnapshot(input({ items, imageOf, shownPhoto })).featured).toEqual(shownPhoto);
+    expect(buildSnapshot(input({ items, imageOf, shownPhoto, paymentPhase: 'done' })).featured).toBeNull();
+  });
+});
+
+describe('after the change screen', () => {
+  it('goes to idle at once and never shows the paid bill again', () => {
+    const s = buildSnapshot(input({ afterSale: true, member: { maskedName: 'ก***', points: 1 } }));
+    expect(s.mode).toBe('idle');
+    expect([s.lines, s.lineCount, s.total, s.itemCount, s.member]).toEqual([[], 0, 0, 0, null]);
+    expect(parseDisplaySnapshot(s)).toEqual(s);
+    // shift closed meanwhile: the closed screen
+    expect(displayModeOf(input({ afterSale: true, shiftOpen: false }))).toBe('closed');
+    // without the flag the same cart is a cart
+    expect(displayModeOf(input())).toBe('cart');
+  });
+
+  it('the change screen lasts 10 s', () => {
+    expect(DISPLAY_THANKS_MS).toBe(10_000);
+    expect(displayModeOf(input({ paymentPhase: 'done', afterSale: false }))).toBe('thanks');
   });
 });
 
@@ -90,6 +131,17 @@ describe('toDisplayPayment', () => {
     const p = toDisplayPayment({ method: 'QR', total: 100, cashReceived: 0, qrReceived: 0, bank: { ...bank, promptpayType: null, promptpayId: null } });
     expect(p).toMatchObject({ qrPayload: null, qrImageUrl: `/api/customer-display/bank-qr/${bank.id}` });
     expect(toDisplayPayment({ method: 'QR', total: 100, cashReceived: 0, qrReceived: 0, bank: null })).toMatchObject({ qrPayload: null, qrImageUrl: null });
+  });
+
+  it('account with no QR at all: bank name and account number go to the customer screen as text', () => {
+    const plain = { id: bank.id, bankName: 'ธนาคารไทยพาณิชย์', accountName: 'บจก. ปุริม', accountNumber: ' 555-2-22222-2 ', promptpayType: null, promptpayId: null, qrImageUrl: null };
+    const p = toDisplayPayment({ method: 'QR', total: 100, cashReceived: 0, qrReceived: 0, bank: plain });
+    expect(p).toMatchObject({ qrPayload: null, qrImageUrl: null, bankName: 'ธนาคารไทยพาณิชย์', accountNumber: '555-2-22222-2', accountName: 'บจก. ปุริม' });
+    expect(parseDisplaySnapshot({ ...buildSnapshot(input({ paymentPhase: 'paying', payment: p })) })?.payment).toEqual(p);
+    expect(toDisplayPayment({ method: 'SPLIT', total: 190, cashReceived: 90, qrReceived: 100, bank: plain })).toMatchObject({ accountNumber: '555-2-22222-2' });
+    // PromptPay or a QR picture: the QR is shown, so no text bank details
+    expect(toDisplayPayment({ method: 'QR', total: 100, cashReceived: 0, qrReceived: 0, bank: { ...bank, bankName: 'กสิกรไทย', accountNumber: '111-1-11111-1' } })).toMatchObject({ bankName: null, accountNumber: null });
+    expect(toDisplayPayment({ method: 'QR', total: 100, cashReceived: 0, qrReceived: 0, bank: { ...plain, qrImageUrl: 'data:image/png;base64,AAAA' } })).toMatchObject({ bankName: null, accountNumber: null });
   });
 
   it('cash change, split cash part, card / zero total -> no payment view', () => {

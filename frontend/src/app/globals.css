@@ -194,6 +194,10 @@ html[data-area='backoffice'] {
 .shop-root * {
   border-color: revert-layer;
 }
+/* Customer display iPad: its coloured borders (the logo's colours, owner 2026-12-20) must win over the rule above */
+.display-screen * {
+  border-color: revert-layer;
+}
 
 body {
   background-color: var(--background);
@@ -727,6 +731,11 @@ html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .
 @keyframes display-flash {
   0% { background-color: #fef08a; }
   100% { background-color: transparent; }
+}
+/* customer display: the photo of the product just scanned pops in */
+@keyframes display-pop {
+  0% { opacity: 0; transform: scale(0.94); }
+  100% { opacity: 1; transform: scale(1); }
 }
 
 /* POS phone view: while the floating cart button is shown (bottom-4, h-16), toasts sit above it

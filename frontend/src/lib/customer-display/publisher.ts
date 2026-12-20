@@ -12,6 +12,7 @@ import { loadStoreSettings } from '@/lib/store-settings-storage';
 import { DISPLAY_HEARTBEAT_MS, DISPLAY_IDLE_AFTER_MS, DISPLAY_THANKS_MS, maskMemberName, type DisplayMember, type DisplaySnapshot } from '@shared/customer-display';
 import { buildSnapshot } from './build-snapshot';
 import { usePaymentDisplay } from './payment-display-store';
+import { useShownPhoto } from './shown-photo-store';
 import type { CartItem } from '@/lib/types';
 
 /** One snapshot per 100 ms at most; the last state always goes out (trailing edge). */
@@ -49,22 +50,32 @@ export async function refreshTillDisplays(): Promise<void> {
 }
 
 type ProductList = ReturnType<typeof useProductStore.getState>['products'];
-let thumbCache: { list: ProductList; map: Map<string, string | null> } | null = null;
+let photoCache: { list: ProductList; map: Map<string, string | null> } | null = null;
+const apiUrl = (u: string | null | undefined) => (u && u.startsWith('/api/') ? u : null);
 
-/** product id -> cover thumbnail (same-origin /api/ URL), rebuilt only when the product list changes. */
-function thumbOf(productId: string): string | null {
+/** product id -> cover photo at full size (same-origin /api/ only), rebuilt only when the product list changes. */
+function imageOf(productId: string): string | null {
   const list = useProductStore.getState().products;
-  if (!thumbCache || thumbCache.list !== list) {
+  if (!photoCache || photoCache.list !== list) {
     const map = new Map<string, string | null>();
     for (const p of list) {
       const images = p.images ?? [];
-      const thumb = (images.find((im) => im.isCover) ?? images[0])?.thumbUrl ?? null;
-      map.set(p.id, thumb && thumb.startsWith('/api/') ? thumb : null);
+      const cover = images.find((im) => im.isCover) ?? images[0];
+      map.set(p.id, apiUrl(cover?.url) ?? apiUrl(cover?.thumbUrl));
     }
-    thumbCache = { list, map };
+    photoCache = { list, map };
   }
-  return thumbCache.map.get(productId) ?? null;
+  return photoCache.map.get(productId) ?? null;
 }
+
+/** The photo the cashier has open on the till (same-origin /api/ only; another source shows the name alone). */
+function shownPhotoOf(): { name: string; imageUrl: string | null } | null {
+  const s = useShownPhoto.getState().shown;
+  return s ? { name: s.name, imageUrl: apiUrl(s.url) } : null;
+}
+
+/** cart rows carry no photo (owner 2026-12-20: the photo only on the right, large) */
+const noThumb = () => null;
 
 let memberCache: { id: string; list: unknown; member: DisplayMember } | null = null;
 
@@ -84,6 +95,9 @@ function randomSession(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+/** What a bill holds (product, unit, quantity, price): a rebuilt cart array with the same lines is the same bill. */
+const billKey = (items: CartItem[]) => JSON.stringify(items.map((it) => [it.productId, it.unitId, it.quantity, it.originalPrice]));
 
 /** The snapshot without its sequence number: two equal keys need no new publish (only the heartbeat). */
 const contentKey = (s: DisplaySnapshot) => JSON.stringify({ ...s, seq: 0 });
@@ -108,6 +122,8 @@ export function startCustomerDisplay(): () => void {
   let lastSentAt = 0;
   /** the cart as it was when the sale was saved */
   let doneItems: CartItem[] | null = null;
+  /** the paid bill still in the cart after the thank-you screen: shown as idle until the next sale starts */
+  let paidItems: CartItem[] | null = null;
 
   const send = async (snapshot: DisplaySnapshot) => {
     const token = getAuthToken();
@@ -143,12 +159,19 @@ export function startCustomerDisplay(): () => void {
       else doneItems = null;
       const nextCustomer = doneItems !== null && cart.items !== doneItems && cart.items.length > 0;
       if (pay.phase === 'done' && pay.doneAt !== null && (now - pay.doneAt >= DISPLAY_THANKS_MS || nextCustomer)) {
+        // thank-you screen over: idle (not the paid bill) until the next sale; the next customer started: their cart
+        paidItems = nextCustomer ? null : doneItems;
         doneItems = null;
-        // thank-you screen over (or the next customer started): back to normal
         usePaymentDisplay.getState().reset();
         emptySince = cart.items.length ? null : Math.max(emptySince ?? 0, pay.doneAt + DISPLAY_THANKS_MS);
         return; // the store change schedules the next publish
       }
+      // the next sale's first scan (a new, non-empty cart) ends the after-sale idle; an emptied cart keeps it
+      if (paidItems !== null && pay.phase === 'none' && cart.items.length > 0 && billKey(cart.items) !== billKey(paidItems)) paidItems = null;
+      // once the paid bill is cleared, any scan is the next sale (even the very same items)
+      if (paidItems !== null && cart.items.length === 0) paidItems = [];
+      if (pay.phase !== 'none') paidItems = null;
+      const afterSale = paidItems !== null;
       if (cart.items.length > 0) emptySince = null;
       else emptySince ??= now;
       const settings = loadStoreSettings();
@@ -158,7 +181,7 @@ export function startCustomerDisplay(): () => void {
         shiftOpen: Boolean(useShiftStore.getState().currentShift),
         items: cart.items,
         getLineTotal: cart.getItemLineTotal,
-        thumbOf,
+        thumbOf: noThumb,
         totals: {
           total: cart.getTotal(),
           discount: cart.getBillDiscountAmount() + cart.getPointsDiscountAmount() + cart.getClaimDiscountAmount(),
@@ -166,10 +189,14 @@ export function startCustomerDisplay(): () => void {
         },
         member: memberOf(cart.customerId, cart.customerName ?? null),
         paymentPhase: pay.phase,
+        afterSale,
         payment: pay.phase === 'none' ? null : pay.payment,
         storeName: settings.storeName || '',
         pointsEarned: pay.pointsEarned,
         lineFriendUrl: settings.lineFriendUrl ?? null,
+        featuredProductId: cart.lastTouched?.productId ?? null,
+        imageOf,
+        shownPhoto: shownPhotoOf(),
         emptySinceMs: emptySince,
         nowMs: now,
       });
@@ -206,6 +233,7 @@ export function startCustomerDisplay(): () => void {
   const unsubs = [
     useCartStore.subscribe(schedule),
     usePaymentDisplay.subscribe(schedule),
+    useShownPhoto.subscribe(schedule),
     useShiftStore.subscribe((s, p) => { if (Boolean(s.currentShift) !== Boolean(p.currentShift)) schedule(); }),
     useTillDisplays.subscribe((s, p) => {
       // a display was just paired (or reconnected): send the current state at once

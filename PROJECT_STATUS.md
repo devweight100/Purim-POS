@@ -692,6 +692,49 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Additive migration `20261231000000_customer_display_devices`. Server update only, no desktop change. Thai iPad guide `Installer/Server/คู่มือ-จอลูกค้า-iPad.txt` (Add to Home Screen, Auto-Lock never, Guided Access, Focus).
 - Verified: backend tsc + jest 297 + e2e 211 passed / 9 skipped (fresh DB); `prisma migrate diff` empty; frontend tsc + eslint 0 errors + vitest 636 (incl. shared) + next build + Playwright full suite 277 passed / 4 skipped on a fresh DB (new 78). Before / after screenshots at 1366x768, 1920x1080, 1093x614 (DSF 2) plus iPad sizes in the session scratchpad `shots/`.
 
+## 2026-12-20 iPad customer display: photo only on the right, cashier's open photo mirrored (docs/customer-display-ipad.md)
+
+- Owner request: no photos on the item rows, only the large one on the right; when the cashier opens a product's photo on the till, the iPad shows it too.
+- `useShownPhoto` store set by `ProductPhotoButton`'s viewer; the publisher sends it as `featured` while open. Rows send no thumbnail.
+- No migration. Server update only, no desktop change.
+- Verified: frontend tsc + eslint 0 errors + vitest 659 + next build; Playwright 76 + 78 14/14 on a fresh DB. Full Playwright suite not rerun.
+
+## 2026-12-20 iPad customer display: cash screen shows only the amount, bright logo colours (docs/customer-display-ipad.md)
+
+- Owner request: while waiting for cash show only the amount, large; no dark tones, colours like the shop logo, clear and bright.
+- Cash view = "ยอดที่ต้องชำระ" + very large amount (change moves to the thank-you card). All customer screens light with the logo's rainbow stripe; the closed (night) screen stays dark on purpose. `.display-screen *` reverts the global grey border colour.
+- No migration. Server update only, no desktop change.
+- Verified: backend jest 314; frontend tsc + eslint 0 errors + vitest 658 + next build; Playwright 66 + 78 12/12 on a fresh DB (78 checks light backgrounds, the stripe, coloured borders, cash view amount only). Full Playwright suite not rerun.
+
+## 2026-12-20 iPad customer display: big total at the bottom, scanned product photo on the right (docs/customer-display-ipad.md)
+
+- Owner request: during a sale show the total as a big number at the bottom and the product scanned last large on the right (replaces centring the cart total).
+- Optional snapshot field `featured` (name + full-size cover photo of the cart's last touched product; protocol v1). No photo = placeholder with the name.
+- No migration. Server update only, no desktop change.
+- Verified: shared tsc; backend tsc + jest 314 + e2e 214 passed / 9 skipped (fresh DB); frontend tsc + eslint 0 errors + vitest 658 + next build; Playwright 66 + 78 12/12 on a fresh DB. Full Playwright suite not rerun.
+
+## 2026-12-20 iPad customer display: Home Screen icon opens the display, amounts centred (docs/customer-display-ipad.md)
+
+- Owner report: the iPad Home Screen icon opened the login page; the amount on the right of the customer screen was not centred.
+- Root cause: the root layout served the POS manifest (start_url /pos) on every page; the display page swapped it by script after Safari had read it. Fix: `ManifestLink` per area layout (back office -> POS manifest, /customer-display -> its own), in the server HTML. iPad: delete the old icon, add again from Safari, pair again from the new icon if asked.
+- Transfer amount column centred (the cart total was centred too, then replaced by the new cart layout the same day).
+- No migration. Server update only, no desktop change.
+- Verified: frontend tsc + eslint 0 errors + vitest 656 + next build; Playwright 66 + 78 12/12 on a fresh DB (78 checks the served HTML manifest links of /customer-display and /login, and the centring). Full Playwright suite not rerun.
+
+## 2026-12-20 iPad customer display: change screen 10 s, then idle (docs/customer-display-ipad.md)
+
+- Owner request: keep the change screen 10 s; a new sale switches straight to the item list; after the change screen show the idle screen, not the paid items.
+- `DISPLAY_THANKS_MS` 5 s -> 10 s (all payment methods). After it, the publisher sends `afterSale` -> idle with no lines / totals / member until the next sale's first scan (was: back to the cart, which could still show the paid bill, and idle only after 30 s).
+- No migration. Server update only, no desktop change.
+- Verified: shared tsc; backend tsc + jest 313; frontend tsc + eslint 0 errors + vitest 656 + next build; Playwright spec 78 10/10 on a fresh DB (change still up at 7.5 s while the till shows the paid bill, then idle with 0 lines; new test: a scan during the change screen shows the new item at once). Full Playwright suite not rerun (only 78 changed).
+
+## 2026-12-20 iPad customer display: bank account without a QR shows its number (docs/customer-display-ipad.md)
+
+- Owner request: on the customer payment screen, a bank account with no QR code shows the bank and account number.
+- An account with no PromptPay ID and no QR picture: the iPad shows "โอนเข้าบัญชี" + bank name + account number (large) + account name next to the amount, instead of "กรุณาสแกน QR ที่จอพนักงาน". Data from หลังบ้าน > การเงิน > บัญชีธนาคาร & QR Code (`/accounts`). Optional snapshot fields `bankName`, `accountNumber` (protocol v1), validated in `shared/src/customer-display.ts`.
+- No migration. Server update only, no desktop change.
+- Verified: shared tsc; backend tsc + jest 313 + e2e 214 passed / 9 skipped (fresh DB; the relay test's exact payment fixture gained the two null fields); frontend tsc + eslint 0 errors + vitest 654 + next build; Playwright spec 78 9/9 on a fresh DB (new step: pick a no-QR account, the iPad shows bank / number / name, back to PromptPay shows the QR). Full Playwright suite not rerun (only 78 changed).
+
 ## 2026-12-19 iPad customer display round 2: LINE QR, points earned, QR hidden on a drop (docs/customer-display-ipad.md)
 
 - Owner request: finish the three gaps of phase 1 on the same branch.

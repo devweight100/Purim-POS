@@ -23,8 +23,11 @@ export const DISPLAY_HEARTBEAT_MS = 60_000;
 export const DISPLAY_STALE_MS = 3 * 60_000;
 /** Empty cart for this long: idle screen. */
 export const DISPLAY_IDLE_AFTER_MS = 30_000;
-/** Thank-you screen after a sale. */
-export const DISPLAY_THANKS_MS = 5_000;
+/**
+ * Thank-you / change screen after a sale (owner 2026-12-20: keep the change up 10 s; the next sale's first scan ends it
+ * at once; afterwards the idle screen, never the bill that was just paid).
+ */
+export const DISPLAY_THANKS_MS = 10_000;
 /** The server pings every open display stream this often. */
 export const DISPLAY_PING_MS = 5_000;
 /** No message (snapshot / ping) for this long: the display treats the stream as dropped (two pings missed + margin). */
@@ -48,8 +51,20 @@ export type DisplayMember = null | { maskedName: string; points: number | null }
 export type DisplayPayment =
   | null
   | { method: 'CASH'; total: number; received: number; change: number }
-  | { method: 'QR'; amount: number; qrPayload: string | null; qrImageUrl: string | null; accountName: string }
-  | { method: 'SPLIT'; total: number; cash: number; qrAmount: number; qrPayload: string | null; qrImageUrl: string | null; accountName: string };
+  | ({ method: 'QR'; amount: number } & TransferTarget)
+  | ({ method: 'SPLIT'; total: number; cash: number; qrAmount: number } & TransferTarget);
+
+/**
+ * Where the customer transfers to. bankName / accountNumber are filled only when the account has no QR at all (no
+ * PromptPay ID, no QR picture): the customer screen then shows the bank and account number as text instead.
+ */
+export interface TransferTarget {
+  qrPayload: string | null;
+  qrImageUrl: string | null;
+  accountName: string;
+  bankName: string | null;
+  accountNumber: string | null;
+}
 
 export interface DisplaySnapshot {
   v: 1;
@@ -70,7 +85,12 @@ export interface DisplaySnapshot {
   pointsEarned: number | null;
   /** idle screen only: the shop's LINE OA "add friend" link (ตั้งค่า > ข้อมูลร้าน), drawn as a QR */
   lineFriendUrl: string | null;
+  /** cart screen only: the product scanned last, shown large (owner 2026-12-20) */
+  featured: DisplayFeatured;
 }
+
+/** The product scanned last: its name and its cover photo at full size (same-origin /api/ URL), null = no photo. */
+export type DisplayFeatured = null | { name: string; imageUrl: string | null };
 
 // ─── LINE OA "add friend" link (settings + idle screen) ───
 
@@ -182,14 +202,19 @@ function parsePayment(raw: unknown): DisplayPayment | undefined {
     const image = imageOrNull(r.qrImageUrl);
     if (payload === undefined || image === undefined) return undefined;
     const accountName = text(r.accountName, 120) ?? '';
+    // added later (optional): text bank details, only for an account without any QR
+    const noQr = payload === null && image === null;
+    const accountNumber = noQr && typeof r.accountNumber === 'string' && /^[0-9][0-9 -]{2,28}[0-9]$/.test(r.accountNumber.trim()) ? r.accountNumber.trim() : null;
+    const bankName = accountNumber ? (text(r.bankName, 80) || null) : null;
+    const target = { qrPayload: payload, qrImageUrl: image, accountName, bankName, accountNumber };
     if (r.method === 'QR') {
       const amount = money('amount');
       if (amount === null) return undefined;
-      return { method: 'QR', amount, qrPayload: payload, qrImageUrl: image, accountName };
+      return { method: 'QR', amount, ...target };
     }
     const total = money('total'), cash = money('cash'), qrAmount = money('qrAmount');
     if (total === null || cash === null || qrAmount === null) return undefined;
-    return { method: 'SPLIT', total, cash, qrAmount, qrPayload: payload, qrImageUrl: image, accountName };
+    return { method: 'SPLIT', total, cash, qrAmount, ...target };
   }
   return undefined;
 }
@@ -219,6 +244,7 @@ export function parseDisplaySnapshot(raw: unknown): DisplaySnapshot | null {
   // added after the first release: missing = none (an older POS page still publishes)
   const earned = r.pointsEarned === undefined || r.pointsEarned === null ? null : num(r.pointsEarned, 0, 1e9);
   const lineFriendUrl = isLineFriendUrl(r.lineFriendUrl) ? r.lineFriendUrl : null;
+  const featured = parseFeatured(r.featured);
   return {
     v: 1,
     session,
@@ -234,7 +260,17 @@ export function parseDisplaySnapshot(raw: unknown): DisplaySnapshot | null {
     payment,
     pointsEarned: earned !== null && earned > 0 && member ? earned : null,
     lineFriendUrl,
+    featured,
   };
+}
+
+/** Optional (added 2026-12-20): a bad or missing value is just "none", never a rejected snapshot. */
+function parseFeatured(v: unknown): DisplayFeatured {
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  const name = text(r.name, 200);
+  if (!name) return null;
+  return { name, imageUrl: isDisplayImageUrl(r.imageUrl) ? r.imageUrl : null };
 }
 
 /** Is `next` newer than `current`? A new POS page load (other session) always wins. */
