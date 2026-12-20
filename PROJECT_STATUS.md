@@ -692,6 +692,14 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Additive migration `20261231000000_customer_display_devices`. Server update only, no desktop change. Thai iPad guide `Installer/Server/คู่มือ-จอลูกค้า-iPad.txt` (Add to Home Screen, Auto-Lock never, Guided Access, Focus).
 - Verified: backend tsc + jest 297 + e2e 211 passed / 9 skipped (fresh DB); `prisma migrate diff` empty; frontend tsc + eslint 0 errors + vitest 636 (incl. shared) + next build + Playwright full suite 277 passed / 4 skipped on a fresh DB (new 78). Before / after screenshots at 1366x768, 1920x1080, 1093x614 (DSF 2) plus iPad sizes in the session scratchpad `shots/`.
 
+## 2026-12-20 iPad customer display: Home Screen icon opens the display, amounts centred (docs/customer-display-ipad.md)
+
+- Owner report: the iPad Home Screen icon opened the login page; the amount on the right of the customer screen was not centred.
+- Root cause: the root layout served the POS manifest (start_url /pos) on every page; the display page swapped it by script after Safari had read it. Fix: `ManifestLink` per area layout (back office -> POS manifest, /customer-display -> its own), in the server HTML. iPad: delete the old icon, add again from Safari, pair again from the new icon if asked.
+- Cart total panel and transfer amount column centred.
+- No migration. Server update only, no desktop change.
+- Verified: frontend tsc + eslint 0 errors + vitest 656 + next build; Playwright 66 + 78 12/12 on a fresh DB (78 checks the served HTML manifest links of /customer-display and /login, and the centring). Full Playwright suite not rerun.
+
 ## 2026-12-20 iPad customer display: change screen 10 s, then idle (docs/customer-display-ipad.md)
 
 - Owner request: keep the change screen 10 s; a new sale switches straight to the item list; after the change screen show the idle screen, not the paid items.

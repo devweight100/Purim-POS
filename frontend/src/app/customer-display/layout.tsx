@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { ManifestLink } from '@/components/common/ManifestLink';
 
 export const metadata: Metadata = {
   title: 'จอลูกค้า',
@@ -18,5 +19,11 @@ export const viewport: Viewport = {
 
 /** Customer-facing iPad screen. No back-office shell, no staff login; only the display token's own API. */
 export default function CustomerDisplayLayout({ children }: { children: React.ReactNode }) {
-  return <div className="fixed inset-0 overflow-hidden bg-slate-900 text-slate-900 select-none [-webkit-touch-callout:none]">{children}</div>;
+  return (
+    <div className="fixed inset-0 overflow-hidden bg-slate-900 text-slate-900 select-none [-webkit-touch-callout:none]">
+      {/* in the server HTML: the Home Screen icon opens /customer-display (not the POS login) */}
+      <ManifestLink app="display" />
+      {children}
+    </div>
+  );
 }

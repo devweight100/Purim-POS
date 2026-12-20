@@ -43,10 +43,10 @@ function TransferView({ p, token, qrHidden }: { p: Transfer; token: string | nul
           </div>
         )}
       </div>
-      <div className="flex min-w-0 flex-col justify-center gap-5">
+      <div data-testid="display-amount-panel" className="flex min-w-0 flex-col items-center justify-center gap-5 text-center">
         <div className="text-[clamp(26px,3vw,40px)] font-bold">ชำระด้วยการโอน / QR</div>
         {p.method === 'SPLIT' ? (
-          <div data-testid="display-split" className="flex flex-col gap-4">
+          <div data-testid="display-split" className="flex w-full flex-col gap-4 text-left">
             <Row label="ยอดรวม" value={baht(p.total)} />
             <Row label="เงินสด" value={baht(p.cash)} />
             <Row label="โอน" value={baht(p.qrAmount)} strong />

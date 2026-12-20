@@ -46,17 +46,17 @@ export function CartView({ snap }: { snap: DisplaySnapshot }) {
           </ul>
         )}
       </section>
-      <aside className="flex min-w-0 flex-col justify-center gap-4 border-t-2 border-slate-200 bg-slate-50 px-8 py-5 landscape:border-l-2 landscape:border-t-0 landscape:py-8">
+      <aside data-testid="display-total-panel" className="flex min-w-0 flex-col items-center justify-center gap-4 text-center border-t-2 border-slate-200 bg-slate-50 px-8 py-5 landscape:border-l-2 landscape:border-t-0 landscape:py-8">
         <div className="text-[clamp(22px,2.4vw,30px)] font-semibold text-slate-600">ยอดรวม</div>
         <div data-testid="display-total" className="break-all text-[clamp(48px,6.4vw,84px)] font-bold leading-none tabular-nums text-indigo-700">{baht(snap.total)}</div>
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-[clamp(18px,1.8vw,22px)] text-slate-600 tabular-nums">
+        <div className="flex flex-wrap justify-center gap-x-6 gap-y-1 text-[clamp(18px,1.8vw,22px)] text-slate-600 tabular-nums">
           <span data-testid="display-count">{qtyText(snap.lineCount)} รายการ</span>
           {snap.discount > 0 && (
             <span data-testid="display-discount" className="font-semibold text-red-600">ส่วนลด {baht(snap.discount)}</span>
           )}
         </div>
         {snap.member && (
-          <div data-testid="display-member" className="mt-2 rounded-2xl border border-slate-200 bg-white px-5 py-4">
+          <div data-testid="display-member" className="mt-2 w-full rounded-2xl border border-slate-200 bg-white px-5 py-4">
             <div className="text-[clamp(18px,1.8vw,22px)] text-slate-500">สมาชิก</div>
             <div className="break-words text-[clamp(22px,2.4vw,30px)] font-semibold">{snap.member.maskedName}</div>
             {snap.member.points !== null && (

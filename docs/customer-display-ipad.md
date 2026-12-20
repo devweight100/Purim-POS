@@ -101,7 +101,28 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
   been emptied any scan ends it (also the very same items). Bill compared by product / unit / quantity / price, so a
   rebuilt cart array of the same bill does not bring it back.
 
+## Home Screen icon opened the login page; amounts centred (2026-12-20)
 
+- Owner report: "เพิ่มไปยังหน้าจอโฮม" from Safari, then opening the icon, showed the login page instead of
+  /customer-display.
+- Root cause: the root layout put `<link rel="manifest" href="/manifest.webmanifest">` (the POS app, `start_url: /pos`)
+  in every page's server HTML. The display page swapped the link to `?app=display` from a client effect, after Safari
+  had already read the page; the icon took the POS manifest, opened `/pos`, and the POS sent the unauthenticated iPad to
+  `/login`. Spec 78 checked the link after hydration, so it never saw the served HTML.
+- Fix: `components/common/ManifestLink.tsx`, rendered by each area's layout (React hoists it into `<head>` in the
+  server HTML): `(backoffice)/layout.tsx` -> the POS manifest, `customer-display/layout.tsx` -> `?app=display`
+  (`start_url` and `scope` `/customer-display`). The root layout no longer renders one; the client swap is gone. The
+  online shop never had a usable manifest through the tunnel (not on its allow list) and gets none.
+- On the iPad after the update: delete the old icon, add it again from Safari, open the new icon and pair again if it
+  shows a code (Home Screen web apps keep their own storage, separate from Safari), and unpair a leftover old entry in
+  ตั้งค่า > อุปกรณ์. An existing icon cannot be repaired: iOS stores the start URL when the icon is added.
+- Spec 78 now fetches the raw HTML of `/customer-display` (exactly one manifest link, `?app=display`, with
+  `crossorigin="use-credentials"`) and `/login` (exactly one, the POS manifest); spec 66 still checks the POS one.
+- Amounts centred: the cart screen's total panel (`display-total-panel`: label, total, count, discount, member card)
+  and the transfer screen's amount column (`display-amount-panel`) are centred; the split rows keep label left / amount
+  right across the full width. Spec 78 checks the total and the transfer amount are centred in their panels (±2 px).
+
+## API (`/api/customer-display`)
 
 | Method / path | Auth | Purpose |
 | --- | --- | --- |

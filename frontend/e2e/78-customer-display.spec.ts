@@ -119,6 +119,18 @@ test.beforeAll(async ({ browser }) => {
   till = await tillCtx.newPage();
 });
 
+/** The element's text is centred horizontally in the panel (within 2 px). */
+async function expectCentred(el: Locator, panel: Locator) {
+  const [textMid, panelMid] = await el.evaluate((node, p) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const t = range.getBoundingClientRect();
+    const b = (p as Element).getBoundingClientRect();
+    return [t.left + t.width / 2, b.left + b.width / 2];
+  }, await panel.elementHandle());
+  expect(Math.abs(textMid - panelMid), `text centre ${textMid} vs panel centre ${panelMid}`).toBeLessThanOrEqual(2);
+}
+
 test.afterAll(async () => {
   if (adminToken) await api('PATCH', '/settings', adminToken, { lineFriendUrl: savedLineUrl ?? '' }).catch(() => undefined);
   if (adminToken && plainBankId) await api('DELETE', `/bank-accounts/${plainBankId}`, adminToken).catch(() => undefined);
@@ -132,7 +144,18 @@ test('the iPad shows a pairing code; the cashier types it on the till (keyboard 
   const codeText = ipad.getByTestId('display-pair-code');
   await expect(codeText).toHaveText(/^\d{3} \d{3}$/);
   // the Home Screen icon opens this page (its own manifest), not the POS
+  await expect(ipad.locator('link[rel="manifest"]')).toHaveCount(1);
   await expect(ipad.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.webmanifest?app=display');
+  // ...already in the HTML as served (Safari's "Add to Home Screen" reads that, not a link swapped later by script:
+  // the icon used to get the POS manifest, start_url /pos, and opened the login page)
+  const manifestLinks = (html: string) => html.match(/<link[^>]*rel="manifest"[^>]*>/g) ?? [];
+  const displayLinks = manifestLinks(await (await ipad.request.get('/customer-display')).text());
+  expect(displayLinks).toHaveLength(1);
+  expect(displayLinks[0]).toContain('href="/manifest.webmanifest?app=display"');
+  expect(displayLinks[0]).toContain('crossorigin="use-credentials"');
+  const posLinks = manifestLinks(await (await ipad.request.get('/login')).text());
+  expect(posLinks).toHaveLength(1);
+  expect(posLinks[0]).toContain('href="/manifest.webmanifest"');
   const manifest = await (await ipad.request.get('/manifest.webmanifest?app=display')).json();
   expect(manifest).toMatchObject({ start_url: '/customer-display', display: 'standalone' });
   await shoot(ipad, 'display-pairing', IPAD_SIZES);
@@ -182,6 +205,8 @@ test('scanning on the till shows the items and the total on the iPad at once, ne
   // 2890 + 2 x 165.50 + 25
   await expect(ipad.getByTestId('display-total')).toHaveText('฿3,246.00');
   await expect(ipad.getByTestId('display-count')).toHaveText('3 รายการ');
+  // the total sits in the middle of its panel
+  await expectCentred(ipad.getByTestId('display-total'), ipad.getByTestId('display-total-panel'));
   await shoot(ipad, 'display-cart', IPAD_SIZES);
   for (const size of SIZES) {
     await till.setViewportSize(size);
@@ -207,6 +232,7 @@ test('QR payment: the iPad shows the SAME PromptPay QR as the cashier, follows t
 
   await expect(mode()).toHaveAttribute('data-mode', 'payment');
   await expect(ipad.getByTestId('display-qr-amount')).toHaveText('฿3,246.00');
+  await expectCentred(ipad.getByTestId('display-qr-amount'), ipad.getByTestId('display-amount-panel'));
   const ipadQr = ipad.getByTestId('display-qr');
   await expect(ipadQr).toBeVisible();
   const payload = await cashierQr.getAttribute('data-payload');
