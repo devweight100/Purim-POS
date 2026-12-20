@@ -53,6 +53,8 @@ export interface SnapshotInput {
   pointsEarned?: number | null;
   /** the product scanned last (cart screen, shown large); falls back to the newest line */
   featuredProductId?: string | null;
+  /** the photo the cashier has open on the till: shown in place of the product scanned last */
+  shownPhoto?: DisplayFeatured;
   /** product id -> cover photo at full size (same-origin /api/ URL) */
   imageOf?: (productId: string) => string | null;
   /** LINE OA add-friend link (idle screen only) */
@@ -102,7 +104,7 @@ export function buildSnapshot(i: SnapshotInput): DisplaySnapshot {
     payment: mode === 'payment' || mode === 'thanks' ? i.payment : null,
     pointsEarned: mode === 'thanks' && i.member && (i.pointsEarned ?? 0) > 0 ? (i.pointsEarned as number) : null,
     lineFriendUrl: mode === 'idle' && isLineFriendUrl(i.lineFriendUrl) ? i.lineFriendUrl : null,
-    featured: mode === 'cart' ? featuredOf(items, i.featuredProductId ?? null, i.imageOf) : null,
+    featured: mode === 'cart' ? (i.shownPhoto ?? featuredOf(items, i.featuredProductId ?? null, i.imageOf)) : null,
   };
 }
 

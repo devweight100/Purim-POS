@@ -692,6 +692,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Additive migration `20261231000000_customer_display_devices`. Server update only, no desktop change. Thai iPad guide `Installer/Server/คู่มือ-จอลูกค้า-iPad.txt` (Add to Home Screen, Auto-Lock never, Guided Access, Focus).
 - Verified: backend tsc + jest 297 + e2e 211 passed / 9 skipped (fresh DB); `prisma migrate diff` empty; frontend tsc + eslint 0 errors + vitest 636 (incl. shared) + next build + Playwright full suite 277 passed / 4 skipped on a fresh DB (new 78). Before / after screenshots at 1366x768, 1920x1080, 1093x614 (DSF 2) plus iPad sizes in the session scratchpad `shots/`.
 
+## 2026-12-20 iPad customer display: photo only on the right, cashier's open photo mirrored (docs/customer-display-ipad.md)
+
+- Owner request: no photos on the item rows, only the large one on the right; when the cashier opens a product's photo on the till, the iPad shows it too.
+- `useShownPhoto` store set by `ProductPhotoButton`'s viewer; the publisher sends it as `featured` while open. Rows send no thumbnail.
+- No migration. Server update only, no desktop change.
+- Verified: frontend tsc + eslint 0 errors + vitest 659 + next build; Playwright 76 + 78 14/14 on a fresh DB. Full Playwright suite not rerun.
+
 ## 2026-12-20 iPad customer display: cash screen shows only the amount, bright logo colours (docs/customer-display-ipad.md)
 
 - Owner request: while waiting for cash show only the amount, large; no dark tones, colours like the shop logo, clear and bright.

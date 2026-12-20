@@ -65,6 +65,12 @@ describe('the product scanned last (shown large)', () => {
     const s = buildSnapshot(input({ items, imageOf }));
     expect(parseDisplaySnapshot(s)).toEqual(s);
   });
+  it('the photo the cashier has open on the till wins, on the cart screen only', () => {
+    const items = [item({ productId: 'p1', name: 'สว่าน' })];
+    const shownPhoto = { name: 'ปูน', imageUrl: '/api/product-images/x' };
+    expect(buildSnapshot(input({ items, imageOf, shownPhoto })).featured).toEqual(shownPhoto);
+    expect(buildSnapshot(input({ items, imageOf, shownPhoto, paymentPhase: 'done' })).featured).toBeNull();
+  });
 });
 
 describe('after the change screen', () => {

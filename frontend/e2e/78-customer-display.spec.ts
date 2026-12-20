@@ -283,6 +283,33 @@ test('scanning on the till shows the items and the total on the iPad at once, ne
   }
   await shoot(till, 'pos-with-display', SIZES);
   await till.setViewportSize({ width: 1366, height: 768 });
+  // the rows carry no photos (owner 2026-12-20: the photo only on the right, large)
+  await expect(ipad.getByTestId('display-lines').locator('img')).toHaveCount(0);
+});
+
+test('the cashier opens a product photo on the till: the iPad shows the same photo, back to the last scan on close', async () => {
+  // the photo icon sits on the bill rows of the list view
+  await till.evaluate(() => localStorage.setItem('pos_screen_mode', 'list_view'));
+  await till.reload();
+  const icon = till.getByRole('button', { name: new RegExp(`^ดูรูป ${P.drill.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) });
+  await expect(icon).toBeVisible({ timeout: 30_000 });
+  await expect(ipad.getByTestId('display-line')).toHaveCount(3);
+  await expect(ipad.getByTestId('display-featured-name')).toHaveText(P.tape.name);
+  await icon.click();
+  const viewer = till.getByTestId('product-photo-viewer');
+  await expect(viewer).toBeVisible();
+  await expect(ipad.getByTestId('display-featured-name')).toHaveText(P.drill.name);
+  await expectPhoto(ipad.getByTestId('display-featured-image'), [220, 38, 38]);
+  await shoot(ipad, 'display-cashier-photo', IPAD_SIZES.slice(0, 1));
+  await till.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  await expect(ipad.getByTestId('display-featured-name')).toHaveText(P.tape.name);
+  await expect(ipad.getByTestId('display-featured-noimage')).toBeVisible();
+  // back to the till's usual screen for the rest of the run
+  await till.evaluate(() => localStorage.setItem('pos_screen_mode', 'touch_screen'));
+  await till.reload();
+  await expect(till.getByRole('button', { name: 'ชำระเงิน' }).first()).toBeVisible({ timeout: 30_000 });
+  await expect(ipad.getByTestId('display-line')).toHaveCount(3);
 });
 
 test('QR payment: the iPad shows the SAME PromptPay QR as the cashier, follows the numpad amount', async () => {

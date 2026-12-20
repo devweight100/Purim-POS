@@ -5,8 +5,8 @@ import { baht, qtyText } from './format';
 import { StoreHeader } from './StoreHeader';
 
 /**
- * Scanning (owner 2026-12-20): lines on the left (newest on top, it flashes), the product scanned last large on the
- * right, the total as a big number across the bottom. Portrait: the lines, the product under them, the total at the bottom.
+ * Scanning (owner 2026-12-20): lines on the left without photos (newest on top, it flashes), the product scanned last
+ * (or the photo the cashier has open on the till) large on the right, the total as a big number across the bottom. Portrait: the lines, the product under them, the total at the bottom.
  * Nothing scrolls except the list.
  */
 export function CartView({ snap }: { snap: DisplaySnapshot }) {
@@ -29,12 +29,6 @@ export function CartView({ snap }: { snap: DisplaySnapshot }) {
                 data-testid="display-line"
                 className={`flex items-center gap-4 border-b border-slate-100 px-6 py-3 ${l.key === newest ? 'animate-[display-flash_1.2s_ease-out]' : ''}`}
               >
-                {l.thumbUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={l.thumbUrl} alt="" className="size-14 shrink-0 rounded-xl bg-slate-100 object-cover" />
-                ) : (
-                  <div className="size-14 shrink-0 rounded-xl bg-slate-100" />
-                )}
                 <div className="min-w-0 flex-1">
                   <div className="line-clamp-2 break-words text-[clamp(19px,2vw,24px)] font-semibold leading-snug [overflow-wrap:anywhere]">{l.name}</div>
                   <div className="text-[clamp(16px,1.6vw,20px)] text-slate-500 tabular-nums">

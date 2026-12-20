@@ -158,6 +158,19 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
   of the gradient), that the rainbow stripe is there and a sky-400 card border really is coloured, and that the cash
   view shows only the amount.
 
+## Photo only on the right; the photo the cashier opens shows on the iPad too (2026-12-20)
+
+- Owner request: "หน้าแสดงรายการสินค้าแสดงรูปแค่ด้านขวาพอ รูปที่อยู่บรรทัดเดียวกับรายการไม่ต้องแสดง แล้วถ้าแคชเชียร์กดแสดงรูป
+  รายการไหนบนหน้าจอแคชเชียร์ก็ให้แสดงที่จอฝั่งลูกค้าด้วย".
+- Cart rows have no thumbnails any more (the publisher sends `thumbUrl: null`; the field stays in protocol v1).
+- `lib/customer-display/shown-photo-store.ts` (`useShownPhoto`): `ProductPhotoButton`'s viewer sets `{ name, url }` of
+  the photo on screen (follows ‹ › / ← →) and clears it on close. The publisher subscribes and sends it as `featured`
+  (cart mode) in place of the product scanned last; a non-`/api/` source (an offline data URL) shows the name only. On
+  close the right side goes back to the product scanned last. Works from the bill rows and the search results of the
+  list view (the icon is only there); the back office products table sets it too, but no publisher runs there.
+- Spec 78: switches the till to the list view, opens the drill's photo from its bill row -> the iPad shows the drill
+  (decoded red pixel), Esc -> back to the tape (no-photo box); then back to the usual till screen.
+
 ## API (`/api/customer-display`)
 
 | Method / path | Auth | Purpose |

@@ -12,6 +12,7 @@ import { loadStoreSettings } from '@/lib/store-settings-storage';
 import { DISPLAY_HEARTBEAT_MS, DISPLAY_IDLE_AFTER_MS, DISPLAY_THANKS_MS, maskMemberName, type DisplayMember, type DisplaySnapshot } from '@shared/customer-display';
 import { buildSnapshot } from './build-snapshot';
 import { usePaymentDisplay } from './payment-display-store';
+import { useShownPhoto } from './shown-photo-store';
 import type { CartItem } from '@/lib/types';
 
 /** One snapshot per 100 ms at most; the last state always goes out (trailing edge). */
@@ -49,28 +50,32 @@ export async function refreshTillDisplays(): Promise<void> {
 }
 
 type ProductList = ReturnType<typeof useProductStore.getState>['products'];
-let photoCache: { list: ProductList; map: Map<string, { thumb: string | null; full: string | null }> } | null = null;
+let photoCache: { list: ProductList; map: Map<string, string | null> } | null = null;
+const apiUrl = (u: string | null | undefined) => (u && u.startsWith('/api/') ? u : null);
 
-/** product id -> cover photo URLs (same-origin /api/ only), rebuilt only when the product list changes. */
-function photoOf(productId: string) {
+/** product id -> cover photo at full size (same-origin /api/ only), rebuilt only when the product list changes. */
+function imageOf(productId: string): string | null {
   const list = useProductStore.getState().products;
   if (!photoCache || photoCache.list !== list) {
-    const map = new Map<string, { thumb: string | null; full: string | null }>();
-    const api = (u: string | null | undefined) => (u && u.startsWith('/api/') ? u : null);
+    const map = new Map<string, string | null>();
     for (const p of list) {
       const images = p.images ?? [];
       const cover = images.find((im) => im.isCover) ?? images[0];
-      map.set(p.id, { thumb: api(cover?.thumbUrl), full: api(cover?.url) ?? api(cover?.thumbUrl) });
+      map.set(p.id, apiUrl(cover?.url) ?? apiUrl(cover?.thumbUrl));
     }
     photoCache = { list, map };
   }
   return photoCache.map.get(productId) ?? null;
 }
 
-/** cover thumbnail (cart lines) */
-const thumbOf = (productId: string) => photoOf(productId)?.thumb ?? null;
-/** cover photo at full size (the product scanned last, shown large) */
-const imageOf = (productId: string) => photoOf(productId)?.full ?? null;
+/** The photo the cashier has open on the till (same-origin /api/ only; another source shows the name alone). */
+function shownPhotoOf(): { name: string; imageUrl: string | null } | null {
+  const s = useShownPhoto.getState().shown;
+  return s ? { name: s.name, imageUrl: apiUrl(s.url) } : null;
+}
+
+/** cart rows carry no photo (owner 2026-12-20: the photo only on the right, large) */
+const noThumb = () => null;
 
 let memberCache: { id: string; list: unknown; member: DisplayMember } | null = null;
 
@@ -176,7 +181,7 @@ export function startCustomerDisplay(): () => void {
         shiftOpen: Boolean(useShiftStore.getState().currentShift),
         items: cart.items,
         getLineTotal: cart.getItemLineTotal,
-        thumbOf,
+        thumbOf: noThumb,
         totals: {
           total: cart.getTotal(),
           discount: cart.getBillDiscountAmount() + cart.getPointsDiscountAmount() + cart.getClaimDiscountAmount(),
@@ -191,6 +196,7 @@ export function startCustomerDisplay(): () => void {
         lineFriendUrl: settings.lineFriendUrl ?? null,
         featuredProductId: cart.lastTouched?.productId ?? null,
         imageOf,
+        shownPhoto: shownPhotoOf(),
         emptySinceMs: emptySince,
         nowMs: now,
       });
@@ -227,6 +233,7 @@ export function startCustomerDisplay(): () => void {
   const unsubs = [
     useCartStore.subscribe(schedule),
     usePaymentDisplay.subscribe(schedule),
+    useShownPhoto.subscribe(schedule),
     useShiftStore.subscribe((s, p) => { if (Boolean(s.currentShift) !== Boolean(p.currentShift)) schedule(); }),
     useTillDisplays.subscribe((s, p) => {
       // a display was just paired (or reconnected): send the current state at once

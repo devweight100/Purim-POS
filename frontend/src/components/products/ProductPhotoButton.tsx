@@ -1,9 +1,10 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ImageIcon } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { productPhotos, type PhotoSource } from '@/lib/pos/picking-check';
+import { useShownPhoto } from '@/lib/customer-display/shown-photo-store';
 
 /**
  * "This product has photos" mark (owner 2026-12-17: "สัญลักษณ์หน้ารายการสินค้าว่ารายการไหนมีรูปแล้ว ... ทำเป็นไอคอนให้คลิก"):
@@ -58,6 +59,10 @@ function ProductPhotoDialog({ name, urls, onClose, finalFocus }: {
   const [index, setIndex] = useState(0);
   const last = urls.length - 1;
   const go = (d: number) => setIndex((i) => Math.min(last, Math.max(0, i + d)));
+  // the customer display (when this till has one) shows the same photo while the viewer is open
+  const url = urls[index];
+  useEffect(() => { useShownPhoto.getState().show({ name, url }); }, [name, url]);
+  useEffect(() => () => useShownPhoto.getState().clear(), []);
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent
