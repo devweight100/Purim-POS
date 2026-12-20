@@ -50,6 +50,23 @@ describe('buildSnapshot', () => {
   });
 });
 
+describe('the product scanned last (shown large)', () => {
+  const imageOf = (id: string) => `/api/product-images/${id}-full`;
+  it('the touched product, else the newest line; full-size photo; cart screen only', () => {
+    const items = [item({ productId: 'p1', name: 'สว่าน' }), item({ productId: 'p2', name: 'ปูน' })];
+    expect(buildSnapshot(input({ items, imageOf })).featured).toEqual({ name: 'ปูน', imageUrl: '/api/product-images/p2-full' });
+    // scanning the drill again (no new line): the drill is shown
+    expect(buildSnapshot(input({ items, imageOf, featuredProductId: 'p1' })).featured).toEqual({ name: 'สว่าน', imageUrl: '/api/product-images/p1-full' });
+    // a product no longer in the cart: the newest line
+    expect(buildSnapshot(input({ items, imageOf, featuredProductId: 'gone' })).featured?.name).toBe('ปูน');
+    expect(buildSnapshot(input({ items, featuredProductId: 'p1' })).featured).toEqual({ name: 'สว่าน', imageUrl: null });
+    expect(buildSnapshot(input({ items: [], imageOf })).featured).toBeNull();
+    expect(buildSnapshot(input({ items, imageOf, afterSale: true })).featured).toBeNull();
+    const s = buildSnapshot(input({ items, imageOf }));
+    expect(parseDisplaySnapshot(s)).toEqual(s);
+  });
+});
+
 describe('after the change screen', () => {
   it('goes to idle at once and never shows the paid bill again', () => {
     const s = buildSnapshot(input({ afterSale: true, member: { maskedName: 'ก***', points: 1 } }));

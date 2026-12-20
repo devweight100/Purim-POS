@@ -3,7 +3,7 @@ import { DisplayRelay, type RelayEvent } from './display-relay';
 import { DISPLAY_STALE_MS, PAIRING_CODE_TTL_MS, type DisplaySnapshot } from '../../../shared/src/customer-display';
 
 const snap = (seq: number, session = 's1', mode: DisplaySnapshot['mode'] = 'cart'): DisplaySnapshot => ({
-  v: 1, session, seq, mode, storeName: 'ร้าน', lines: [], lineCount: 0, itemCount: 0, discount: 0, total: seq, member: null, payment: null, pointsEarned: null, lineFriendUrl: null,
+  v: 1, session, seq, mode, storeName: 'ร้าน', lines: [], lineCount: 0, itemCount: 0, discount: 0, total: seq, member: null, payment: null, pointsEarned: null, lineFriendUrl: null, featured: null,
 });
 
 const result = { token: 't'.repeat(43), deviceId: 'd1', label: 'จอ', terminalName: null };

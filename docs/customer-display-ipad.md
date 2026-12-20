@@ -118,9 +118,25 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
   ตั้งค่า > อุปกรณ์. An existing icon cannot be repaired: iOS stores the start URL when the icon is added.
 - Spec 78 now fetches the raw HTML of `/customer-display` (exactly one manifest link, `?app=display`, with
   `crossorigin="use-credentials"`) and `/login` (exactly one, the POS manifest); spec 66 still checks the POS one.
-- Amounts centred: the cart screen's total panel (`display-total-panel`: label, total, count, discount, member card)
-  and the transfer screen's amount column (`display-amount-panel`) are centred; the split rows keep label left / amount
-  right across the full width. Spec 78 checks the total and the transfer amount are centred in their panels (±2 px).
+- Amounts centred: the transfer screen's amount column (`display-amount-panel`) is centred; the split rows keep label
+  left / amount right across the full width. Spec 78 checks the transfer amount is centred (±2 px). The cart screen's
+  total was centred too, then replaced the same day by the new cart layout below.
+
+## Cart screen: big total at the bottom, the product scanned last large on the right (2026-12-20)
+
+- Owner request: "ยอดรวมสินค้าระหว่างทำรายการ ให้เป็นตัวเลขอยู่ด้านล่างตัวใหญ่ ด้านขวาแสดงรูปสินค้าที่สแกนไปล่าสุดใหญ่ๆ"
+  (replaces the centring of the cart total).
+- `CartView`: landscape = lines left, `display-featured` right (40 %), `display-total-panel` across the bottom with the
+  count / discount / member on the left and "ยอดรวม" + the total (`clamp(64px, 9vw, 128px)`) on the right. Portrait =
+  lines, the product under them, the total bar at the bottom.
+- New optional snapshot field `featured: { name, imageUrl } | null` (cart mode only; `parseFeatured` in
+  `shared/src/customer-display.ts`: same-origin `/api/` photo only, junk = none, protocol stays v1). The publisher picks
+  the cart's `lastTouched` product (so scanning an item already on the bill shows it again), else the newest line, and
+  sends the cover photo's full-size `url` (`/api/product-images/:id`, public like the thumbnails). No photo = a dashed
+  "ไม่มีรูปสินค้า" box with the name. The photo pops in (`display-pop` in `globals.css`).
+- Spec 78 gives the drill and the cement colour photos: the right side shows the drill, then the cement (decoded pixel
+  colour of the full-size image), then the tape's no-photo box; the total bar spans the bottom under the list, nothing
+  overflows at the four iPad sizes.
 
 ## API (`/api/customer-display`)
 

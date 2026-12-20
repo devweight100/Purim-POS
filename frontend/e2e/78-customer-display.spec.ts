@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import jsQR from 'jsqr';
+import sharp from 'sharp';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { ADMIN, CASHIER, FRONTEND_URL } from './env';
 import { api, apiLogin, scan, uiLogin } from './helpers';
@@ -19,10 +20,13 @@ test.use({ deviceScaleFactor: SHOT_DIR_DSF });
 const TAG = String(Date.now()).slice(-5);
 const TERMINAL = `e2e-display-till-${TAG}`;
 const P = {
-  drill: { name: `สว่านไฟฟ้าไร้สาย 18V จอลูกค้า-${TAG}`, barcode: `8858${TAG}01`, price: 2890 },
-  cement: { name: `ปูนซีเมนต์ 50 กก. จอลูกค้า-${TAG}`, barcode: `8858${TAG}02`, price: 165.5 },
-  tape: { name: `เทปพันเกลียว จอลูกค้า-${TAG}`, barcode: `8858${TAG}03`, price: 25 },
+  drill: { name: `สว่านไฟฟ้าไร้สาย 18V จอลูกค้า-${TAG}`, barcode: `8858${TAG}01`, price: 2890, color: '#dc2626' },
+  cement: { name: `ปูนซีเมนต์ 50 กก. จอลูกค้า-${TAG}`, barcode: `8858${TAG}02`, price: 165.5, color: '#2563eb' },
+  tape: { name: `เทปพันเกลียว จอลูกค้า-${TAG}`, barcode: `8858${TAG}03`, price: 25, color: null },
 };
+/** a plain colour photo (drill red, cement blue; the tape has none) */
+const photo = async (color: string) =>
+  `data:image/png;base64,${(await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="${color}"/></svg>`)).png().toBuffer()).toString('base64')}`;
 /** iPad 10th gen / Air 11" landscape, iPad 9th gen, older iPads, portrait. */
 const IPAD_SIZES = [
   { width: 1180, height: 820 },
@@ -98,6 +102,7 @@ test.beforeAll(async ({ browser }) => {
   for (const p of Object.values(P)) {
     const created = await api<{ id: string }>('POST', '/products', adminToken, {
       name: p.name, barcodes: [p.barcode], unit: 'ชิ้น', basePrice: p.price, priceLevel1: p.price, priceLevel2: p.price, priceLevel3: p.price,
+      ...(p.color ? { images: [{ dataUrl: await photo(p.color), name: 'cover.png', isCover: true }] } : {}),
     });
     await api('POST', '/inventory/adjust', adminToken, { productId: created.id, type: 'ADD', amount: 50, reason: 'ปรับยอดเริ่มต้น' });
   }
@@ -118,6 +123,20 @@ test.beforeAll(async ({ browser }) => {
   await tillCtx.addInitScript((id) => localStorage.setItem('purim_terminal_id', id), TERMINAL);
   till = await tillCtx.newPage();
 });
+
+/** The image has loaded and its centre pixel is the expected colour (the full-size photo, not a broken image). */
+async function expectPhoto(img: Locator, rgb: [number, number, number]) {
+  await expect(img).toBeVisible();
+  await expect.poll(async () => img.evaluate((el: HTMLImageElement) => {
+    if (!el.complete || !el.naturalWidth) return null;
+    const c = document.createElement('canvas');
+    c.width = el.naturalWidth; c.height = el.naturalHeight;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(el, 0, 0);
+    const d = ctx.getImageData(Math.floor(c.width / 2), Math.floor(c.height / 2), 1, 1).data;
+    return [d[0], d[1], d[2], el.naturalWidth];
+  })).toEqual([...rgb, 400]);
+}
 
 /** The element's text is centred horizontally in the panel (within 2 px). */
 async function expectCentred(el: Locator, panel: Locator) {
@@ -196,17 +215,42 @@ test('the iPad shows a pairing code; the cashier types it on the till (keyboard 
 });
 
 test('scanning on the till shows the items and the total on the iPad at once, newest on top', async () => {
+  // the product scanned last is shown large on the right, with its photo at full size
   await scan(till, P.drill.barcode);
+  await expect(ipad.getByTestId('display-featured-name')).toHaveText(P.drill.name);
+  await expectPhoto(ipad.getByTestId('display-featured-image'), [220, 38, 38]);
   await scan(till, P.cement.barcode);
+  await expect(ipad.getByTestId('display-featured-name')).toHaveText(P.cement.name);
+  await expectPhoto(ipad.getByTestId('display-featured-image'), [37, 99, 235]);
+  await shoot(ipad, 'display-cart-photo', IPAD_SIZES);
   await scan(till, P.cement.barcode);
   await scan(till, P.tape.barcode);
+  // no photo: a placeholder with the name
+  await expect(ipad.getByTestId('display-featured-name')).toHaveText(P.tape.name);
+  await expect(ipad.getByTestId('display-featured-noimage')).toBeVisible();
+  await expect(ipad.getByTestId('display-featured-image')).toHaveCount(0);
   await expect(ipad.getByTestId('display-line')).toHaveCount(3);
   await expect(ipad.getByTestId('display-line').first()).toContainText(P.tape.name);
   // 2890 + 2 x 165.50 + 25
   await expect(ipad.getByTestId('display-total')).toHaveText('฿3,246.00');
   await expect(ipad.getByTestId('display-count')).toHaveText('3 รายการ');
-  // the total sits in the middle of its panel
-  await expectCentred(ipad.getByTestId('display-total'), ipad.getByTestId('display-total-panel'));
+  // the total: a big number across the bottom of the screen, under the list and the photo
+  const totalBox = (await ipad.getByTestId('display-total').boundingBox())!;
+  const panelBox = (await ipad.getByTestId('display-total-panel').boundingBox())!;
+  const listBox = (await ipad.getByTestId('display-lines').boundingBox())!;
+  const vp = ipad.viewportSize()!;
+  expect(panelBox.y + panelBox.height).toBeCloseTo(vp.height, 0);
+  expect(panelBox.width).toBeCloseTo(vp.width, 0);
+  expect(totalBox.y).toBeGreaterThanOrEqual(listBox.y + listBox.height - 1);
+  expect(totalBox.height).toBeGreaterThanOrEqual(60);
+  for (const size of IPAD_SIZES) {
+    await ipad.setViewportSize(size);
+    expect(await horizontalOverflow(ipad)).toEqual([]);
+    // nothing of the bottom bar falls off the screen
+    const b = (await ipad.getByTestId('display-total-panel').boundingBox())!;
+    expect(b.y + b.height).toBeLessThanOrEqual(size.height + 1);
+  }
+  await ipad.setViewportSize(IPAD_SIZES[0]);
   await shoot(ipad, 'display-cart', IPAD_SIZES);
   for (const size of SIZES) {
     await till.setViewportSize(size);

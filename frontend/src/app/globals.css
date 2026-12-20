@@ -728,3 +728,8 @@ html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .
   0% { background-color: #fef08a; }
   100% { background-color: transparent; }
 }
+/* customer display: the photo of the product just scanned pops in */
+@keyframes display-pop {
+  0% { opacity: 0; transform: scale(0.94); }
+  100% { opacity: 1; transform: scale(1); }
+}

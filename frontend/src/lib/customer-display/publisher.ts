@@ -49,22 +49,28 @@ export async function refreshTillDisplays(): Promise<void> {
 }
 
 type ProductList = ReturnType<typeof useProductStore.getState>['products'];
-let thumbCache: { list: ProductList; map: Map<string, string | null> } | null = null;
+let photoCache: { list: ProductList; map: Map<string, { thumb: string | null; full: string | null }> } | null = null;
 
-/** product id -> cover thumbnail (same-origin /api/ URL), rebuilt only when the product list changes. */
-function thumbOf(productId: string): string | null {
+/** product id -> cover photo URLs (same-origin /api/ only), rebuilt only when the product list changes. */
+function photoOf(productId: string) {
   const list = useProductStore.getState().products;
-  if (!thumbCache || thumbCache.list !== list) {
-    const map = new Map<string, string | null>();
+  if (!photoCache || photoCache.list !== list) {
+    const map = new Map<string, { thumb: string | null; full: string | null }>();
+    const api = (u: string | null | undefined) => (u && u.startsWith('/api/') ? u : null);
     for (const p of list) {
       const images = p.images ?? [];
-      const thumb = (images.find((im) => im.isCover) ?? images[0])?.thumbUrl ?? null;
-      map.set(p.id, thumb && thumb.startsWith('/api/') ? thumb : null);
+      const cover = images.find((im) => im.isCover) ?? images[0];
+      map.set(p.id, { thumb: api(cover?.thumbUrl), full: api(cover?.url) ?? api(cover?.thumbUrl) });
     }
-    thumbCache = { list, map };
+    photoCache = { list, map };
   }
-  return thumbCache.map.get(productId) ?? null;
+  return photoCache.map.get(productId) ?? null;
 }
+
+/** cover thumbnail (cart lines) */
+const thumbOf = (productId: string) => photoOf(productId)?.thumb ?? null;
+/** cover photo at full size (the product scanned last, shown large) */
+const imageOf = (productId: string) => photoOf(productId)?.full ?? null;
 
 let memberCache: { id: string; list: unknown; member: DisplayMember } | null = null;
 
@@ -183,6 +189,8 @@ export function startCustomerDisplay(): () => void {
         storeName: settings.storeName || '',
         pointsEarned: pay.pointsEarned,
         lineFriendUrl: settings.lineFriendUrl ?? null,
+        featuredProductId: cart.lastTouched?.productId ?? null,
+        imageOf,
         emptySinceMs: emptySince,
         nowMs: now,
       });

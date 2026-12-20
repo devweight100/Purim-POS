@@ -5,6 +5,7 @@ import {
   DISPLAY_MAX_LINES,
   DISPLAY_PROTOCOL_VERSION,
   isLineFriendUrl,
+  type DisplayFeatured,
   type DisplayLine,
   type DisplayMember,
   type DisplayPayment,
@@ -50,6 +51,10 @@ export interface SnapshotInput {
   storeName: string;
   /** points the saved sale earned (thank-you screen only) */
   pointsEarned?: number | null;
+  /** the product scanned last (cart screen, shown large); falls back to the newest line */
+  featuredProductId?: string | null;
+  /** product id -> cover photo at full size (same-origin /api/ URL) */
+  imageOf?: (productId: string) => string | null;
   /** LINE OA add-friend link (idle screen only) */
   lineFriendUrl?: string | null;
   /**
@@ -97,5 +102,13 @@ export function buildSnapshot(i: SnapshotInput): DisplaySnapshot {
     payment: mode === 'payment' || mode === 'thanks' ? i.payment : null,
     pointsEarned: mode === 'thanks' && i.member && (i.pointsEarned ?? 0) > 0 ? (i.pointsEarned as number) : null,
     lineFriendUrl: mode === 'idle' && isLineFriendUrl(i.lineFriendUrl) ? i.lineFriendUrl : null,
+    featured: mode === 'cart' ? featuredOf(items, i.featuredProductId ?? null, i.imageOf) : null,
   };
+}
+
+/** The product scanned last (still in the cart), else the newest line; null on an empty cart. */
+function featuredOf(items: CartItem[], productId: string | null, imageOf?: (productId: string) => string | null): DisplayFeatured {
+  const it = (productId ? items.find((x) => x.productId === productId) : undefined) ?? items[items.length - 1];
+  if (!it) return null;
+  return { name: it.name, imageUrl: imageOf?.(it.productId) ?? null };
 }

@@ -25,6 +25,7 @@ const base = () => ({
   payment: null,
   pointsEarned: null as number | null,
   lineFriendUrl: null as string | null,
+  featured: null as { name: string; imageUrl: string | null } | null,
 });
 
 describe('customer display snapshot validation', () => {
@@ -97,6 +98,15 @@ describe('customer display snapshot validation', () => {
     // not a number: dropped (and the bank name with it), the payment still parses
     for (const junk of ['<b>1234</b>', 'abc', '12', 42]) {
       expect([junk, parseDisplaySnapshot({ ...base(), mode: 'payment', payment: { ...plain, accountNumber: junk } })?.payment]).toEqual([junk, expect.objectContaining({ bankName: null, accountNumber: null })]);
+    }
+  });
+
+  it('featured product: optional, same-origin photo only, junk is just none', () => {
+    expect(parseDisplaySnapshot(base())?.featured).toBeNull();
+    expect(parseDisplaySnapshot({ ...base(), featured: { name: 'สว่าน', imageUrl: '/api/product-images/abc' } })?.featured).toEqual({ name: 'สว่าน', imageUrl: '/api/product-images/abc' });
+    expect(parseDisplaySnapshot({ ...base(), featured: { name: 'สว่าน', imageUrl: 'https://evil.example/a.png' } })?.featured).toEqual({ name: 'สว่าน', imageUrl: null });
+    for (const junk of [{ name: '' }, { imageUrl: '/api/product-images/abc' }, 'x', 5]) {
+      expect([junk, parseDisplaySnapshot({ ...base(), featured: junk })?.featured]).toEqual([junk, null]);
     }
   });
 

@@ -85,7 +85,12 @@ export interface DisplaySnapshot {
   pointsEarned: number | null;
   /** idle screen only: the shop's LINE OA "add friend" link (ตั้งค่า > ข้อมูลร้าน), drawn as a QR */
   lineFriendUrl: string | null;
+  /** cart screen only: the product scanned last, shown large (owner 2026-12-20) */
+  featured: DisplayFeatured;
 }
+
+/** The product scanned last: its name and its cover photo at full size (same-origin /api/ URL), null = no photo. */
+export type DisplayFeatured = null | { name: string; imageUrl: string | null };
 
 // ─── LINE OA "add friend" link (settings + idle screen) ───
 
@@ -239,6 +244,7 @@ export function parseDisplaySnapshot(raw: unknown): DisplaySnapshot | null {
   // added after the first release: missing = none (an older POS page still publishes)
   const earned = r.pointsEarned === undefined || r.pointsEarned === null ? null : num(r.pointsEarned, 0, 1e9);
   const lineFriendUrl = isLineFriendUrl(r.lineFriendUrl) ? r.lineFriendUrl : null;
+  const featured = parseFeatured(r.featured);
   return {
     v: 1,
     session,
@@ -254,7 +260,17 @@ export function parseDisplaySnapshot(raw: unknown): DisplaySnapshot | null {
     payment,
     pointsEarned: earned !== null && earned > 0 && member ? earned : null,
     lineFriendUrl,
+    featured,
   };
+}
+
+/** Optional (added 2026-12-20): a bad or missing value is just "none", never a rejected snapshot. */
+function parseFeatured(v: unknown): DisplayFeatured {
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  const name = text(r.name, 200);
+  if (!name) return null;
+  return { name, imageUrl: isDisplayImageUrl(r.imageUrl) ? r.imageUrl : null };
 }
 
 /** Is `next` newer than `current`? A new POS page load (other session) always wins. */
