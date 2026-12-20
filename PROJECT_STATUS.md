@@ -692,6 +692,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Additive migration `20261231000000_customer_display_devices`. Server update only, no desktop change. Thai iPad guide `Installer/Server/คู่มือ-จอลูกค้า-iPad.txt` (Add to Home Screen, Auto-Lock never, Guided Access, Focus).
 - Verified: backend tsc + jest 297 + e2e 211 passed / 9 skipped (fresh DB); `prisma migrate diff` empty; frontend tsc + eslint 0 errors + vitest 636 (incl. shared) + next build + Playwright full suite 277 passed / 4 skipped on a fresh DB (new 78). Before / after screenshots at 1366x768, 1920x1080, 1093x614 (DSF 2) plus iPad sizes in the session scratchpad `shots/`.
 
+## 2026-12-20 iPad customer display: cash screen shows only the amount, bright logo colours (docs/customer-display-ipad.md)
+
+- Owner request: while waiting for cash show only the amount, large; no dark tones, colours like the shop logo, clear and bright.
+- Cash view = "ยอดที่ต้องชำระ" + very large amount (change moves to the thank-you card). All customer screens light with the logo's rainbow stripe; the closed (night) screen stays dark on purpose. `.display-screen *` reverts the global grey border colour.
+- No migration. Server update only, no desktop change.
+- Verified: backend jest 314; frontend tsc + eslint 0 errors + vitest 658 + next build; Playwright 66 + 78 12/12 on a fresh DB (78 checks light backgrounds, the stripe, coloured borders, cash view amount only). Full Playwright suite not rerun.
+
 ## 2026-12-20 iPad customer display: big total at the bottom, scanned product photo on the right (docs/customer-display-ipad.md)
 
 - Owner request: during a sale show the total as a big number at the bottom and the product scanned last large on the right (replaces centring the cart total).

@@ -38,8 +38,8 @@ export function displayManifest(): MetadataRoute.Manifest {
     start_url: '/customer-display',
     scope: '/customer-display',
     display: 'standalone',
-    background_color: '#0f172a',
-    theme_color: '#0f172a',
+    background_color: '#ffffff',
+    theme_color: '#ffffff',
     icons: [
       { src: '/app-icon/192', sizes: '192x192', type: 'image/png', purpose: 'any' },
       { src: '/app-icon/512', sizes: '512x512', type: 'image/png', purpose: 'any' },

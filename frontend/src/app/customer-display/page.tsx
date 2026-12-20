@@ -162,7 +162,7 @@ export default function CustomerDisplayPage() {
     return () => clearInterval(t);
   }, [mode]);
 
-  if (phase === 'boot') return <div data-testid="display-root" data-mode="boot" className="h-full w-full bg-slate-900" />;
+  if (phase === 'boot') return <div data-testid="display-root" data-mode="boot" className="h-full w-full bg-white" />;
   if (phase === 'pairing') {
     return (
       <main data-testid="display-root" data-mode="pairing" className="h-full w-full">

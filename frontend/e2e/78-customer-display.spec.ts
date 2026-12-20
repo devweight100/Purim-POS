@@ -124,6 +124,31 @@ test.beforeAll(async ({ browser }) => {
   till = await tillCtx.newPage();
 });
 
+/**
+ * Owner 2026-12-20: no dark screens. The screen's background (the gradient's colours, else its colour) is light
+ * everywhere, and the logo's rainbow stripe is on it.
+ */
+async function expectBright(page: Page, testId: string) {
+  const lum = await page.getByTestId(testId).evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const colours = [...`${cs.backgroundImage} ${cs.backgroundColor}`.matchAll(/(?:rgba?|oklch|oklab)\([^)]*\)/g)].map((m) => m[0]);
+    const c = document.createElement('canvas').getContext('2d')!;
+    return colours
+      .map((col) => {
+        c.clearRect(0, 0, 1, 1); c.fillStyle = '#000'; c.fillStyle = col; c.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = c.getImageData(0, 0, 1, 1).data;
+        return a === 0 ? null : (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      })
+      .filter((v): v is number => v !== null);
+  });
+  expect(lum.length, `${testId} has a background`).toBeGreaterThan(0);
+  expect(Math.min(...lum), `${testId} background luminance`).toBeGreaterThanOrEqual(0.85);
+  await expect(page.getByTestId(testId).locator('.bg-amber-400.flex-1').first()).toBeVisible();
+  // coloured card borders really show (a global border-color rule used to turn them grey)
+  const card = page.getByTestId(testId).locator('[class*="border-sky-400"]').first();
+  if (await card.count()) expect(await card.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toMatch(/^rgb\((2[0-9]{2}), \1, \1\)$|226, 232, 240/);
+}
+
 /** The image has loaded and its centre pixel is the expected colour (the full-size photo, not a broken image). */
 async function expectPhoto(img: Locator, rgb: [number, number, number]) {
   await expect(img).toBeVisible();
@@ -277,6 +302,7 @@ test('QR payment: the iPad shows the SAME PromptPay QR as the cashier, follows t
   await expect(mode()).toHaveAttribute('data-mode', 'payment');
   await expect(ipad.getByTestId('display-qr-amount')).toHaveText('฿3,246.00');
   await expectCentred(ipad.getByTestId('display-qr-amount'), ipad.getByTestId('display-amount-panel'));
+  await expectBright(ipad, 'display-payment');
   const ipadQr = ipad.getByTestId('display-qr');
   await expect(ipadQr).toBeVisible();
   const payload = await cashierQr.getAttribute('data-payload');
@@ -357,7 +383,12 @@ test('cash payment: received and change on the iPad, then thank-you with the cha
   const dlg = till.getByRole('dialog').last();
   for (let i = 0; i < 5; i++) await dlg.getByRole('button', { name: '฿1,000', exact: true }).click();
   await expect(mode()).toHaveAttribute('data-mode', 'payment');
-  await expect(ipad.getByTestId('display-change')).toContainText('฿1,754.00');
+  // waiting for the cash: only the amount to pay, very large (the change comes on the thank-you screen)
+  await expect(ipad.getByTestId('display-cash-amount')).toHaveText('฿3,246.00');
+  await expect(ipad.getByTestId('display-cash')).not.toContainText('รับเงิน');
+  await expect(ipad.getByTestId('display-cash')).not.toContainText('เงินทอน');
+  expect((await ipad.getByTestId('display-cash-amount').boundingBox())!.height).toBeGreaterThanOrEqual(96);
+  await expectBright(ipad, 'display-payment');
   await shoot(ipad, 'display-cash', IPAD_SIZES);
   await dlg.getByRole('button', { name: 'ยืนยันรับเงินสด' }).click();
   await expect(till.getByRole('dialog').filter({ hasText: 'ชำระเงินสำเร็จ!' })).toBeVisible();
@@ -366,6 +397,7 @@ test('cash payment: received and change on the iPad, then thank-you with the cha
   await expect(ipad.getByTestId('display-thanks-change')).toContainText('฿1,754.00');
   // 3,246 baht at 1 point per 100 baht = 32 points, as the server saved them on the bill
   await expect(ipad.getByTestId('display-thanks-points')).toHaveText(`${masked} ได้รับ +32 แต้ม`);
+  await expectBright(ipad, 'display-thanks');
   const thanksAt = Date.now();
   await shoot(ipad, 'display-thanks', IPAD_SIZES);
   // the change stays up for 10 s (owner 2026-12-20), even while the till still shows the paid bill
@@ -383,6 +415,7 @@ test('cash payment: received and change on the iPad, then thank-you with the cha
 test('idle screen with the Bangkok clock and the LINE QR', async () => {
   await expect(mode()).toHaveAttribute('data-mode', 'idle');
   await expect(ipad.getByTestId('display-clock')).toHaveText(/^\d{2}:\d{2}$/);
+  await expectBright(ipad, 'display-idle');
   // the shop's LINE OA "add friend" QR (ตั้งค่า > ข้อมูลร้าน): a phone camera opens exactly that link
   const lineQr = ipad.getByTestId('display-line-qr');
   await expect(lineQr).toBeVisible();

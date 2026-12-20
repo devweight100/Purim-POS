@@ -54,7 +54,7 @@ export function CartView({ snap }: { snap: DisplaySnapshot }) {
 
       <section
         data-testid="display-featured"
-        className="flex min-h-0 min-w-0 flex-col items-center justify-center gap-3 border-t-2 border-slate-200 bg-slate-50 p-5 [grid-area:featured] landscape:border-t-0 landscape:border-l-2 landscape:p-8"
+        className="flex min-h-0 min-w-0 flex-col items-center justify-center gap-3 border-t-2 border-slate-200 bg-sky-50 p-5 [grid-area:featured] landscape:border-t-0 landscape:border-l-2 landscape:p-8"
       >
         {f && (
           <>
@@ -68,7 +68,7 @@ export function CartView({ snap }: { snap: DisplaySnapshot }) {
                 className="min-h-0 w-full flex-1 animate-[display-pop_0.35s_ease-out] rounded-3xl bg-white object-contain"
               />
             ) : (
-              <div data-testid="display-featured-noimage" className="flex min-h-0 w-full flex-1 items-center justify-center rounded-3xl border-4 border-dashed border-slate-200 text-[clamp(20px,2.2vw,28px)] text-slate-400">
+              <div data-testid="display-featured-noimage" className="flex min-h-0 w-full flex-1 items-center justify-center rounded-3xl border-4 border-dashed border-sky-200 bg-white text-[clamp(20px,2.2vw,28px)] text-slate-400">
                 ไม่มีรูปสินค้า
               </div>
             )}
@@ -81,7 +81,7 @@ export function CartView({ snap }: { snap: DisplaySnapshot }) {
 
       <footer
         data-testid="display-total-panel"
-        className="flex min-w-0 flex-wrap items-center justify-between gap-x-8 gap-y-2 border-t-2 border-slate-200 bg-white px-8 py-4 [grid-area:total]"
+        className="flex min-w-0 flex-wrap items-center justify-between gap-x-8 gap-y-2 border-t-4 border-amber-400 bg-amber-50 px-8 py-4 [grid-area:total]"
       >
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-[clamp(18px,1.8vw,24px)] text-slate-600 tabular-nums">
@@ -100,7 +100,7 @@ export function CartView({ snap }: { snap: DisplaySnapshot }) {
         </div>
         <div className="ml-auto flex min-w-0 items-baseline gap-4">
           <span className="text-[clamp(24px,2.8vw,36px)] font-semibold text-slate-600">ยอดรวม</span>
-          <span data-testid="display-total" className="break-all text-[clamp(64px,9vw,128px)] font-bold leading-none tabular-nums text-indigo-700">{baht(snap.total)}</span>
+          <span data-testid="display-total" className="break-all text-[clamp(64px,9vw,128px)] font-bold leading-none tabular-nums text-sky-700">{baht(snap.total)}</span>
         </div>
       </footer>
     </div>

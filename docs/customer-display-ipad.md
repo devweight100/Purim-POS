@@ -138,6 +138,26 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
   colour of the full-size image), then the tape's no-photo box; the total bar spans the bottom under the list, nothing
   overflows at the four iPad sizes.
 
+## Cash screen: only the amount; bright colours from the logo (2026-12-20)
+
+- Owner request: "หน้าตอนรอรับเงินสดให้แสดงแค่ยอดเงินที่จะรับ ขนาดใหญ่ แล้วปรับปรุงใหม่ไม่เอาสีโทนมืด ให้เป็นสีสันแนวเดียวกับโลโก้
+  ชัดเจน สดใส".
+- Cash payment view (`display-cash`): only "ยอดที่ต้องชำระ" and the amount (`display-cash-amount`,
+  `clamp(96px, 15vw, 220px)`) with a green "ชำระด้วยเงินสด" tag. Received / change are no longer shown while paying; the
+  change is on the thank-you screen (10 s, now a large bordered card).
+- Colours: no dark screens. Light gradients (amber-50 / white / sky-50, green-50 on thank-you) with the logo's rainbow
+  stripe (`RainbowBar`: amber-400, sky-500, red-500, green-500) along the top of every screen (also under the cart's
+  store header); amounts in sky-700, thank-you text green-600, QR / bank / change cards white with a sky-400 border, LINE
+  QR green border, cart total bar amber-50 with an amber top border, product photo panel sky-50. Pairing and connecting
+  screens light too; the page / manifest background and theme colour are white, status bar style `default`.
+- The closed screen (shift closed) stays almost black on purpose: it is on all night, and a bright screen in an empty
+  shop wastes power and draws attention. Easy to change if the owner wants it bright too.
+- `globals.css` has `* { border-color: var(--border) }`, which turned every coloured border grey; `.display-screen *`
+  (the customer display layout) reverts it, like `.shop-root *`.
+- Spec 78 checks the payment (QR and cash), thank-you and idle backgrounds are light (luminance ≥ 0.85 for every colour
+  of the gradient), that the rainbow stripe is there and a sky-400 card border really is coloured, and that the cash
+  view shows only the amount.
+
 ## API (`/api/customer-display`)
 
 | Method / path | Auth | Purpose |
