@@ -52,17 +52,23 @@ export interface SnapshotInput {
   pointsEarned?: number | null;
   /** LINE OA add-friend link (idle screen only) */
   lineFriendUrl?: string | null;
+  /**
+   * The thank-you screen just ended and the cart is still the paid bill (or empty): the customer screen goes to idle at
+   * once and never shows the paid items again. Cleared by the next sale's first scan.
+   */
+  afterSale?: boolean;
   /** when the cart became empty (ms), null while it has items */
   emptySinceMs: number | null;
   nowMs: number;
   idleAfterMs?: number;
 }
 
-export function displayModeOf(i: Pick<SnapshotInput, 'shiftOpen' | 'items' | 'paymentPhase' | 'payment' | 'emptySinceMs' | 'nowMs' | 'idleAfterMs'>): DisplaySnapshot['mode'] {
-  // (the publisher ends the thank-you screen after 5 s or at the next customer's first scan)
+export function displayModeOf(i: Pick<SnapshotInput, 'shiftOpen' | 'items' | 'paymentPhase' | 'payment' | 'afterSale' | 'emptySinceMs' | 'nowMs' | 'idleAfterMs'>): DisplaySnapshot['mode'] {
+  // (the publisher ends the thank-you screen after DISPLAY_THANKS_MS or at the next customer's first scan)
   if (i.paymentPhase === 'done') return 'thanks';
   // card / credit / split before a transfer amount have no payment view: stay on the cart
   if (i.paymentPhase === 'paying' && i.payment) return 'payment';
+  if (i.afterSale) return i.shiftOpen ? 'idle' : 'closed';
   if (i.items.length > 0) return 'cart';
   if (!i.shiftOpen) return 'closed';
   if (i.emptySinceMs !== null && i.nowMs - i.emptySinceMs >= (i.idleAfterMs ?? DISPLAY_IDLE_AFTER_MS)) return 'idle';
@@ -72,18 +78,21 @@ export function displayModeOf(i: Pick<SnapshotInput, 'shiftOpen' | 'items' | 'pa
 /** Pure: the full state the customer screen renders. */
 export function buildSnapshot(i: SnapshotInput): DisplaySnapshot {
   const mode = displayModeOf(i);
+  // after a sale the paid bill is not shown again (idle carries no lines and no totals)
+  const items = i.afterSale ? [] : i.items;
+  const totals = i.afterSale ? { total: 0, discount: 0, itemCount: 0 } : i.totals;
   return {
     v: DISPLAY_PROTOCOL_VERSION,
     session: i.session,
     seq: i.seq,
     mode,
     storeName: i.storeName,
-    lines: buildDisplayLines(i.items, i.getLineTotal, i.thumbOf),
-    lineCount: i.items.length,
-    itemCount: i.totals.itemCount,
-    discount: i.totals.discount,
-    total: i.totals.total,
-    member: i.member,
+    lines: buildDisplayLines(items, i.getLineTotal, i.thumbOf),
+    lineCount: items.length,
+    itemCount: totals.itemCount,
+    discount: totals.discount,
+    total: totals.total,
+    member: i.afterSale ? null : i.member,
     // the thank-you screen keeps the cash payment (change); the cart never carries a QR
     payment: mode === 'payment' || mode === 'thanks' ? i.payment : null,
     pointsEarned: mode === 'thanks' && i.member && (i.pointsEarned ?? 0) > 0 ? (i.pointsEarned as number) : null,

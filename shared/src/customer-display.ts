@@ -23,8 +23,11 @@ export const DISPLAY_HEARTBEAT_MS = 60_000;
 export const DISPLAY_STALE_MS = 3 * 60_000;
 /** Empty cart for this long: idle screen. */
 export const DISPLAY_IDLE_AFTER_MS = 30_000;
-/** Thank-you screen after a sale. */
-export const DISPLAY_THANKS_MS = 5_000;
+/**
+ * Thank-you / change screen after a sale (owner 2026-12-20: keep the change up 10 s; the next sale's first scan ends it
+ * at once; afterwards the idle screen, never the bill that was just paid).
+ */
+export const DISPLAY_THANKS_MS = 10_000;
 /** The server pings every open display stream this often. */
 export const DISPLAY_PING_MS = 5_000;
 /** No message (snapshot / ping) for this long: the display treats the stream as dropped (two pings missed + margin). */

@@ -3,7 +3,7 @@
 import type { DisplaySnapshot } from '@shared/customer-display';
 import { baht } from './format';
 
-/** About 5 s after a sale: thank you, the points the member earned, the change for cash. */
+/** 10 s after a sale (DISPLAY_THANKS_MS): thank you, the points the member earned, the change for cash. */
 export function ThanksView({ snap }: { snap: DisplaySnapshot }) {
   const change = snap.payment?.method === 'CASH' && snap.payment.change > 0 ? snap.payment.change : null;
   return (

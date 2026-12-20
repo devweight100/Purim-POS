@@ -4,7 +4,7 @@ import { buildSnapshot, displayModeOf, type SnapshotInput } from '../build-snaps
 import { qrPaymentAmount, toDisplayPayment, usePaymentDisplay } from '../payment-display-store';
 import { displayImageSrc } from '../display-client';
 import { promptPayQr } from '@/lib/promptpay-qr';
-import { parseDisplaySnapshot, DISPLAY_IDLE_AFTER_MS } from '@shared/customer-display';
+import { parseDisplaySnapshot, DISPLAY_IDLE_AFTER_MS, DISPLAY_THANKS_MS } from '@shared/customer-display';
 
 const item = (over: Partial<CartItem> = {}): CartItem => ({
   productId: 'p1', name: 'สว่าน', sku: 'S1', originalPrice: 100, customPrice: null, quantity: 2, unitId: 'u1', unitName: 'ชิ้น',
@@ -47,6 +47,24 @@ describe('buildSnapshot', () => {
     expect(s.lineCount).toBe(2);
     expect(s.payment).toBeNull();
     expect(parseDisplaySnapshot(s)).toEqual(s);
+  });
+});
+
+describe('after the change screen', () => {
+  it('goes to idle at once and never shows the paid bill again', () => {
+    const s = buildSnapshot(input({ afterSale: true, member: { maskedName: 'ก***', points: 1 } }));
+    expect(s.mode).toBe('idle');
+    expect([s.lines, s.lineCount, s.total, s.itemCount, s.member]).toEqual([[], 0, 0, 0, null]);
+    expect(parseDisplaySnapshot(s)).toEqual(s);
+    // shift closed meanwhile: the closed screen
+    expect(displayModeOf(input({ afterSale: true, shiftOpen: false }))).toBe('closed');
+    // without the flag the same cart is a cart
+    expect(displayModeOf(input())).toBe('cart');
+  });
+
+  it('the change screen lasts 10 s', () => {
+    expect(DISPLAY_THANKS_MS).toBe(10_000);
+    expect(displayModeOf(input({ paymentPhase: 'done', afterSale: false }))).toBe('thanks');
   });
 });
 

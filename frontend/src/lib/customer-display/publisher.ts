@@ -85,6 +85,9 @@ function randomSession(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** What a bill holds (product, unit, quantity, price): a rebuilt cart array with the same lines is the same bill. */
+const billKey = (items: CartItem[]) => JSON.stringify(items.map((it) => [it.productId, it.unitId, it.quantity, it.originalPrice]));
+
 /** The snapshot without its sequence number: two equal keys need no new publish (only the heartbeat). */
 const contentKey = (s: DisplaySnapshot) => JSON.stringify({ ...s, seq: 0 });
 
@@ -108,6 +111,8 @@ export function startCustomerDisplay(): () => void {
   let lastSentAt = 0;
   /** the cart as it was when the sale was saved */
   let doneItems: CartItem[] | null = null;
+  /** the paid bill still in the cart after the thank-you screen: shown as idle until the next sale starts */
+  let paidItems: CartItem[] | null = null;
 
   const send = async (snapshot: DisplaySnapshot) => {
     const token = getAuthToken();
@@ -143,12 +148,19 @@ export function startCustomerDisplay(): () => void {
       else doneItems = null;
       const nextCustomer = doneItems !== null && cart.items !== doneItems && cart.items.length > 0;
       if (pay.phase === 'done' && pay.doneAt !== null && (now - pay.doneAt >= DISPLAY_THANKS_MS || nextCustomer)) {
+        // thank-you screen over: idle (not the paid bill) until the next sale; the next customer started: their cart
+        paidItems = nextCustomer ? null : doneItems;
         doneItems = null;
-        // thank-you screen over (or the next customer started): back to normal
         usePaymentDisplay.getState().reset();
         emptySince = cart.items.length ? null : Math.max(emptySince ?? 0, pay.doneAt + DISPLAY_THANKS_MS);
         return; // the store change schedules the next publish
       }
+      // the next sale's first scan (a new, non-empty cart) ends the after-sale idle; an emptied cart keeps it
+      if (paidItems !== null && pay.phase === 'none' && cart.items.length > 0 && billKey(cart.items) !== billKey(paidItems)) paidItems = null;
+      // once the paid bill is cleared, any scan is the next sale (even the very same items)
+      if (paidItems !== null && cart.items.length === 0) paidItems = [];
+      if (pay.phase !== 'none') paidItems = null;
+      const afterSale = paidItems !== null;
       if (cart.items.length > 0) emptySince = null;
       else emptySince ??= now;
       const settings = loadStoreSettings();
@@ -166,6 +178,7 @@ export function startCustomerDisplay(): () => void {
         },
         member: memberOf(cart.customerId, cart.customerName ?? null),
         paymentPhase: pay.phase,
+        afterSale,
         payment: pay.phase === 'none' ? null : pay.payment,
         storeName: settings.storeName || '',
         pointsEarned: pay.pointsEarned,

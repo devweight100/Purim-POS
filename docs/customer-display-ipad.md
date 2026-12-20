@@ -32,7 +32,8 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
   lines (max 200), item count, discount, total, masked member name, payment view. Full snapshots only, so a reconnecting
   iPad is correct at once; `session` + `seq` drop stale ones.
 - **Mode** (`frontend/src/lib/customer-display/build-snapshot.ts`): sale done → thanks; paying → payment; items → cart;
-  no open shift → closed; empty for 30 s → idle. Thanks ends after 5 s or as soon as the cart changes after the sale.
+  no open shift → closed; empty for 30 s → idle. Thanks ends after 10 s (`DISPLAY_THANKS_MS`) or at the next sale's first
+  scan; after it, idle at once (never the paid bill) until the next scan. See the 2026-12-20 change-screen section.
 - **QR amount** = `qrPaymentAmount(total, qrReceived)` (`payment-display-store.ts`), the same helper the cashier's
   PaymentModal QR now uses, so both screens always encode the same PromptPay payload (also when the cashier types a
   different amount on the numpad). Fixed bank QR images are served to the iPad through `bank-qr/:id?t=`.
@@ -87,7 +88,20 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
   (the cashier may have switched accounts).
 - No migration, no setting. Server update only.
 
-## API (`/api/customer-display`)
+## Change screen 10 s, then idle (2026-12-20)
+
+- Owner request: "หน้าจอฝั่งลูกค้าเวลารับเงินรอทอนเงิน ให้ค้างหน้าเงินทอน 10 วิ แต่ถ้ามีการขายต่อให้เด้งไปหน้าแสดงรายการเลย
+  หลังจากหน้าทอนเงินแล้วให้แสดงเป็นจอพักเลยไม่ต้องแสดงรายการสินค้าเดิมที่รับเงินไปแล้ว".
+- `DISPLAY_THANKS_MS` 5 s -> 10 s: the thank-you screen (change for cash, points for a member) stays 10 s after the
+  sale is saved, for every payment method.
+- The next sale's first scan during those 10 s switches to the live cart at once (unchanged rule, now tested).
+- When the 10 s end, the publisher (`frontend/src/lib/customer-display/publisher.ts`) keeps the paid bill as `paidItems`
+  and sends `afterSale`: `displayModeOf` returns idle (closed if the shift closed) and `buildSnapshot` sends no lines, no
+  totals and no member, even while the till still shows the paid bill. A cart with other lines ends it; once the cart has
+  been emptied any scan ends it (also the very same items). Bill compared by product / unit / quantity / price, so a
+  rebuilt cart array of the same bill does not bring it back.
+
+
 
 | Method / path | Auth | Purpose |
 | --- | --- | --- |
@@ -114,7 +128,8 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
   "customer display (iPad)" (7, real SSE reader), frontend vitest `customer-display.test.ts` (12),
   Playwright `78-customer-display.spec.ts` (9: pairing by keyboard, cart, QR equality decoded from both screens and
   after a numpad change, iPad offline -> QR hidden within 5 s and back online, Esc removes the QR, member + cash change +
-  thanks with "+32 แต้ม", idle after 30 s with the LINE QR decoded, reload stays paired, closed, settings LINE link
+  thanks with "+32 แต้ม" held 10 s then idle (not the paid bill), a scan during the change screen shows the new
+  items at once, idle with the LINE QR decoded, reload stays paired, closed, settings LINE link
   field + unpair, tunnel 404). `CUSTOMER_DISPLAY_SHOT_DIR=<dir>` saves screenshots at DSF 2.
 
 ## Known gaps (later rounds)

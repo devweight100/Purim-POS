@@ -296,16 +296,22 @@ test('cash payment: received and change on the iPad, then thank-you with the cha
   await expect(ipad.getByTestId('display-thanks-change')).toContainText('฿1,754.00');
   // 3,246 baht at 1 point per 100 baht = 32 points, as the server saved them on the bill
   await expect(ipad.getByTestId('display-thanks-points')).toHaveText(`${masked} ได้รับ +32 แต้ม`);
+  const thanksAt = Date.now();
   await shoot(ipad, 'display-thanks', IPAD_SIZES);
-  await till.keyboard.press('Escape');
-  // after about 5 s the thank-you screen ends (empty cart: welcome)
-  await expect(mode()).toHaveAttribute('data-mode', 'cart', { timeout: 15_000 });
+  // the change stays up for 10 s (owner 2026-12-20), even while the till still shows the paid bill
+  await ipad.waitForTimeout(Math.max(0, thanksAt + 7_500 - Date.now()));
+  await expect(mode()).toHaveAttribute('data-mode', 'thanks');
+  // then the idle screen at once, never the bill that was just paid (no 30 s wait on the empty cart)
+  await expect(mode()).toHaveAttribute('data-mode', 'idle', { timeout: 6_000 });
   await expect(ipad.getByTestId('display-line')).toHaveCount(0);
+  await till.keyboard.press('Escape');
+  await expect(till.getByRole('dialog').filter({ hasText: 'ชำระเงินสำเร็จ!' })).toBeHidden();
+  await ipad.waitForTimeout(500);
+  await expect(mode()).toHaveAttribute('data-mode', 'idle');
 });
 
-test('no customer for 30 s: idle screen with the Bangkok clock', async () => {
-  test.setTimeout(120_000);
-  await expect(mode()).toHaveAttribute('data-mode', 'idle', { timeout: 60_000 });
+test('idle screen with the Bangkok clock and the LINE QR', async () => {
+  await expect(mode()).toHaveAttribute('data-mode', 'idle');
   await expect(ipad.getByTestId('display-clock')).toHaveText(/^\d{2}:\d{2}$/);
   // the shop's LINE OA "add friend" QR (ตั้งค่า > ข้อมูลร้าน): a phone camera opens exactly that link
   const lineQr = ipad.getByTestId('display-line-qr');
@@ -318,6 +324,29 @@ test('no customer for 30 s: idle screen with the Bangkok clock', async () => {
   await scan(till, P.tape.barcode);
   await expect(mode()).toHaveAttribute('data-mode', 'cart');
   await expect(ipad.getByTestId('display-line')).toHaveCount(1);
+});
+
+test('a new sale during the change screen: the iPad shows the new items at once', async () => {
+  // pay the one line on the till in cash, then scan the next customer's item while the change is still up
+  await expect(ipad.getByTestId('display-line')).toHaveCount(1);
+  await till.getByRole('button', { name: 'ชำระเงิน' }).first().click();
+  const pay = till.getByRole('dialog').filter({ hasText: 'เลือกช่องทางการชำระเงิน' });
+  await pay.getByRole('button', { name: /เงินสด \(Cash\)/ }).click();
+  const dlg = till.getByRole('dialog').last();
+  await dlg.getByRole('button', { name: '฿100', exact: true }).click();
+  await dlg.getByRole('button', { name: 'ยืนยันรับเงินสด' }).click();
+  const done = till.getByRole('dialog').filter({ hasText: 'ชำระเงินสำเร็จ!' });
+  await expect(done).toBeVisible();
+  await expect(mode()).toHaveAttribute('data-mode', 'thanks');
+  await expect(ipad.getByTestId('display-thanks-change')).toContainText('฿75.00');
+  const thanksAt = Date.now();
+  await till.keyboard.press('Escape');
+  await expect(done).toBeHidden();
+  await scan(till, P.drill.barcode);
+  await expect(mode()).toHaveAttribute('data-mode', 'cart');
+  expect(Date.now() - thanksAt, 'the new sale replaced the change screen before its 10 s').toBeLessThan(10_000);
+  await expect(ipad.getByTestId('display-line')).toHaveCount(1);
+  await expect(ipad.getByTestId('display-line').first()).toContainText(P.drill.name);
 });
 
 test('a reloaded iPad stays paired and gets the live state at once', async () => {

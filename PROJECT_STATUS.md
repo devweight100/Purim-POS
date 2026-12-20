@@ -692,6 +692,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Additive migration `20261231000000_customer_display_devices`. Server update only, no desktop change. Thai iPad guide `Installer/Server/คู่มือ-จอลูกค้า-iPad.txt` (Add to Home Screen, Auto-Lock never, Guided Access, Focus).
 - Verified: backend tsc + jest 297 + e2e 211 passed / 9 skipped (fresh DB); `prisma migrate diff` empty; frontend tsc + eslint 0 errors + vitest 636 (incl. shared) + next build + Playwright full suite 277 passed / 4 skipped on a fresh DB (new 78). Before / after screenshots at 1366x768, 1920x1080, 1093x614 (DSF 2) plus iPad sizes in the session scratchpad `shots/`.
 
+## 2026-12-20 iPad customer display: change screen 10 s, then idle (docs/customer-display-ipad.md)
+
+- Owner request: keep the change screen 10 s; a new sale switches straight to the item list; after the change screen show the idle screen, not the paid items.
+- `DISPLAY_THANKS_MS` 5 s -> 10 s (all payment methods). After it, the publisher sends `afterSale` -> idle with no lines / totals / member until the next sale's first scan (was: back to the cart, which could still show the paid bill, and idle only after 30 s).
+- No migration. Server update only, no desktop change.
+- Verified: shared tsc; backend tsc + jest 313; frontend tsc + eslint 0 errors + vitest 656 + next build; Playwright spec 78 10/10 on a fresh DB (change still up at 7.5 s while the till shows the paid bill, then idle with 0 lines; new test: a scan during the change screen shows the new item at once). Full Playwright suite not rerun (only 78 changed).
+
 ## 2026-12-20 iPad customer display: bank account without a QR shows its number (docs/customer-display-ipad.md)
 
 - Owner request: on the customer payment screen, a bank account with no QR code shows the bank and account number.
