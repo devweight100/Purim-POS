@@ -68,7 +68,7 @@ describe('customer display snapshot validation', () => {
 
   it('accepts PromptPay QR payment with a real payload, rejects a bad payload or outside QR image', () => {
     const payload = buildPromptPayPayload('MOBILE', '0812345678', 190);
-    const qr = { method: 'QR', amount: 190, qrPayload: payload, qrImageUrl: null, accountName: 'ร้านภูริม' };
+    const qr = { method: 'QR', amount: 190, qrPayload: payload, qrImageUrl: null, accountName: 'ร้านภูริม', bankName: null, accountNumber: null };
     expect(parseDisplaySnapshot({ ...base(), mode: 'payment', payment: qr })?.payment).toEqual(qr);
     expect(parseDisplaySnapshot({ ...base(), mode: 'payment', payment: { ...qr, qrPayload: '<script>alert(1)</script>xxxxxxxx' } })).toBeNull();
     expect(parseDisplaySnapshot({ ...base(), mode: 'payment', payment: { ...qr, qrPayload: null, qrImageUrl: 'http://x/qr.png' } })).toBeNull();
@@ -79,9 +79,25 @@ describe('customer display snapshot validation', () => {
     const cash = { method: 'CASH', total: 190, received: 200, change: 10 };
     expect(parseDisplaySnapshot({ ...base(), mode: 'payment', payment: cash })?.payment).toEqual(cash);
     expect(parseDisplaySnapshot({ ...base(), mode: 'payment', payment: { ...cash, change: -1 } })).toBeNull();
-    const split = { method: 'SPLIT', total: 190, cash: 90, qrAmount: 100, qrPayload: null, qrImageUrl: null, accountName: '' };
+    const split = { method: 'SPLIT', total: 190, cash: 90, qrAmount: 100, qrPayload: null, qrImageUrl: null, accountName: '', bankName: null, accountNumber: null };
     expect(parseDisplaySnapshot({ ...base(), mode: 'payment', payment: split })?.payment).toEqual(split);
     expect(parseDisplaySnapshot({ ...base(), payment: { method: 'CARD' } })).toBeNull();
+  });
+
+  it('account without any QR: bank name and account number as text; dropped when a QR exists or the number is junk', () => {
+    const plain = { method: 'QR', amount: 190, qrPayload: null, qrImageUrl: null, accountName: 'บจก. ปุริม', bankName: 'ธนาคารไทยพาณิชย์', accountNumber: '555-2-22222-2' };
+    expect(parseDisplaySnapshot({ ...base(), mode: 'payment', payment: plain })?.payment).toEqual(plain);
+    const split = { method: 'SPLIT', total: 190, cash: 90, qrAmount: 100, qrPayload: null, qrImageUrl: null, accountName: '', bankName: 'กสิกรไทย', accountNumber: '123 4 56789 0' };
+    expect(parseDisplaySnapshot({ ...base(), mode: 'payment', payment: split })?.payment).toEqual(split);
+    // older POS without the fields still parses
+    const { bankName: _b, accountNumber: _n, ...old } = plain;
+    expect(parseDisplaySnapshot({ ...base(), mode: 'payment', payment: old })?.payment).toMatchObject({ bankName: null, accountNumber: null });
+    // a QR wins: the text fields are not passed on
+    expect(parseDisplaySnapshot({ ...base(), mode: 'payment', payment: { ...plain, qrImageUrl: '/api/bank-accounts/1/qr' } })?.payment).toMatchObject({ bankName: null, accountNumber: null });
+    // not a number: dropped (and the bank name with it), the payment still parses
+    for (const junk of ['<b>1234</b>', 'abc', '12', 42]) {
+      expect([junk, parseDisplaySnapshot({ ...base(), mode: 'payment', payment: { ...plain, accountNumber: junk } })?.payment]).toEqual([junk, expect.objectContaining({ bankName: null, accountNumber: null })]);
+    }
   });
 
   it('member must have a name; points may be null', () => {

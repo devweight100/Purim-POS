@@ -692,6 +692,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Additive migration `20261231000000_customer_display_devices`. Server update only, no desktop change. Thai iPad guide `Installer/Server/คู่มือ-จอลูกค้า-iPad.txt` (Add to Home Screen, Auto-Lock never, Guided Access, Focus).
 - Verified: backend tsc + jest 297 + e2e 211 passed / 9 skipped (fresh DB); `prisma migrate diff` empty; frontend tsc + eslint 0 errors + vitest 636 (incl. shared) + next build + Playwright full suite 277 passed / 4 skipped on a fresh DB (new 78). Before / after screenshots at 1366x768, 1920x1080, 1093x614 (DSF 2) plus iPad sizes in the session scratchpad `shots/`.
 
+## 2026-12-20 iPad customer display: bank account without a QR shows its number (docs/customer-display-ipad.md)
+
+- Owner request: on the customer payment screen, a bank account with no QR code shows the bank and account number.
+- An account with no PromptPay ID and no QR picture: the iPad shows "โอนเข้าบัญชี" + bank name + account number (large) + account name next to the amount, instead of "กรุณาสแกน QR ที่จอพนักงาน". Data from หลังบ้าน > การเงิน > บัญชีธนาคาร & QR Code (`/accounts`). Optional snapshot fields `bankName`, `accountNumber` (protocol v1), validated in `shared/src/customer-display.ts`.
+- No migration. Server update only, no desktop change.
+- Verified: shared tsc; backend tsc + jest 313 + e2e 214 passed / 9 skipped (fresh DB; the relay test's exact payment fixture gained the two null fields); frontend tsc + eslint 0 errors + vitest 654 + next build; Playwright spec 78 9/9 on a fresh DB (new step: pick a no-QR account, the iPad shows bank / number / name, back to PromptPay shows the QR). Full Playwright suite not rerun (only 78 changed).
+
 ## 2026-12-19 iPad customer display round 2: LINE QR, points earned, QR hidden on a drop (docs/customer-display-ipad.md)
 
 - Owner request: finish the three gaps of phase 1 on the same branch.

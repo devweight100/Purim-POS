@@ -48,8 +48,20 @@ export type DisplayMember = null | { maskedName: string; points: number | null }
 export type DisplayPayment =
   | null
   | { method: 'CASH'; total: number; received: number; change: number }
-  | { method: 'QR'; amount: number; qrPayload: string | null; qrImageUrl: string | null; accountName: string }
-  | { method: 'SPLIT'; total: number; cash: number; qrAmount: number; qrPayload: string | null; qrImageUrl: string | null; accountName: string };
+  | ({ method: 'QR'; amount: number } & TransferTarget)
+  | ({ method: 'SPLIT'; total: number; cash: number; qrAmount: number } & TransferTarget);
+
+/**
+ * Where the customer transfers to. bankName / accountNumber are filled only when the account has no QR at all (no
+ * PromptPay ID, no QR picture): the customer screen then shows the bank and account number as text instead.
+ */
+export interface TransferTarget {
+  qrPayload: string | null;
+  qrImageUrl: string | null;
+  accountName: string;
+  bankName: string | null;
+  accountNumber: string | null;
+}
 
 export interface DisplaySnapshot {
   v: 1;
@@ -182,14 +194,19 @@ function parsePayment(raw: unknown): DisplayPayment | undefined {
     const image = imageOrNull(r.qrImageUrl);
     if (payload === undefined || image === undefined) return undefined;
     const accountName = text(r.accountName, 120) ?? '';
+    // added later (optional): text bank details, only for an account without any QR
+    const noQr = payload === null && image === null;
+    const accountNumber = noQr && typeof r.accountNumber === 'string' && /^[0-9][0-9 -]{2,28}[0-9]$/.test(r.accountNumber.trim()) ? r.accountNumber.trim() : null;
+    const bankName = accountNumber ? (text(r.bankName, 80) || null) : null;
+    const target = { qrPayload: payload, qrImageUrl: image, accountName, bankName, accountNumber };
     if (r.method === 'QR') {
       const amount = money('amount');
       if (amount === null) return undefined;
-      return { method: 'QR', amount, qrPayload: payload, qrImageUrl: image, accountName };
+      return { method: 'QR', amount, ...target };
     }
     const total = money('total'), cash = money('cash'), qrAmount = money('qrAmount');
     if (total === null || cash === null || qrAmount === null) return undefined;
-    return { method: 'SPLIT', total, cash, qrAmount, qrPayload: payload, qrImageUrl: image, accountName };
+    return { method: 'SPLIT', total, cash, qrAmount, ...target };
   }
   return undefined;
 }

@@ -20,10 +20,19 @@ function Row({ label, value, strong, testId }: { label: string; value: string; s
 function TransferView({ p, token, qrHidden }: { p: Transfer; token: string | null; qrHidden: boolean }) {
   const amount = p.method === 'QR' ? p.amount : p.qrAmount;
   const hasQr = Boolean(p.qrPayload || p.qrImageUrl);
+  const bankText = !hasQr && Boolean(p.accountNumber) && !qrHidden;
   return (
     <div className="grid h-full w-full grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-6 p-8 landscape:grid-cols-[minmax(0,46%)_minmax(0,1fr)] landscape:grid-rows-1 landscape:gap-10">
       <div className="flex min-h-0 min-w-0 flex-col items-center justify-center gap-4">
-        {hasQr && !qrHidden ? (
+        {bankText ? (
+          // the account has no QR at all: show where to transfer as text (bank, number, name)
+          <div data-testid="display-bank-text" className="flex w-full max-w-[min(100%,72vh)] flex-col gap-3 rounded-3xl bg-white p-8 text-slate-900">
+            <div className="text-[clamp(20px,2.2vw,28px)] text-slate-500">โอนเข้าบัญชี</div>
+            {p.bankName && <div data-testid="display-bank-name" className="break-words text-[clamp(26px,3vw,40px)] font-bold">{p.bankName}</div>}
+            <div data-testid="display-account-number" className="break-all font-bold leading-tight tracking-wide tabular-nums text-[clamp(40px,5.2vw,72px)]">{p.accountNumber}</div>
+            {p.accountName && <div className="break-words text-[clamp(22px,2.4vw,30px)]">{p.accountName}</div>}
+          </div>
+        ) : hasQr && !qrHidden ? (
           <>
             <QrCode payload={p.qrPayload} imageUrl={p.qrImageUrl} token={token} className="aspect-square w-full max-w-[min(100%,62vh)] rounded-3xl p-4" />
             <div className="text-[clamp(20px,2.2vw,28px)] text-slate-300">{p.qrPayload ? 'สแกนจ่ายด้วยแอปธนาคาร (พร้อมเพย์)' : 'สแกนแล้วใส่ยอดตามที่แสดง'}</div>
@@ -48,7 +57,7 @@ function TransferView({ p, token, qrHidden }: { p: Transfer; token: string | nul
             <div data-testid="display-qr-amount" className={`${amountClass} text-[clamp(56px,7.5vw,104px)]`}>{baht(amount)}</div>
           </>
         )}
-        {p.accountName && <div className="break-words text-[clamp(20px,2.2vw,28px)] text-slate-300">ชื่อบัญชี: {p.accountName}</div>}
+        {p.accountName && !bankText && <div className="break-words text-[clamp(20px,2.2vw,28px)] text-slate-300">ชื่อบัญชี: {p.accountName}</div>}
       </div>
     </div>
   );

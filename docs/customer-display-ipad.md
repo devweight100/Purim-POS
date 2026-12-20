@@ -72,6 +72,21 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
 - Snapshot fields `pointsEarned` and `lineFriendUrl` are optional on input (protocol stays v1; a POS page from the first
   round still publishes fine).
 
+## Bank account without a QR (2026-12-20)
+
+- Owner request: "หน้าจ่ายเงินของลูกค้าถ้าเป็นบัญชีธนาคารที่ไม่มีคิวอาร์โค้ดให้แสดงเป็นตัวเลขที่บัญชี ธนาคาร".
+- When the account the cashier picked has neither a PromptPay ID nor a QR picture, the QR / SPLIT payment snapshot
+  carries `bankName` and `accountNumber` (`TransferTarget` in `shared/src/customer-display.ts`). The iPad then shows a
+  white card "โอนเข้าบัญชี" with the bank name, the account number (large) and the account name, next to the amount,
+  instead of "กรุณาสแกน QR ที่จอพนักงาน". Test ids `display-bank-text`, `display-bank-name`, `display-account-number`.
+- Data comes from the bank account record: หลังบ้าน > การเงิน > บัญชีธนาคาร & QR Code (`/accounts`): fields ธนาคาร
+  (`bankName`), ชื่อบัญชี (`accountName`), เลขที่บัญชี (`accountNumber`). Filled by `qrFor` in
+  `frontend/src/lib/customer-display/payment-display-store.ts` only when there is no QR (a QR always wins).
+- The parser keeps the number only if it is digits with spaces / dashes (4–30 chars) and drops both fields when a QR
+  is present; both are optional on input (protocol stays v1). When the iPad is offline the card is hidden like the QR
+  (the cashier may have switched accounts).
+- No migration, no setting. Server update only.
+
 ## API (`/api/customer-display`)
 
 | Method / path | Auth | Purpose |

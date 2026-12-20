@@ -6074,7 +6074,7 @@ d('store flow (e2e)', () => {
         // another till's snapshot never reaches this display
         await api('post', '/customer-display/publish', C, { terminalId: 'e2e-other-till', snapshot: snapshot(50, { total: 999 }) }).expect(200);
 
-        const pay = { method: 'QR', amount: 300, qrPayload: '00020101021229370016A000000677010111011300668123456785802TH530376454063000.006304ABCD', qrImageUrl: null, accountName: 'ร้าน E2E' };
+        const pay = { method: 'QR', amount: 300, qrPayload: '00020101021229370016A000000677010111011300668123456785802TH530376454063000.006304ABCD', qrImageUrl: null, accountName: 'ร้าน E2E', bankName: null, accountNumber: null };
         await api('post', '/customer-display/publish', C, { terminalId: TERMINAL, snapshot: snapshot(4, { mode: 'payment', payment: pay }) }).expect(200);
         expect((await s.waitFor((e) => e.type === 'snapshot' && e.data.seq === 4)).data.payment).toEqual(pay);
         expect(s.events.some((e) => e.type === 'snapshot' && e.data.total === 999)).toBe(false);

@@ -34,6 +34,9 @@ const SHOT_DIR = process.env.CUSTOMER_DISPLAY_SHOT_DIR;
 
 let adminToken = '';
 let bankNumber = '';
+// an account with no PromptPay ID and no QR picture: the iPad shows its bank and number as text
+const PLAIN_BANK = { bankName: 'ธนาคารจอลูกค้า E2E', accountName: 'บจก. ปุริม ไม่มีคิวอาร์', accountNumber: '987-6-54321-0' };
+let plainBankId = '';
 let savedLineUrl: string | null = null;
 const LINE_URL = 'https://lin.ee/PurimE2E';
 const MEMBER = { name: `สมาชิกจอลูกค้า ทดสอบ${TAG}`, phone: `08${String(Date.now()).slice(-8)}` };
@@ -103,6 +106,7 @@ test.beforeAll(async ({ browser }) => {
   const bank = banks.find((b) => b.isDefault) ?? banks[0];
   bankNumber = bank.accountNumber;
   await api('PATCH', `/bank-accounts/${bank.id}`, adminToken, { promptpayType: 'MOBILE', promptpayId: '0812345678' });
+  plainBankId = (await api<{ id: string }>('POST', '/bank-accounts', adminToken, PLAIN_BANK)).id;
   // the shop's LINE OA link (idle screen QR), set before the till loads its settings; restored afterwards
   savedLineUrl = (await api<{ lineFriendUrl?: string | null }>('GET', '/settings', adminToken)).lineFriendUrl ?? null;
   await api('PATCH', '/settings', adminToken, { lineFriendUrl: LINE_URL });
@@ -117,6 +121,7 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   if (adminToken) await api('PATCH', '/settings', adminToken, { lineFriendUrl: savedLineUrl ?? '' }).catch(() => undefined);
+  if (adminToken && plainBankId) await api('DELETE', `/bank-accounts/${plainBankId}`, adminToken).catch(() => undefined);
   await ipadCtx?.close();
   await tillCtx?.close();
 });
@@ -237,6 +242,23 @@ test('QR payment: the iPad shows the SAME PromptPay QR as the cashier, follows t
   await expect(ipadQr).toBeVisible({ timeout: 15_000 });
   await expect(ipad.getByTestId('display-status')).toHaveAttribute('data-live', 'true');
   expect(await decodeSvg(ipad, ipadQr)).toBe(await cashierQr.getAttribute('data-payload'));
+
+  // the cashier picks an account with no QR at all: the iPad shows the bank, the account number and the name as text
+  await choice.getByRole('radio', { name: new RegExp(PLAIN_BANK.accountNumber) }).click();
+  await expect(dlg).toContainText(PLAIN_BANK.accountNumber);
+  const bankText = ipad.getByTestId('display-bank-text');
+  await expect(bankText).toBeVisible();
+  await expect(ipad.getByTestId('display-bank-name')).toHaveText(PLAIN_BANK.bankName);
+  await expect(ipad.getByTestId('display-account-number')).toHaveText(PLAIN_BANK.accountNumber);
+  await expect(bankText).toContainText(PLAIN_BANK.accountName);
+  await expect(ipad.getByTestId('display-qr')).toHaveCount(0);
+  await expect(ipad.getByTestId('display-qr-hidden')).toHaveCount(0);
+  await expect(ipad.getByTestId('display-qr-amount')).toHaveText('฿3,000.00');
+  await shoot(ipad, 'display-bank-text', IPAD_SIZES);
+  // back to the PromptPay account: the QR returns
+  await choice.getByRole('radio', { name: new RegExp(bankNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).click();
+  await expect(ipadQr).toBeVisible();
+  await expect(bankText).toHaveCount(0);
 
   // back to the method list: the QR leaves the iPad at once
   await till.keyboard.press('Escape');

@@ -4,6 +4,8 @@ import type { DisplayPayment } from '@shared/customer-display';
 
 export interface DisplayBank {
   id?: string;
+  bankName?: string;
+  accountNumber?: string;
   accountName?: string;
   promptpayType?: string | null;
   promptpayId?: string | null;
@@ -24,11 +26,16 @@ function qrFor(bank: DisplayBank | null, amount: number) {
   const payload = pp ? (promptPayQr(pp.type, pp.id, amount)?.payload ?? null) : null;
   // the account's fixed QR picture is stored inline (data URL): the display loads it by account id with its own token
   const image = bank?.id && bank.qrImageUrl && /^[0-9a-f-]{36}$/i.test(bank.id) ? `/api/customer-display/bank-qr/${bank.id}` : null;
+  const qrImageUrl = payload ? null : image;
+  // no QR at all (no PromptPay ID, no picture): the customer screen shows the bank and account number as text
+  const noQr = !payload && !qrImageUrl;
   return {
     qrPayload: payload,
     // the uploaded image is only the fallback when no payload can be generated
-    qrImageUrl: payload ? null : image,
+    qrImageUrl,
     accountName: bank?.accountName ?? '',
+    bankName: noQr && bank?.accountNumber ? (bank.bankName || null) : null,
+    accountNumber: noQr ? (bank?.accountNumber?.trim() || null) : null,
   };
 }
 

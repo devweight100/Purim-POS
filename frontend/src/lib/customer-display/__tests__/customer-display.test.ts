@@ -41,7 +41,7 @@ describe('buildSnapshot', () => {
     const s = buildSnapshot(input({
       items: [item(), item({ productId: 'p2', name: 'ดอกสว่าน', quantity: 1, originalPrice: 45 })],
       paymentPhase: 'none',
-      payment: { method: 'QR', amount: 1, qrPayload: null, qrImageUrl: null, accountName: '' },
+      payment: { method: 'QR', amount: 1, qrPayload: null, qrImageUrl: null, accountName: '', bankName: null, accountNumber: null },
     }));
     expect(s.lines.map((l) => l.name)).toEqual(['ดอกสว่าน', 'สว่าน']);
     expect(s.lineCount).toBe(2);
@@ -90,6 +90,17 @@ describe('toDisplayPayment', () => {
     const p = toDisplayPayment({ method: 'QR', total: 100, cashReceived: 0, qrReceived: 0, bank: { ...bank, promptpayType: null, promptpayId: null } });
     expect(p).toMatchObject({ qrPayload: null, qrImageUrl: `/api/customer-display/bank-qr/${bank.id}` });
     expect(toDisplayPayment({ method: 'QR', total: 100, cashReceived: 0, qrReceived: 0, bank: null })).toMatchObject({ qrPayload: null, qrImageUrl: null });
+  });
+
+  it('account with no QR at all: bank name and account number go to the customer screen as text', () => {
+    const plain = { id: bank.id, bankName: 'ธนาคารไทยพาณิชย์', accountName: 'บจก. ปุริม', accountNumber: ' 555-2-22222-2 ', promptpayType: null, promptpayId: null, qrImageUrl: null };
+    const p = toDisplayPayment({ method: 'QR', total: 100, cashReceived: 0, qrReceived: 0, bank: plain });
+    expect(p).toMatchObject({ qrPayload: null, qrImageUrl: null, bankName: 'ธนาคารไทยพาณิชย์', accountNumber: '555-2-22222-2', accountName: 'บจก. ปุริม' });
+    expect(parseDisplaySnapshot({ ...buildSnapshot(input({ paymentPhase: 'paying', payment: p })) })?.payment).toEqual(p);
+    expect(toDisplayPayment({ method: 'SPLIT', total: 190, cashReceived: 90, qrReceived: 100, bank: plain })).toMatchObject({ accountNumber: '555-2-22222-2' });
+    // PromptPay or a QR picture: the QR is shown, so no text bank details
+    expect(toDisplayPayment({ method: 'QR', total: 100, cashReceived: 0, qrReceived: 0, bank: { ...bank, bankName: 'กสิกรไทย', accountNumber: '111-1-11111-1' } })).toMatchObject({ bankName: null, accountNumber: null });
+    expect(toDisplayPayment({ method: 'QR', total: 100, cashReceived: 0, qrReceived: 0, bank: { ...plain, qrImageUrl: 'data:image/png;base64,AAAA' } })).toMatchObject({ bankName: null, accountNumber: null });
   });
 
   it('cash change, split cash part, card / zero total -> no payment view', () => {
