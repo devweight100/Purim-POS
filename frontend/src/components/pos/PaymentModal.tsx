@@ -44,6 +44,7 @@ import { markPaymentOpen, registerSaleSuccessFinisher } from '@/lib/pos/scan-bur
 import { useEnterSubmit } from '@/lib/keyboard/enter-submit';
 import { getTerminalId } from '@/lib/terminal-id';
 import type { OrderPayment } from '@/lib/types';
+import { variantPicksNote } from '@shared/variant-picks';
 
 type Step = 'METHOD' | 'PROCESS' | 'SUCCESS';
 type Method = 'CASH' | 'QR' | 'CARD' | 'SPLIT' | 'CREDIT';
@@ -166,6 +167,7 @@ export function PaymentModal({
         unitPrice: it.unitPrice,
         discountAmount: it.discountAmount,
         discountNote: it.discountNote,
+        variantNote: it.variantNote,
         lineTotal: it.lineTotal,
       })),
       subtotal: receipt.subtotal,
@@ -490,6 +492,8 @@ export function PaymentModal({
             ...(i.discountType === 'baht' || i.discountType === 'percent' ? { discountType: i.discountType, discountValue: i.discountValue } : {}),
             isClaimReplacement: (i.claimQuantity || 0) > 0,
             claimQuantity: i.claimQuantity || 0,
+            // colour / pattern picks (docs/product-variant-options.md); the server checks them against the product
+            ...(i.variantPicks?.length ? { variantPicks: i.variantPicks } : {}),
           };
         }),
         payments,
@@ -687,6 +691,7 @@ export function PaymentModal({
             claimQuantity: i.claimQuantity,
             claimDefectReason: i.claimDefectReason,
             itemNote: i.itemNote,
+            variantNote: i.variantPicks?.length ? variantPicksNote(i.variantPicks, i.quantity) : undefined,
           };
         }),
         subtotal: cart.getSubtotal(),

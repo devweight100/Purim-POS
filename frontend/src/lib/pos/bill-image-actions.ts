@@ -77,7 +77,8 @@ export function orderToBillNote(order: ApiOrderLike): DeliveryNoteData {
     discount: round2(i.discountAmount || 0),
     discountNote: i.discountNote,
     lineTotal: i.lineTotal,
-    note: i.itemNote,
+    // colour / pattern picks first, then the cashier's note (docs/product-variant-options.md)
+    note: [i.variantNote ? `สี/ลาย: ${i.variantNote}` : '', i.itemNote || ''].filter(Boolean).join(' · ') || undefined,
   }));
   const fees = items.filter(isFee);
   return {

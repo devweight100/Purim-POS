@@ -7,6 +7,7 @@ import { qtyStep, useAllowDecimalQty } from "@/lib/qty";
 import { getLowStockThreshold } from "@/lib/store-settings-storage";
 import type { CategoryOption, ProductForm, UpdateForm } from "../types";
 import { FormSection } from "./FormSection";
+import { VariantOptionsField } from "./VariantOptionsField";
 import { SearchableSelect } from "@/components/common/SearchableSelect";
 
 /**
@@ -73,10 +74,8 @@ export function ProductDetailsSection({ form, updateForm, categories, onCreateCa
           <label className="text-sm font-medium text-slate-700">ขนาด</label>
           <Input value={form.size} onChange={e => updateForm("size", e.target.value)} className="border-slate-300" />
         </div>
-        <div className="space-y-1.5">
-          <label className="text-sm font-medium text-slate-700">สี</label>
-          <Input value={form.color} onChange={e => updateForm("color", e.target.value)} className="border-slate-300" />
-        </div>
+        {/* was a single "สี" box that the server never saved; replaced by the colour / pattern options */}
+        <VariantOptionsField value={form.variantOptions} onChange={(v) => updateForm("variantOptions", v)} />
         <div className="space-y-1.5 sm:col-span-2">
           <label htmlFor="product-form-manufacturer" className="text-sm font-medium text-slate-700">ชื่อผู้ผลิต <span className="font-normal text-slate-400">(ไม่บังคับ)</span></label>
           <Input id="product-form-manufacturer" maxLength={NAME_LIMITS.manufacturerName} value={form.manufacturerName} onChange={e => updateForm("manufacturerName", e.target.value)} placeholder="เช่น ชื่อบนกล่อง / ชื่อจากโรงงาน" className="border-slate-300" />

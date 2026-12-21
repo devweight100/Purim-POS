@@ -373,3 +373,53 @@ describe('validateDiscount / sanitizePersistedCart', () => {
     expect(storedLineDiscount({ quantity: 3, discountType: 'percent', discountValue: 10 })).toEqual({ discountType: 'percent', discountValue: 10 });
   });
 });
+
+describe('colour / pattern picks (docs/product-variant-options.md)', () => {
+  const toy = product({ id: 't', price: 20, variantOptions: ['แดง', 'น้ำเงิน', 'เขียว'] });
+
+  it('picks are kept on the line, cleaned, and follow more scans', () => {
+    useProductStore.setState({ products: [toy] });
+    cart().addItem(toy);
+    cart().addItem(toy);
+    cart().addItem(toy);
+    const unitId = cart().items[0].unitId;
+    cart().setItemVariantPicks('t', unitId, [{ name: 'น้ำเงิน', qty: 1 }, { name: 'แดง', qty: 5 }, { name: 'ม่วง', qty: 1 }]);
+    // never more than the line; the product's order
+    expect(cart().items[0].variantPicks).toEqual([{ name: 'แดง', qty: 3 }]);
+    cart().setItemVariantPicks('t', unitId, [{ name: 'แดง', qty: 1 }, { name: 'เขียว', qty: 1 }]);
+    cart().addItem(toy); // a 4th piece: mixed
+    expect(cart().items).toHaveLength(1);
+    expect(cart().items[0]).toMatchObject({ quantity: 4, variantPicks: [{ name: 'แดง', qty: 1 }, { name: 'เขียว', qty: 1 }] });
+  });
+
+  it('a lower quantity cuts the last picks; none left = mixed', () => {
+    useProductStore.setState({ products: [toy] });
+    cart().addItem(toy);
+    const unitId = cart().items[0].unitId;
+    cart().updateQuantity('t', 5, unitId);
+    cart().setItemVariantPicks('t', unitId, [{ name: 'แดง', qty: 2 }, { name: 'น้ำเงิน', qty: 2 }]);
+    cart().updateQuantity('t', 3, unitId);
+    expect(cart().items[0].variantPicks).toEqual([{ name: 'แดง', qty: 2 }, { name: 'น้ำเงิน', qty: 1 }]);
+    cart().setItemVariantPicks('t', unitId, []);
+    expect(cart().items[0].variantPicks).toBeUndefined();
+  });
+
+  it('a product with a pack unit: picked pieces are not rolled into packs (the picks would be lost)', () => {
+    const boxed = product({
+      id: 'k',
+      price: 10,
+      variantOptions: ['แดง', 'ฟ้า'],
+      units: [
+        { id: 'u-k-base', unitName: 'ชิ้น', factor: 1, price: 10, barcode: '' },
+        { id: 'u-k-box', unitName: 'กล่อง', factor: 6, price: 55, barcode: '' },
+      ],
+    });
+    useProductStore.setState({ products: [boxed] });
+    const items = calculateSmartRollupAndPricing([line({ productId: 'k', unitId: 'u-k-base', quantity: 7, variantPicks: [{ name: 'แดง', qty: 3 }] })]);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ unitName: 'ชิ้น', quantity: 7, variantPicks: [{ name: 'แดง', qty: 3 }] });
+    // without picks the same quantity rolls up as before
+    const plain = calculateSmartRollupAndPricing([line({ productId: 'k', unitId: 'u-k-base', quantity: 7 })]);
+    expect(plain.map((i) => [i.unitName, i.quantity])).toEqual([['กล่อง', 1], ['ชิ้น', 1]]);
+  });
+});

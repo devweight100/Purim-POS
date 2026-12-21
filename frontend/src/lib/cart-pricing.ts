@@ -3,6 +3,7 @@ import { CartItem, ProductUnit } from './types';
 import { useProductStore } from './store/product-store';
 import { packCandidates, pickLevelPrice, type LevelCandidates, type PriceLevel } from '@shared/price-level';
 import { posUnitTable } from './pos/price-level';
+import { normalizeVariantPicks } from '@shared/variant-picks';
 import type { Product } from './types';
 
 /** The catalogue product of a cart line (by id, or SKU for old lines). */
@@ -73,6 +74,14 @@ export function getProductWholesaleSteps(productId: string): WholesaleStepConfig
 
 // ─── Smart Rollup & Pricing Optimizer ───────────────────────────────────
 
+/** A line's picks never add up to more than the line (a quantity lowered after picking cuts the last picks). */
+function clampPicks(item: CartItem): CartItem {
+  if (!item.variantPicks?.length) return item;
+  const names = item.variantPicks.map((p) => p.name);
+  const picks = normalizeVariantPicks(item.variantPicks, names, item.quantity);
+  return picks.length ? (picks.length === item.variantPicks.length && picks.every((p, k) => p.qty === item.variantPicks![k].qty) ? item : { ...item, variantPicks: picks }) : { ...item, variantPicks: undefined };
+}
+
 /** A line whose price the level rule must not touch: manual price, agreed online-order price. */
 const keepsOwnPrice = (item: CartItem) => item.customPrice !== null || item.fixedPrice === true;
 
@@ -123,6 +132,8 @@ export function calculateSmartRollupAndPricing(items: CartItem[], level: PriceLe
     const totalBaseQty = addQty(...group.map((i) => mulQty(i.quantity, i.conversionFactor || 1)));
 
     if (totalBaseQty <= 0) continue;
+    // colour / pattern picks of this product's lines (in each line's unit), docs/product-variant-options.md
+    const picked = group.filter((i) => i.variantPicks && i.variantPicks.length > 0);
 
     const product = findStoreProduct(productId);
     const wholesaleSteps = getProductWholesaleSteps(productId);
@@ -181,6 +192,16 @@ export function calculateSmartRollupAndPricing(items: CartItem[], level: PriceLe
       }
     }
 
+    // Picks are counted in the line's unit: the group may roll up only into ONE base-unit line (the picks move onto
+    // it). Rolling into packs would lose what was picked, so then the lines keep their own quantity / unit.
+    if (picked.length > 0 && !(rolledUpList.length === 1 && rolledUpList[0].factor === 1 && group.every((i) => (i.conversionFactor || 1) === 1))) {
+      group.forEach((item, k) => placed.push({ at: groupPlace[productId], sub: placed.length + 1 + k, item: repriceLine(item, level) }));
+      continue;
+    }
+    const mergedPicks = picked.length
+      ? normalizeVariantPicks(picked.flatMap((i) => i.variantPicks!), product?.variantOptions ?? Array.from(new Set(picked.flatMap((i) => i.variantPicks!.map((p) => p.name)))), totalBaseQty)
+      : [];
+
     // Convert rolledUpList into CartItems
     for (const r of rolledUpList) {
       const lineBaseQty = mulQty(r.qty, r.factor);
@@ -217,6 +238,7 @@ export function calculateSmartRollupAndPricing(items: CartItem[], level: PriceLe
         isWholesaleApplied,
         pricingNote,
         itemNote: firstItem.itemNote,
+        ...(mergedPicks.length ? { variantPicks: mergedPicks } : {}),
         levelPrices: r.candidates,
         priceLevel: pick ? pick.level : undefined,
         ...(firstItem.isBundle ? { isBundle: true } : {}),
@@ -225,5 +247,5 @@ export function calculateSmartRollupAndPricing(items: CartItem[], level: PriceLe
     }
   }
 
-  return placed.sort((a, b) => a.at - b.at || a.sub - b.sub).map((p) => p.item);
+  return placed.sort((a, b) => a.at - b.at || a.sub - b.sub).map((p) => clampPicks(p.item));
 }

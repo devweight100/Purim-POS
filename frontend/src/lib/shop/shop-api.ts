@@ -65,6 +65,8 @@ export interface ShopProduct {
   favorite?: boolean;
   /** "สั่งบ่อย" view: how many bills / orders contained it */
   boughtCount?: number;
+  /** colour / pattern options to pick when ordering (docs/product-variant-options.md); absent = none */
+  variantOptions?: string[];
 }
 
 /** One page of the catalogue grid (GET /products, /favorites, /frequent). */
@@ -97,6 +99,8 @@ export interface ShopOrderItem {
   quantity: number;
   unitPrice: number;
   total: number;
+  /** colour / pattern picks of the line; absent = mixed */
+  variantPicks?: { name: string; qty: number }[];
 }
 
 export type ShopOrderStatus = 'NEW' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'DELIVERING' | 'DONE' | 'CANCELLED';

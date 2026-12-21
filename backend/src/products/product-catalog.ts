@@ -35,6 +35,7 @@ export const catalogSelect = {
   isBundle: true,
   isService: true,
   isActive: true,
+  variantOptions: true,
   createdAt: true,
   updatedAt: true,
   barcodes: { select: { barcode: true, label: true } },

@@ -1,3 +1,4 @@
+import type { VariantPick } from '@shared/variant-picks';
 import type { CartItem } from './types';
 
 export interface PosPayload {
@@ -6,7 +7,7 @@ export interface PosPayload {
   customer: { id: string; name: string } | null;
   contactName: string;
   note: string;
-  lines: { productId: string; sku: string; name: string; unitId: string | null; unitName: string; factor: number; quantity: number; unitPrice: number; discountType?: string | null; discountValue?: number | null; isBundle: boolean }[];
+  lines: { productId: string; sku: string; name: string; unitId: string | null; unitName: string; factor: number; quantity: number; unitPrice: number; discountType?: string | null; discountValue?: number | null; isBundle: boolean; variantPicks?: VariantPick[] }[];
   fulfillment?: 'PICKUP' | 'DELIVERY';
   /** "จัดของเสร็จ" (null = not picked yet: the POS warns, it never blocks the payment) */
   picked?: { userId: string | null; name: string; at: string } | null;
@@ -47,6 +48,8 @@ export function onlineOrderCartItems(p: PosPayload, products: { id: string; hasV
       isBundle: l.isBundle,
       bundleData: bundle,
       pricingNote: `ออเดอร์ออนไลน์ ${p.orderNo}`,
+      // colour / pattern picks chosen in the LINE shop / by staff (docs/product-variant-options.md)
+      ...(l.variantPicks?.length ? { variantPicks: l.variantPicks } : {}),
     };
   });
 }

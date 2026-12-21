@@ -51,7 +51,7 @@ export default function ShopCheckoutPage() {
     try {
       const o = await shopFetch<ShopOrder>('/orders', {
         method: 'POST',
-        body: { fulfillment: way, contactName: name, contactPhone: phone, address, note, items: lines.map((l) => ({ productId: l.productId, unitId: l.unitId, quantity: l.quantity })) },
+        body: { fulfillment: way, contactName: name, contactPhone: phone, address, note, items: lines.map((l) => ({ productId: l.productId, unitId: l.unitId, quantity: l.quantity, ...(l.variantPicks?.length ? { variantPicks: l.variantPicks } : {}) })) },
       });
       clear();
       void refreshMe();

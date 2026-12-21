@@ -30,6 +30,8 @@ export interface ReceiptData {
     claimQuantity?: number;
     claimDefectReason?: string;
     itemNote?: string;
+    /** colour / pattern picks "แดง 2 · คละ 3" (docs/product-variant-options.md) */
+    variantNote?: string;
     bundleData?: {
       isBundle?: boolean;
       bundleItems?: Array<{
@@ -201,6 +203,7 @@ export const ThermalReceiptView = React.forwardRef<HTMLDivElement, ThermalReceip
                     เคลมฟรี {formatQty(claimQty)} {item.unitName} (คิดเงิน {formatQty(Math.max(0, subQty(item.quantity, claimQty)))})
                   </div>
                 )}
+                {item.variantNote && <div className="pl-2 text-[11px] break-words" data-testid="receipt-variant-note">สี/ลาย: {item.variantNote}</div>}
                 {item.itemNote && <div className="pl-2 text-[11px] break-words">หมายเหตุ: {item.itemNote}</div>}
               </div>
             );

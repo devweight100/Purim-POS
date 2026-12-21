@@ -127,6 +127,12 @@ export class CreateProductDto {
   @IsOptional()
   manufacturerName?: string | null;
 
+  /** colour / pattern options (same barcode / stock), cleaned by normalizeVariantOptions; [] = none */
+  @IsArray()
+  @IsString({ each: true })
+  @IsOptional()
+  variantOptions?: string[];
+
   @IsString()
   @IsOptional()
   description?: string;

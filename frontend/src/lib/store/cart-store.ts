@@ -10,6 +10,7 @@ import { loadStoreSettings } from '../store-settings-storage';
 import { addQty, mulQty, roundQty } from '../qty';
 import { followTouchedLine, touchLine, type LastTouchedLine } from './cart-last-touched';
 import { cartLineDiscount, cartLineTotal, cartTotals, maxLineDiscountValue, migrateLegacyLineDiscount, normVatRate, type CartLineInput } from '@shared/pricing';
+import { normalizeVariantPicks, type VariantPick } from '@shared/variant-picks';
 
 /** A cart line in the shape of the shared pricing functions. */
 export function toPricingLine(item: CartItem): CartLineInput {
@@ -81,6 +82,8 @@ interface CartStore {
   setItemDiscount: (productId: string, type: LineDiscountType, value: number, unitId?: string) => void;
   setItemClaim: (productId: string, claimQty: number, reason?: string, unitId?: string, sourceOrderId?: string) => void;
   setItemNote: (productId: string, note: string, unitId?: string) => void;
+  /** colour / pattern picks of a line (cleaned against the product's options and the line quantity) */
+  setItemVariantPicks: (productId: string, unitId: string, picks: VariantPick[]) => void;
   setItemUnit: (productId: string, unit: ProductUnit) => void;
   setBillDiscount: (type: 'none' | 'baht' | 'percent', value: number) => void;
   setPointsDiscount: (discountBaht: number, pointsUsed: number) => void;
@@ -469,6 +472,17 @@ export const useCartStore = create<CartStore>()(persist((set, get) => ({
       items: state.items.map((i) => {
         const match = unitId ? i.productId === productId && i.unitId === unitId : i.productId === productId;
         return match ? { ...i, itemNote: note } : i;
+      }),
+    }));
+  },
+
+  setItemVariantPicks: (productId: string, unitId: string, picks: VariantPick[]) => {
+    const options = findStoreProduct(productId)?.variantOptions ?? picks.map((p) => p.name);
+    set((state) => ({
+      items: state.items.map((i) => {
+        if (i.productId !== productId || i.unitId !== unitId) return i;
+        const clean = normalizeVariantPicks(picks, options, i.quantity);
+        return { ...i, variantPicks: clean.length ? clean : undefined };
       }),
     }));
   },

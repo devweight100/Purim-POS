@@ -1,6 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
+import { variantPicksNote } from '@shared/variant-picks';
+import { ShopVariantPicker } from '@/components/shop/ShopVariantPicker';
 import { lineKey, useShopCart, useShopSession } from '@/lib/shop/shop-store';
 import { baht } from '@/lib/shop/shop-api';
 import { ProductPhoto, QtyStepper } from '@/components/shop/ProductCard';
@@ -10,7 +13,9 @@ import { useHydrated } from '@/lib/shop/use-hydrated';
 
 /** Cart: change quantities, remove, totals with the delivery fee (or "ร้านจะแจ้ง"). */
 export default function ShopCartPage() {
-  const { lines, setQty, remove } = useShopCart();
+  const { lines, setQty, setPicks, remove } = useShopCart();
+  // the line whose colour / pattern picker is open (docs/product-variant-options.md)
+  const [pickKey, setPickKey] = useState<string | null>(null);
   const member = useShopSession((s) => s.me?.member);
   const config = useShopSession((s) => s.config);
   const hydrated = useHydrated();
@@ -48,8 +53,31 @@ export default function ShopCartPage() {
                     {baht(l.price)} / {l.unitName}
                   </p>
                   <p className="text-xl font-extrabold">รวม {baht(l.price * l.quantity)}</p>
+                  {(l.variantOptions?.length ?? 0) > 0 && (
+                    <p data-testid="shop-cart-variant-note" className="mt-1 break-words text-base font-semibold text-emerald-900">
+                      🎨 {variantPicksNote(l.variantPicks, l.quantity)}
+                    </p>
+                  )}
                 </div>
               </div>
+              {(l.variantOptions?.length ?? 0) > 0 && (
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    aria-expanded={pickKey === key}
+                    className={`${btn.secondary} min-h-11 px-4 text-base`}
+                    data-testid="shop-cart-variant-toggle"
+                    onClick={() => setPickKey(pickKey === key ? null : key)}
+                  >
+                    {pickKey === key ? 'เสร็จ' : 'เลือกสี / ลาย'}
+                  </button>
+                  {pickKey === key && (
+                    <div className="mt-2">
+                      <ShopVariantPicker options={l.variantOptions!} picks={l.variantPicks ?? []} quantity={l.quantity} unitName={l.unitName} onChange={(next) => setPicks(key, next)} />
+                    </div>
+                  )}
+                </div>
+              )}
               {problem && <p className="mt-2 text-lg font-bold text-red-800">{problem}</p>}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                 <QtyStepper value={l.quantity} onChange={(n) => setQty(key, n)} label={l.name} />

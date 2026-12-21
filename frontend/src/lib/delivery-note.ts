@@ -9,7 +9,7 @@
  * paid total differ from a printed note.
  */
 import { cartLineTotal, cartTotals, lineDiscountUnitNote, type CartLineInput } from '@shared/pricing';
-import { DELIVERY_FEE_SKU } from './picking-slip';
+import { DELIVERY_FEE_SKU, withVariantNote } from './picking-slip';
 import type { CartItem, HeldBill, PendingClaimItem } from './types';
 
 /** 'order': a closed bill (its picture only, docs/pos-bill-image.md) */
@@ -127,7 +127,7 @@ export function billToDeliveryNote(
       discount: Math.max(0, round2(p.unitPrice * i.quantity - lineTotal)),
       discountNote: lineDiscountUnitNote(p) || undefined,
       lineTotal,
-      note: i.itemNote || undefined,
+      note: withVariantNote(i.variantPicks, i.quantity, i.itemNote),
     };
   });
   const c = opts.customer;
@@ -161,7 +161,8 @@ export interface OnlineDeliveryNotePayload {
   phone: string | null;
   address: string | null;
   note: string | null;
-  lines: { name: string; unitName: string; quantity: number; unitPrice: number; lineTotal: number; isService?: boolean; discountText?: string }[];
+  /** note: colour / pattern picks "สี/ลาย: แดง 2 · คละ 3" (docs/product-variant-options.md) */
+  lines: { name: string; unitName: string; quantity: number; unitPrice: number; lineTotal: number; isService?: boolean; discountText?: string; note?: string | null }[];
   subtotal: number;
   deliveryFee: number | null;
   totalAmount: number;
@@ -179,6 +180,7 @@ export function onlineToDeliveryNote(p: OnlineDeliveryNotePayload, opts: { cashi
     // the order's line discount ("5" = 5 baht off each unit, "5%")
     discountNote: !l.discountText ? '' : l.discountText.endsWith('%') ? l.discountText : `฿${Number(l.discountText).toFixed(2)}/หน่วย`,
     lineTotal: l.lineTotal,
+    note: l.note || undefined,
   }));
   const goodsTotal = round2(lines.reduce((s, l) => s + l.lineTotal, 0));
   const delivery = p.fulfillment === 'DELIVERY';

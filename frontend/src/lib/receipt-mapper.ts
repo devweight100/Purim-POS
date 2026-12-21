@@ -1,6 +1,7 @@
 import { round2 } from '@shared/money';
 import { recordedLineDiscountNote } from '@shared/pricing';
 import { levelNames, normalizeLevel } from '@shared/price-level';
+import { storedVariantPicks, variantPicksNote } from '@shared/variant-picks';
 import { loadStoreSettings } from './store-settings-storage';
 /**
  * One mapping from an order (backend response or a locally kept POS order) to the data the
@@ -104,7 +105,15 @@ interface MappedLine {
   discountNote?: string;
   lineTotal: number;
   itemNote?: string;
+  /** colour / pattern picks of the line (order_items.variant_picks) */
+  variantNote?: string;
   bundleData?: ReceiptBundleData;
+}
+
+/** "แดง 2 · คละ 3" from a stored line's picks; undefined when none (a mixed line prints nothing extra). */
+function variantNoteOf(raw: unknown, quantity: number): string | undefined {
+  const picks = storedVariantPicks(raw);
+  return picks.length ? variantPicksNote(picks, quantity) : undefined;
 }
 
 function mapItems(order: ApiOrderLike | null | undefined): MappedLine[] {
@@ -127,6 +136,7 @@ function mapItems(order: ApiOrderLike | null | undefined): MappedLine[] {
       discountNote: orderLineDiscountNote(it) || undefined,
       lineTotal,
       itemNote: it.itemNote || it.note || undefined,
+      variantNote: variantNoteOf(it.variantPicks, quantity),
       // the bundle breakdown the POS stored with the sale line (JSON column)
       bundleData: it.bundleData && typeof it.bundleData === 'object' ? (it.bundleData as ReceiptBundleData) : undefined,
     };
@@ -231,6 +241,7 @@ export function orderToReceiptData(order: ApiOrderLike | null | undefined, opts:
       discountAmount: i.discountAmount,
       discountNote: i.discountNote,
       itemNote: i.itemNote,
+      variantNote: i.variantNote,
       bundleData: i.bundleData,
     })),
   };
@@ -259,6 +270,7 @@ export function orderToA4Data(order: ApiOrderLike | null | undefined, opts: Rece
       unitPrice: i.unitPrice,
       discountAmount: i.discountAmount,
       discountNote: i.discountNote,
+      variantNote: i.variantNote,
       lineTotal: i.lineTotal,
     })),
     subtotal: c.subtotal,

@@ -1,3 +1,4 @@
+import type { VariantPick } from '@shared/variant-picks';
 // =============================================
 // Shared Types for POS System
 // =============================================
@@ -59,6 +60,8 @@ export interface Product {
   name: string;
   /** ชื่อผู้ผลิต (optional; the shop name `name` stays primary) */
   manufacturerName?: string | null;
+  /** colour / pattern options (same barcode / stock), picked per line; docs/product-variant-options.md */
+  variantOptions?: string[];
   sku: string;
   categoryId: string;
   category?: string;
@@ -132,6 +135,8 @@ export interface CartItem {
   isWholesaleApplied?: boolean;
   pricingNote?: string;
   itemNote?: string;
+  /** colour / pattern picks in the line's unit; the rest of the line is mixed (docs/product-variant-options.md) */
+  variantPicks?: VariantPick[];
   isBundle?: boolean;
   bundleData?: Array<{
     productId: string;
@@ -834,6 +839,8 @@ export interface ApiProduct {
   name?: string;
   /** ชื่อผู้ผลิต (optional) */
   manufacturerName?: string | null;
+  /** colour / pattern options (docs/product-variant-options.md) */
+  variantOptions?: string[];
   sku: string;
   categoryId?: string | null;
   category?: string;
@@ -960,6 +967,8 @@ export interface ApiOrderItem {
   itemNote?: string | null;
   note?: string | null;
   bundleData?: unknown;
+  /** order_items.variant_picks: colour / pattern picks (docs/product-variant-options.md) */
+  variantPicks?: unknown;
 }
 
 export interface ApiOrderPayment {
@@ -1061,6 +1070,8 @@ export interface CheckoutRequest {
     discountValue?: number;
     isClaimReplacement?: boolean;
     claimQuantity?: number;
+    /** colour / pattern picks in the line's unit; the rest is mixed (docs/product-variant-options.md) */
+    variantPicks?: VariantPick[];
   }>;
   payments: Array<{
     method: string;

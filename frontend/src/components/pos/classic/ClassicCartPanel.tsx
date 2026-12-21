@@ -1,5 +1,6 @@
 'use client';
 
+import { VariantLineNote, VariantPickButton } from '../VariantLineParts';
 import { startCartBillShare } from '@/lib/pos/bill-image-actions';
 import { toast } from 'sonner';
 import {
@@ -284,6 +285,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                           {item.priceNotice}
                         </div>
                       )}
+                      <VariantLineNote item={item} />
                       {item.bundleData && item.bundleData.length > 0 && (
                         <div className="mt-1 text-[11px] text-purple-800 bg-purple-50/80 rounded px-2 py-0.5 border border-purple-100">
                           <span className="font-semibold">ในชุด: </span>
@@ -373,6 +375,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                         <ShieldCheck className="w-3.5 h-3.5 mr-1 text-indigo-600" />
                         <span>{hasClaim ? `เคลมฟรี ${item.claimQuantity}` : 'เคลม'}</span>
                       </Button>
+                      <VariantPickButton item={item} onBefore={() => setSelectedIndex(idx)} />
                     </div>
                     <div className="relative flex items-center gap-btn rounded-lg border border-slate-200 bg-slate-50 p-1">
                       {isLast && lastTouched && lastTouched.delta !== 0 && (

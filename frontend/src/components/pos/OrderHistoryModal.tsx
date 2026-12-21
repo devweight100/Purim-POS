@@ -36,6 +36,7 @@ import { startOrderBillShare, type ShareableOrder } from '@/lib/pos/bill-image-a
 import { toast } from 'sonner';
 import { addQty } from '@/lib/qty';
 import { useEnterSubmit } from '@/lib/keyboard/enter-submit';
+import { storedVariantPicks, variantPicksNote } from '@shared/variant-picks';
 
 /** A bill line as the history shows it (server order item plus display name / SKU). */
 interface HistoryOrderItem {
@@ -333,6 +334,9 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
         if (itemNote) {
           cart.setItemNote(product.id, itemNote, unit.id);
         }
+        // colour / pattern picks of the bill line (docs/product-variant-options.md)
+        const picks = storedVariantPicks(item.variantPicks);
+        if (picks.length) cart.setItemVariantPicks(product.id, unit.id, picks);
         addedCount++;
       }
     });
@@ -891,6 +895,9 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
                           <LineDiscountText item={item as ApiOrderItem} />
                           {item.itemNote && (
                             <div className="text-sub text-warn italic">📝 {item.itemNote}</div>
+                          )}
+                          {storedVariantPicks(item.variantPicks).length > 0 && (
+                            <div className="text-sub font-semibold text-sky-800" data-testid="history-variant-note">สี/ลาย: {variantPicksNote(storedVariantPicks(item.variantPicks), item.quantity)}</div>
                           )}
                         </td>
                         <td className="text-center font-medium text-fg">

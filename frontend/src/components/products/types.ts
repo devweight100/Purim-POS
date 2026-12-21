@@ -14,6 +14,8 @@ export interface ProductRecord {
   name: string;
   /** ชื่อผู้ผลิต */
   manufacturerName?: string | null;
+  /** colour / pattern options; absent = unchanged on save */
+  variantOptions?: string[];
   sku: string;
   unit?: string;
   categoryId?: string;
@@ -125,6 +127,8 @@ export interface ProductForm {
   name: string;
   /** ชื่อผู้ผลิต */
   manufacturerName: string;
+  /** ตัวเลือกสี / ลาย (docs/product-variant-options.md) */
+  variantOptions: string[];
   sku: string;
   /** บาร์โค้ดหลักด้านบนสุดของฟอร์ม */
   mainBarcode: string;

@@ -15,6 +15,7 @@ import { refreshPosData } from './pos-refresh';
 import { usePosStart } from './pos-add';
 import { useDeliveryFeeDialog } from './delivery-fee';
 import { openCartPickingCheck } from './picking-check-store';
+import { openVariantPicker } from './variant-picker-store';
 
 const EMPTY_CART_WARNING = 'ยังไม่มีสินค้าในตะกร้า';
 
@@ -41,7 +42,7 @@ function keyIs(e: KeyboardEvent, code: string, key: string) {
 
 /**
  * Page shortcuts of the POS screens:
- * F2 quantity, F3 item discount (empty cart: left to the global document search), F4 price,
+ * F2 quantity, Shift+F2 colour / pattern picks of the line (docs/product-variant-options.md), F3 item discount (empty cart: left to the global document search), F4 price,
  * arrows select a row, Delete removes it, +/- change its quantity, F9 cash drawer,
  * F6 picking check (เช็คของ) of the bill, F7 ค่าส่ง (delivery fee line), F8 picking slip (ใบจัดของ) of the cart, Shift+F8 delivery note (บิลส่งของ) of the cart, F10 / Ctrl+P / Ctrl+Shift+P hold bill or held bills, F12 payment, Ctrl+H history,
  * Ctrl+M member, Ctrl+E clear cart, F5 รีเฟรชข้อมูล (catalogue, customers, settings; cart / held bills / outbox kept;
@@ -97,7 +98,15 @@ export function usePosKeyboard({ dialogs, selection, scannerInputRef }: PosKeybo
     const charShortcutAllowed = () =>
       canUseCartCharShortcut(activeEl, isHiddenScanner ? (activeEl as HTMLInputElement) : scannerInputRef.current, sincePrevKey);
 
-    if (keyIs(e, 'F2', 'f2')) {
+    if (e.shiftKey && keyIs(e, 'F2', 'f2')) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (items.length === 0) {
+        toast.warning(EMPTY_CART_WARNING);
+        return;
+      }
+      openVariantPicker(selectedItem());
+    } else if (keyIs(e, 'F2', 'f2')) {
       e.preventDefault();
       if (items.length === 0) {
         toast.warning(EMPTY_CART_WARNING);

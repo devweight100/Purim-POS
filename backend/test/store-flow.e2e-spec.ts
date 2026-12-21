@@ -2695,6 +2695,77 @@ d('store flow (e2e)', () => {
       }
     });
 
+    it('colour / pattern options: set on the product, picked in the LINE shop, kept through staff edits, the picking slip and the POS bill (docs/product-variant-options.md)', async () => {
+      const cat = (await api('post', '/categories', A, { name: 'ร้านออนไลน์ หมวดของเล่นสี' }).expect(201)).body.id;
+      // options cleaned on save: trimmed, no repeats / blanks
+      const toy = (await api('post', '/products', A, { name: 'ลูกบอลหลายสี', basePrice: 20, priceLevel1: 20, costPrice: 8, unit: 'ลูก', categoryId: cat, variantOptions: [' แดง ', 'น้ำเงิน', 'แดง', '', 'เขียว'] }).expect(201)).body;
+      expect(toy.variantOptions).toEqual(['แดง', 'น้ำเงิน', 'เขียว']);
+      await api('post', '/inventory/adjust', A, { productId: toy.id, type: 'SET', amount: 30, reason: 'e2e variants' }).expect(201);
+      // the POS catalogue row and the full product carry the options
+      const row = (await api('get', '/products?limit=500', A).expect(200)).body;
+      expect((Array.isArray(row) ? row : row.data).find((p: any) => p.id === toy.id).variantOptions).toEqual(['แดง', 'น้ำเงิน', 'เขียว']);
+      // the shop lists them; products without options have none
+      const listed = (await pub('get', `/products?categoryId=${cat}`).expect(200)).body.items;
+      expect(listed[0].variantOptions).toEqual(['แดง', 'น้ำเงิน', 'เขียว']);
+      expect((await pub('get', `/products?categoryId=${shop.cat}`).expect(200)).body.items.every((p: any) => p.variantOptions === undefined)).toBe(true);
+
+      // LINE order: unknown option dropped, each line's picks fitted to that line (3: แดง 2 + น้ำเงิน 1), then lines of the
+      // same unit merged (เขียว 1 from the second line kept)
+      const tok = (await pub('post', '/session', undefined, { dev: { id: 'variant1', name: 'ลูกค้าสี' } }).expect(201)).body.token;
+      const o = (await pub('post', '/orders', tok, {
+        contactName: 'คุณสี', contactPhone: '081-222-3333', fulfillment: 'PICKUP',
+        items: [
+          { productId: toy.id, unitId: null, quantity: 3, variantPicks: [{ name: 'แดง', qty: 2 }, { name: 'ม่วง', qty: 1 }, { name: 'น้ำเงิน', qty: 5 }] },
+          { productId: toy.id, unitId: null, quantity: 2, variantPicks: [{ name: 'เขียว', qty: 1 }] },
+        ],
+      }).expect(201)).body;
+      expect(o.items).toHaveLength(1);
+      expect(o.items[0]).toMatchObject({ quantity: 5, variantPicks: [{ name: 'แดง', qty: 2 }, { name: 'น้ำเงิน', qty: 1 }, { name: 'เขียว', qty: 1 }] });
+      // no pick = mixed: nothing stored
+      const mixed = (await pub('post', '/orders', tok, { contactName: 'คุณสี', contactPhone: '081-222-3333', fulfillment: 'PICKUP', items: [{ productId: toy.id, unitId: null, quantity: 1 }] }).expect(201)).body;
+      expect(mixed.items[0].variantPicks).toBeUndefined();
+
+      // staff edit keeps the picks it is sent (quantity lowered: picks cut to fit)
+      const upd = (await api('patch', `/online-shop/orders/${o.id}`, C, { items: [{ productId: toy.id, unitId: null, quantity: 3, variantPicks: o.items[0].variantPicks }] }).expect(200)).body;
+      expect(upd.subtotal).toBe(60);
+      const staff = (await api('get', `/online-shop/orders/${o.id}`, C).expect(200)).body;
+      expect(staff.items[0].variantPicks).toEqual([{ name: 'แดง', qty: 2 }, { name: 'น้ำเงิน', qty: 1 }]);
+      await api('post', `/online-shop/orders/${o.id}/accept`, C, {}).expect(201);
+      // picking slip and delivery note print them
+      const slip = (await api('post', `/online-shop/orders/${o.id}/picking-slip`, C, {}).expect(201)).body;
+      expect(slip.items[0].note).toBe('สี/ลาย: แดง 2 · น้ำเงิน 1');
+      expect((await api('get', `/online-shop/orders/${o.id}/delivery-note`, C).expect(200)).body.lines[0].note).toBe('สี/ลาย: แดง 2 · น้ำเงิน 1');
+      // to the POS with the picks, and the bill keeps them (checked again against the product)
+      const pos = (await api('post', `/online-shop/orders/${o.id}/pos`, C, {}).expect(201)).body;
+      expect(pos.lines[0].variantPicks).toEqual([{ name: 'แดง', qty: 2 }, { name: 'น้ำเงิน', qty: 1 }]);
+      const db = new PrismaClient();
+      try {
+        let open = await db.shift.findFirst({ where: { status: 'OPEN', user: { username: 'cashier1' } } });
+        if (!open) open = (await api('post', '/shifts/open', C, { startingCash: 500, terminalId: 'e2e-variants' }).expect(201)).body.shift;
+        const bill = (await api('post', '/orders/checkout', C, {
+          clientOrderId: randomUUID(), shiftId: open!.id, onlineOrderId: o.id,
+          items: [{ productId: toy.id, quantity: 3, unitPrice: 20, variantPicks: [...pos.lines[0].variantPicks, { name: 'ม่วง', qty: 1 }, { name: 'เขียว', qty: 9 }] }],
+          payments: [{ method: 'CASH', amount: 60 }],
+        }).expect(201)).body;
+        const items = await db.orderItem.findMany({ where: { orderId: bill.id } });
+        expect(items[0].variantPicks).toEqual([{ name: 'แดง', qty: 2 }, { name: 'น้ำเงิน', qty: 1 }]);
+        // a POS sale without picks stores nothing (mixed); a product without options never stores picks
+        const plain = (await api('post', '/orders/checkout', C, {
+          clientOrderId: randomUUID(), shiftId: open!.id,
+          items: [{ productId: toy.id, quantity: 1, unitPrice: 20 }, { productId: shop.p1.id, quantity: 1, unitPrice: 100, variantPicks: [{ name: 'แดง', qty: 1 }] }],
+          payments: [{ method: 'CASH', amount: 120 }],
+        }).expect(201)).body;
+        expect((await db.orderItem.findMany({ where: { orderId: plain.id } })).map((i) => i.variantPicks)).toEqual([null, null]);
+        // the bill answer (history / reprint) carries them
+        const read = (await api('get', `/orders/${bill.id}`, C).expect(200)).body;
+        expect(read.items[0].variantPicks).toEqual([{ name: 'แดง', qty: 2 }, { name: 'น้ำเงิน', qty: 1 }]);
+        // quotations take no picks (no column): a line sent with picks still saves
+        await api('post', '/quotations', A, { contactName: 'ลูกค้าใบเสนอราคา', fulfillment: 'PICKUP', items: [{ productId: toy.id, unitId: null, quantity: 2, variantPicks: [{ name: 'แดง', qty: 1 }] }] }).expect(201);
+      } finally {
+        await db.$disconnect();
+      }
+    });
+
     it('LIFF ID token verified with LINE; the test profile is off once LINE login is configured; pushes go to LINE with the token', async () => {
       await api('put', '/online-shop/config', A, { liffId: '1650000000-AbCdEfGh', loginChannelId: '1650000000' }).expect(200);
       expect((await pub('get', '/config').expect(200)).body).toMatchObject({ open: true, liffId: '1650000000-AbCdEfGh', devLogin: false });

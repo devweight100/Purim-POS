@@ -12,6 +12,7 @@ import { generateProductSku } from './product-sku';
 import { deleteCheck, inUseMessage, stockWarning, type DeleteBlocker, type DeleteCheckRow } from './product-delete';
 import { cleanNameField, type NameField } from '../../../shared/src/product-names';
 import { MAX_BARCODE_LENGTH, splitBarcodeList } from '../../../shared/src/product-supplier-import';
+import { normalizeVariantOptions } from '../../../shared/src/variant-picks';
 import { LOOKUP_FILTERS, type LookupFilter, packChain, priceLevels, rankCandidates, searchTokens, stockLevel } from './product-lookup';
 import { addQty, assertQtyAllowed, decimalQtyAllowed, fromHund, hasMax2Decimals, MAX_QTY, qn, roundQty, toHund } from '../common/qty';
 import {
@@ -99,6 +100,8 @@ export class ProductsService {
       data.name = name;
     }
     if (data.manufacturerName !== undefined) data.manufacturerName = nameField(data.manufacturerName, 'manufacturerName');
+    // colour / pattern options (docs/product-variant-options.md): cleaned list, [] = none
+    if (data.variantOptions !== undefined) data.variantOptions = normalizeVariantOptions(data.variantOptions);
     // SKU (owner, Round B): the user may type their own code on create and edit; blank = the system generates one on
     // create (create()) and keeps the stored one on edit. Uniqueness against every SKU / barcode: assertIdentifiersFree.
     if (data.sku !== undefined) {
@@ -853,6 +856,7 @@ export class ProductsService {
         p.price_level_4 AS "priceLevel4", p.price_level_5 AS "priceLevel5",
         p.min_stock_alert AS "minStockAlert",
         p.unit, p.image_url AS "imageUrl", p.is_bundle AS "isBundle", p.is_service AS "isService", p.is_active AS "isActive",
+        COALESCE(p.variant_options, ARRAY[]::text[]) AS "variantOptions",
         p.created_at AS "createdAt", p.updated_at AS "updatedAt",
         COALESCE(bc.j, '[]'::json) AS barcodes, COALESCE(pu.j, '[]'::json) AS "packagingUnits",
         COALESCE(im.j, '[]'::json) AS images, COALESCE(wp.j, '[]'::json) AS "wholesalePrices",

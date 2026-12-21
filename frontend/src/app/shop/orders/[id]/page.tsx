@@ -1,5 +1,6 @@
 'use client';
 
+import { variantPicksNote } from '@shared/variant-picks';
 import Link from 'next/link';
 import { use, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -79,6 +80,9 @@ export default function ShopOrderPage({ params }: { params: Promise<{ id: string
                 <span className="block text-slate-700">
                   {i.quantity.toLocaleString('th-TH')} {i.unitName} × {baht(i.unitPrice)}
                 </span>
+                {i.variantPicks?.length ? (
+                  <span className="block text-base font-semibold text-emerald-900" data-testid="shop-order-variant-note">🎨 {variantPicksNote(i.variantPicks, i.quantity)}</span>
+                ) : null}
               </span>
               <b className="shrink-0">{baht(i.total)}</b>
             </li>

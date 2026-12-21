@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { loadToken, saveToken, shopFetch, ShopError, type ShopConfig, type ShopMe, type ShopProduct, type ShopQuote, type ShopUnit } from './shop-api';
 import { ONLINE_LIMITS } from '@shared/online-shop';
+import { normalizeVariantPicks, type VariantPick } from '@shared/variant-picks';
 
 export interface CartLine {
   productId: string;
@@ -13,6 +14,10 @@ export interface CartLine {
   price: number;
   imageUrl: string | null;
   quantity: number;
+  /** the product's colour / pattern options when it was added (docs/product-variant-options.md) */
+  variantOptions?: string[];
+  /** picks in the line's unit; the rest is mixed */
+  variantPicks?: VariantPick[];
 }
 
 export const lineKey = (l: { productId: string; unitId: string | null }) => `${l.productId}|${l.unitId ?? ''}`;
@@ -20,8 +25,10 @@ export const lineKey = (l: { productId: string; unitId: string | null }) => `${l
 interface CartState {
   lines: CartLine[];
   fulfillment: 'PICKUP' | 'DELIVERY';
-  add: (p: ShopProduct, unit: ShopUnit, qty: number) => void;
+  add: (p: ShopProduct, unit: ShopUnit, qty: number, picks?: VariantPick[]) => void;
   setQty: (key: string, qty: number) => void;
+  /** colour / pattern picks of a line: picking more than the line raises its quantity */
+  setPicks: (key: string, picks: VariantPick[]) => void;
   remove: (key: string) => void;
   clear: () => void;
   setFulfillment: (f: 'PICKUP' | 'DELIVERY') => void;
@@ -29,21 +36,41 @@ interface CartState {
 
 const clampQty = (n: number) => Math.max(1, Math.min(ONLINE_LIMITS.maxQtyPerLine, Math.floor(n) || 1));
 
+/** The line with its picks cleaned (only its options, never more than its quantity); none = mixed. */
+function withPicks(l: CartLine, picks: VariantPick[]): CartLine {
+  const clean = normalizeVariantPicks(picks, l.variantOptions ?? [], l.quantity);
+  const rest = { ...l };
+  delete rest.variantPicks;
+  return clean.length ? { ...rest, variantPicks: clean } : rest;
+}
+
 /** Cart on this phone (localStorage). Prices shown are re-checked by the server before ordering. */
 export const useShopCart = create<CartState>()(
   persist(
     (set) => ({
       lines: [],
       fulfillment: 'PICKUP',
-      add: (p, unit, qty) =>
+      add: (p, unit, qty, picks = []) =>
         set((s) => {
           const key = lineKey({ productId: p.id, unitId: unit.id });
           const found = s.lines.find((l) => lineKey(l) === key);
-          if (found) return { lines: s.lines.map((l) => (l === found ? { ...l, quantity: clampQty(l.quantity + qty), price: unit.price } : l)) };
+          const options = p.variantOptions ?? [];
+          if (found) {
+            const quantity = clampQty(found.quantity + qty);
+            return { lines: s.lines.map((l) => (l === found ? withPicks({ ...l, quantity, price: unit.price, variantOptions: options }, [...(l.variantPicks ?? []), ...picks]) : l)) };
+          }
           if (s.lines.length >= ONLINE_LIMITS.maxLines) return s;
-          return { lines: [...s.lines, { productId: p.id, unitId: unit.id, name: p.name, unitName: unit.name, price: unit.price, imageUrl: p.imageUrl, quantity: clampQty(qty) }] };
+          return { lines: [...s.lines, withPicks({ productId: p.id, unitId: unit.id, name: p.name, unitName: unit.name, price: unit.price, imageUrl: p.imageUrl, quantity: clampQty(qty), variantOptions: options }, picks)] };
         }),
-      setQty: (key, qty) => set((s) => ({ lines: s.lines.map((l) => (lineKey(l) === key ? { ...l, quantity: clampQty(qty) } : l)) })),
+      setQty: (key, qty) => set((s) => ({ lines: s.lines.map((l) => (lineKey(l) === key ? withPicks({ ...l, quantity: clampQty(qty) }, l.variantPicks ?? []) : l)) })),
+      setPicks: (key, picks) =>
+        set((s) => ({
+          lines: s.lines.map((l) => {
+            if (lineKey(l) !== key) return l;
+            const picked = picks.reduce((n, p) => n + (p.qty > 0 ? Math.floor(p.qty) : 0), 0);
+            return withPicks({ ...l, quantity: clampQty(Math.max(l.quantity, picked)) }, picks);
+          }),
+        })),
       remove: (key) => set((s) => ({ lines: s.lines.filter((l) => lineKey(l) !== key) })),
       clear: () => set({ lines: [] }),
       setFulfillment: (fulfillment) => set({ fulfillment }),

@@ -7,6 +7,7 @@
  * Service lines (ค่าส่ง, `products.is_service`) are left out. A bundle is listed with its parts (stock is taken
  * per part at checkout, so the parts are what is picked).
  */
+import { storedVariantPicks, variantPicksNote, type VariantPick } from '@shared/variant-picks';
 import { mulQty } from './qty';
 import type { ApiOrderLike, CartItem } from './types';
 
@@ -115,7 +116,7 @@ export function cartToPickingSlip(
       .filter((i) => !isServiceLine(i) && !opts.isService?.(i.productId))
       .map((i) => {
         const parts = i.isBundle || (i.bundleData && i.bundleData.length) ? bundleParts(i.bundleData, mulQty(i.quantity, i.conversionFactor || 1), opts.unitOf) : [];
-        return { name: i.name, unitName: i.unitName, quantity: i.quantity, note: i.itemNote || undefined, ...(parts.length ? { parts } : {}) };
+        return { name: i.name, unitName: i.unitName, quantity: i.quantity, note: withVariantNote(i.variantPicks, i.quantity, i.itemNote), ...(parts.length ? { parts } : {}) };
       }),
   };
 }
@@ -145,7 +146,7 @@ export function orderToPickingSlip(
           name: it.product?.name || it.name || it.productName || 'สินค้า',
           unitName: it.unitName || it.product?.unit || 'ชิ้น',
           quantity,
-          note: it.itemNote || it.note || undefined,
+          note: withVariantNote(storedVariantPicks(it.variantPicks), quantity, it.itemNote || it.note),
           ...(parts.length ? { parts } : {}),
         };
       }),
@@ -164,7 +165,14 @@ export interface OnlinePickingPayload {
   fulfillment: 'PICKUP' | 'DELIVERY';
   note: string | null;
   reprint: boolean;
-  items: { name: string; unitName: string; quantity: number; parts: PickingSlipPart[] }[];
+  /** note: colour / pattern picks of the line ("สี/ลาย: แดง 2 · คละ 3"), docs/product-variant-options.md */
+  items: { name: string; unitName: string; quantity: number; parts: PickingSlipPart[]; note?: string | null }[];
+}
+
+/** Line note of a slip: the colour / pattern picks first ("สี/ลาย: แดง 2 · คละ 3"), then the cashier's note. */
+export function withVariantNote(picks: VariantPick[] | null | undefined, quantity: number, note?: string | null): string | undefined {
+  const parts = [picks?.length ? `สี/ลาย: ${variantPicksNote(picks, quantity)}` : '', (note || '').trim()].filter(Boolean);
+  return parts.length ? parts.join(' · ') : undefined;
 }
 
 export function onlineToPickingSlip(p: OnlinePickingPayload): PickingSlipData {
@@ -177,7 +185,7 @@ export function onlineToPickingSlip(p: OnlinePickingPayload): PickingSlipData {
     phone: p.phone,
     address: p.fulfillment === 'DELIVERY' ? p.address : null,
     note: p.note,
-    lines: p.items.map((i) => ({ name: i.name, unitName: i.unitName, quantity: i.quantity, ...(i.parts?.length ? { parts: i.parts } : {}) })),
+    lines: p.items.map((i) => ({ name: i.name, unitName: i.unitName, quantity: i.quantity, ...(i.note ? { note: i.note } : {}), ...(i.parts?.length ? { parts: i.parts } : {}) })),
     isReprint: p.reprint,
     reprintedAt: p.reprint ? new Date().toISOString() : undefined,
   };

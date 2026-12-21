@@ -22,15 +22,15 @@ export const qtyDigits = (raw: string) => raw.replace(/\D/g, '').slice(0, String
  * a `type="number"` field also cannot keep the cursor when its value is rewritten. It is now a plain text field
  * with the numeric keypad (`inputMode="numeric"`).
  */
-export function QtyStepper({ value, onChange, label, fill = false }: { value: number; onChange: (n: number) => void; label: string; fill?: boolean }) {
-  const clamp = (n: number) => Math.max(1, Math.min(ONLINE_LIMITS.maxQtyPerLine, Math.floor(n) || 1));
+export function QtyStepper({ value, onChange, label, fill = false, min = 1 }: { value: number; onChange: (n: number) => void; label: string; fill?: boolean; /** 0 for a colour / pattern row */ min?: number }) {
+  const clamp = (n: number) => Math.max(min, Math.min(ONLINE_LIMITS.maxQtyPerLine, Math.floor(n) || min));
   const set = (n: number) => onChange(clamp(n));
   // what is in the box while it is being typed in; null = show `value`
   const [draft, setDraft] = useState<string | null>(null);
   const side = `flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-2xl font-bold leading-none text-slate-800 shadow-sm disabled:opacity-40 active:bg-slate-100 ${shop.focus}`;
   return (
     <div className={`flex items-center gap-1 rounded-full bg-slate-100 p-1 ${fill ? 'w-full' : ''}`} role="group" aria-label={`จำนวน ${label}`}>
-      <button type="button" onClick={() => { setDraft(null); set(value - 1); }} disabled={value <= 1} className={side} aria-label="ลดจำนวน">
+      <button type="button" onClick={() => { setDraft(null); set(value - 1); }} disabled={value <= min} className={side} aria-label="ลดจำนวน">
         −
       </button>
       <input
@@ -43,10 +43,12 @@ export function QtyStepper({ value, onChange, label, fill = false }: { value: nu
           const digits = qtyDigits(e.target.value);
           setDraft(digits);
           const n = Number(digits);
-          if (n >= 1) set(n);
+          if (n >= Math.max(1, min)) set(n);
+          else if (min === 0 && digits !== '' && n === 0) set(0);
         }}
         onBlur={() => {
-          if (draft !== null && !(Number(draft) >= 1)) set(1);
+          if (draft !== null && !(Number(draft) >= min)) set(min);
+          else if (draft === '' && min === 0) set(0);
           setDraft(null);
         }}
         className={`h-11 bg-transparent text-center text-xl font-bold focus:outline-none focus-visible:rounded-full focus-visible:bg-white ${fill ? 'w-0 min-w-0 flex-1' : 'w-14'}`}

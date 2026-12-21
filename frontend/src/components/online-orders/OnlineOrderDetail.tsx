@@ -23,6 +23,7 @@ import { isPickingAction, onlineOrderStep, type StepAction, type StepInfo } from
 import { PickingCheckDialog } from '@/components/picking-check/PickingCheckDialog';
 import { orderCheckLines, orderUnitId } from '@/lib/pos/picking-check-order';
 import { usePickingCheck } from '@/lib/pos/picking-check-store';
+import { variantPicksNote, type VariantPick } from '@shared/variant-picks';
 
 export interface DetailItem {
   id?: string;
@@ -39,6 +40,8 @@ export interface DetailItem {
   discountValue?: number | null;
   total: number;
   active?: boolean;
+  /** colour / pattern picks of the customer (docs/product-variant-options.md); kept when the order is saved */
+  variantPicks?: VariantPick[];
 }
 
 interface Detail {
@@ -327,7 +330,7 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
   }
 
   const body = () => ({
-    items: items.map((i) => ({ productId: i.productId, unitId: i.unitId, quantity: i.quantity, unitPrice: i.unitPrice, discountType: i.discountType ?? null, discountValue: i.discountValue ?? null })),
+    items: items.map((i) => ({ productId: i.productId, unitId: i.unitId, quantity: i.quantity, unitPrice: i.unitPrice, discountType: i.discountType ?? null, discountValue: i.discountValue ?? null, ...(i.variantPicks?.length ? { variantPicks: i.variantPicks } : {}) })),
     ...(d.fulfillment === 'DELIVERY' ? { deliveryFee: fee.trim() === '' ? null : Number(fee) } : {}),
     customerId: customer?.id ?? null,
     usePriceLevel: false,
@@ -348,7 +351,7 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
         const items = cur.items.map((it) =>
           `${it.productId}|${it.unitId ?? ''}` === line.key
             ? { productId: product.id, unitId: orderUnitId(product, unit), quantity: it.quantity }
-            : { productId: it.productId, unitId: it.unitId, quantity: it.quantity, unitPrice: it.unitPrice, discountType: it.discountType ?? null, discountValue: it.discountValue ?? null },
+            : { productId: it.productId, unitId: it.unitId, quantity: it.quantity, unitPrice: it.unitPrice, discountType: it.discountType ?? null, discountValue: it.discountValue ?? null, ...(it.variantPicks?.length ? { variantPicks: it.variantPicks } : {}) },
         );
         const x = await apiFetch<Detail>(`/online-shop/orders/${d.id}`, {
           method: 'PATCH',
@@ -636,6 +639,11 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
                   <td>
                     <span className="font-medium">{it.name}</span>
                     <span className="block text-sub text-muted-foreground">{it.sku} · {it.unitName}{it.factor > 1 ? ` (${it.factor} ชิ้นฐาน)` : ''}{it.active === false ? ' · ปิดขายแล้ว' : ''}</span>
+                    {it.variantPicks?.length ? (
+                      <span className="mt-0.5 block w-fit rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-sub font-semibold text-sky-900" data-testid="online-item-variant-note">
+                        🎨 {variantPicksNote(it.variantPicks, it.quantity)}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="text-right">
                     {editRows ? (

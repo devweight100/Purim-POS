@@ -233,6 +233,9 @@ model Product {
   /// service line (e.g. the online shop's "ค่าส่ง"): sold like a product but never touches stock
   isService        Boolean  @default(false) @map("is_service")
   isActive         Boolean  @default(true) @map("is_active")
+  /// colour / pattern options of this one product (same barcode, same stock), picked per bill line in the POS and
+  /// the LINE shop; empty = none (docs/product-variant-options.md, shared/src/variant-picks.ts)
+  variantOptions   String[] @default([]) @map("variant_options")
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
@@ -881,6 +884,8 @@ model OrderItem {
   /// Reads order by it (ORDER_ITEMS_IN_BILL_ORDER): without it PostgreSQL returned the lines in storage order,
   /// which put e.g. the last "ค่าส่ง" line first on some bills.
   lineNo            Int?     @map("line_no")
+  /// colour / pattern picks [{ name, qty }] (whole pieces in the line's unit; the rest is mixed); NULL = none / mixed
+  variantPicks      Json?    @map("variant_picks")
 
   order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product Product @relation(fields: [productId], references: [id])
@@ -1626,6 +1631,8 @@ model OnlineOrderItem {
   discountValue Decimal? @map("discount_value") @db.Decimal(12, 2)
   snapshotName  String?  @map("snapshot_name") // name / code when the line was written, set when its product was replaced
   snapshotSku   String?  @map("snapshot_sku")
+  /// colour / pattern picks [{ name, qty }] chosen by the customer / staff; NULL = none / mixed (docs/product-variant-options.md)
+  variantPicks  Json?    @map("variant_picks")
 
   onlineOrder OnlineOrder @relation(fields: [onlineOrderId], references: [id], onDelete: Cascade)
   product     Product     @relation(fields: [productId], references: [id])

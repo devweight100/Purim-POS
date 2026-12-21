@@ -7,6 +7,8 @@ import { useProductSheet } from '@/lib/shop/shop-sheet';
 import { CartIcon, NoPhoto, QtyStepper, useShopCardLayout } from './ProductCard';
 import { ImageZoom, type ZoomTarget } from './ImageZoom';
 import { shop } from './shop-theme';
+import { ShopVariantPicker } from './ShopVariantPicker';
+import type { VariantPick } from '@shared/variant-picks';
 
 /**
  * The order sheet (docs/online-shop-home.md): opened by any product card, it rises from the bottom with the photo
@@ -28,6 +30,10 @@ function Sheet({ product }: { product: ShopProduct }) {
   const firstInStock = Math.max(0, product.units.findIndex((u) => u.inStock));
   const [unitIdx, setUnitIdx] = useState(firstInStock);
   const [qty, setQty] = useState(1);
+  // colour / pattern picks (docs/product-variant-options.md): picking more than the quantity raises it
+  const [picks, setPicks] = useState<VariantPick[]>([]);
+  const options = product.variantOptions ?? [];
+  const picked = picks.reduce((n, p) => n + p.qty, 0);
   const [zoom, setZoom] = useState<ZoomTarget | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLButtonElement>(null);
@@ -144,17 +150,31 @@ function Sheet({ product }: { product: ShopProduct }) {
           {inStock ? (
             <div className="flex items-center justify-between gap-3">
               <p className="text-base font-semibold text-slate-700">จำนวน ({unit.name})</p>
-              <QtyStepper value={qty} onChange={setQty} label={product.name} />
+              <QtyStepper value={qty} onChange={(n) => setQty(Math.max(n, picked))} label={product.name} />
             </div>
           ) : (
             <p className="rounded-2xl bg-slate-100 px-3 py-3 text-center text-base font-semibold text-slate-700">{unit.name}นี้หมด สั่งไม่ได้ตอนนี้</p>
+          )}
+
+          {inStock && options.length > 0 && (
+            <ShopVariantPicker
+              options={options}
+              picks={picks}
+              quantity={qty}
+              unitName={unit.name}
+              onChange={(next) => {
+                setPicks(next);
+                const n = next.reduce((t, p) => t + p.qty, 0);
+                if (n > qty) setQty(n);
+              }}
+            />
           )}
 
           <button
             type="button"
             disabled={!inStock}
             onClick={() => {
-              add(product, unit, qty);
+              add(product, unit, qty, picks);
               markAdded(product.name);
               shut();
             }}

@@ -1,5 +1,6 @@
 'use client';
 
+import { VariantLineNote, VariantPickButton } from './VariantLineParts';
 import { PosShopLogo } from './PosShopLogo';
 import { startCartBillShare } from '@/lib/pos/bill-image-actions';
 import { filterPosProducts } from '@/lib/pos/use-product-filter';
@@ -821,6 +822,10 @@ export function PosListLayout({
                               📝 โน้ต: {item.itemNote}
                             </span>
                           )}
+                          <div className="ml-8 flex flex-wrap items-center gap-2 empty:hidden">
+                            <VariantLineNote item={item} className="mt-0" />
+                            <VariantPickButton item={item} onBefore={() => onSelectCartIndex?.(idx)} />
+                          </div>
                         </div>
                       </td>
                       <td className="py-4 px-4 text-right font-bold text-slate-800 text-base sm:text-lg">
@@ -930,6 +935,8 @@ export function PosListLayout({
                 <span className="bg-white px-1.5 py-0.5 rounded border border-slate-300 font-bold">[F3] ส่วนลด/หน่วย</span>
                 <span>•</span>
                 <span className="bg-white px-1.5 py-0.5 rounded border border-slate-300 font-bold">[F4] แก้ไขราคา</span>
+                <span>•</span>
+                <span className="bg-white px-1.5 py-0.5 rounded border border-slate-300 font-bold">[Shift+F2] สี/ลาย</span>
                 <span>•</span>
                 <span>[+ / -] ปรับจำนวน</span>
                 <span>•</span>

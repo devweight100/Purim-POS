@@ -102,7 +102,8 @@ export class QuotationsService {
         contactPhone: input.contactPhone, address: input.address, note: input.note, validUntil,
         subtotal: totals.subtotal, deliveryFee: totals.deliveryFee ?? 0, totalAmount: totals.total,
       },
-      items: lines.map((l, i) => ({ ...l, sku: skus.get(l.productId) || '', total: onlineLineTotal(l), sortOrder: i })),
+      // quotation lines keep no colour / pattern picks (docs/product-variant-options.md)
+      items: lines.map(({ variantPicks: _picks, ...l }, i) => ({ ...l, sku: skus.get(l.productId) || '', total: onlineLineTotal(l), sortOrder: i })),
     };
   }
 

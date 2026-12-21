@@ -307,6 +307,7 @@ export function toStoreProduct(p: ApiProduct | CachedProduct): Product {
     id: pId,
     name: p.name || 'สินค้า',
     manufacturerName: p.manufacturerName || null,
+    variantOptions: Array.isArray(p.variantOptions) ? p.variantOptions : [],
     sku: p.sku || 'SKU',
     categoryId: p.categoryId || '',
     category: p.category,

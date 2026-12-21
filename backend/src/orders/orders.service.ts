@@ -18,6 +18,7 @@ import { onlineLineDiscount } from '../../../shared/src/online-shop';
 import { addQty, decimalQtyAllowed, hasMax2Decimals, mulQty, parseQty, qn, subQty } from '../common/qty';
 import { nextDocNumber } from '../common/doc-number';
 import { ORDER_ITEMS_IN_BILL_ORDER } from './order-item-order';
+import { variantPicksOrNull } from '../common/variant-picks';
 
 /** Seller shown with a bill: never the password / PIN hashes. */
 const ORDER_USER_SELECT = { select: { id: true, username: true, fullName: true, role: true } } as const;
@@ -314,6 +315,8 @@ export class OrdersService {
           unitCost: unitCost,
           total: itemTotal,
           bundleData: bundleSnapshot,
+          // colour / pattern picks, only the product's options and never more than the line (docs/product-variant-options.md)
+          variantPicks: variantPicksOrNull(item.variantPicks, product.variantOptions, item.quantity),
         });
       }
 

@@ -773,6 +773,16 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - CI: `e2e/64…:88` failed on every main run (list bar wrapped at 1093 on CI fonts, 2 px slack locally). "ใบจัดของ" / "รูปบิล" are icon-only below xl → 52 px slack.
 - No migration. Server update only, no desktop change.
 
+## 2026-12-21 Colour / pattern options on one barcode, picked with counts in the POS and the LINE shop (docs/product-variant-options.md)
+
+- Owner request: one barcode, several colours or patterns. The POS and the LINE shop pick them with a count each; they show as a note on the line; nothing picked = mixed (คละสีคละลาย).
+- Back office: product form "ตัวเลือกสี / ลาย" chips (`VariantOptionsField`). It replaces the single "สี" box, which was never saved.
+- Rule: `shared/src/variant-picks.ts`. Only the product's options; counts in the line's unit; never more than the line; the rest is "คละ". The server checks again at checkout and for LINE orders.
+- POS: the "สี/ลาย" button or Shift+F2 opens `VariantPickDialog`. The note shows on the line and prints on the 80 mm and A4 receipts, picking slip, delivery note and bill picture. Lines with picks are not rolled into packs.
+- LINE shop: picker in the order sheet and the cart. The order page, staff screen, picking slip and delivery note show it; "ไปขายที่ POS" carries it. Quotations store no picks.
+- Additive migration `20270101000000_product_variant_options`: `products.variant_options`, `order_items.variant_picks`, `online_order_items.variant_picks`.
+- Server update only, no desktop change.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

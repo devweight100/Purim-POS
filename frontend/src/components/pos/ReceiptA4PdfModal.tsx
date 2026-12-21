@@ -43,6 +43,8 @@ export interface ReceiptA4Item {
   discountAmount?: number;
   /** per-unit discount of the line ("฿5.00/หน่วย"), fresh receipts only */
   discountNote?: string;
+  /** colour / pattern picks "แดง 2 · คละ 3": one more line under the name (docs/product-variant-options.md) */
+  variantNote?: string;
   claimDiscountAmount?: number;
   lineTotal: number;
 }
@@ -125,10 +127,10 @@ export function receiptA4Layout(data: Pick<ReceiptA4Data, 'payments' | 'claimInf
   return { paddingMm: 8, headerMm: 66, footerMm, tableHeadMm: 7, fontPx: 11, linePx: 15, rowPadPx: 7 };
 }
 
-/** Planned text lines of each item row: the wrapped name (up to 3 lines), 2 when the discount has a per-unit note. */
+/** Planned text lines of each item row: the wrapped name (up to 3 lines) + 1 for a colour / pattern note, at least 2 when the discount has a per-unit note. */
 export function receiptA4RowLines(items: ReceiptA4Item[]): number[] {
   const cpl = charsPerLine(RECEIPT_DESC_MM, 11.5, 14);
-  return items.map((it) => Math.max(estimateLines(it.name, cpl, 3), (it.discountAmount || 0) > 0 && it.discountNote ? 2 : 1));
+  return items.map((it) => Math.max(estimateLines(it.name, cpl, 3) + (it.variantNote ? 1 : 0), (it.discountAmount || 0) > 0 && it.discountNote ? 2 : 1));
 }
 
 export function ReceiptA4PdfModal({ open, onOpenChange, data }: ReceiptA4PdfModalProps) {
@@ -746,7 +748,8 @@ export const ReceiptA4Document = React.forwardRef<
           <>
             <td className={`${td} text-center font-mono font-bold`}>{idx + 1}</td>
             <td className={td}>
-              <A4Clamp lines={lines} className="font-bold text-black">{item.name}</A4Clamp>
+              <A4Clamp lines={item.variantNote ? Math.max(1, lines - 1) : lines} className="font-bold text-black">{item.name}</A4Clamp>
+              {item.variantNote ? <span className="block truncate font-medium text-slate-700" data-testid="a4-variant-note">สี/ลาย: {item.variantNote}</span> : null}
             </td>
             <td className={`${td} text-center font-bold font-mono whitespace-nowrap`}>{formatQty(item.quantity, { grouping: true })}</td>
             <td className={`${td} text-center font-medium whitespace-nowrap overflow-hidden`}>{item.unitName || 'ชิ้น'}</td>
