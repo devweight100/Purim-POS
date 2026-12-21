@@ -800,6 +800,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Not saved: a red message at the top with the reason and a red box "ยังไม่ได้บันทึก: …" above the footer; the editor keeps the changes. The button reads "กำลังบันทึก…" while it works.
 - No migration. Server update only, no desktop change. Playwright spec 83; spec 71 follows the new flow.
 
+## 2026-12-21 A4 PDF: Thai text no longer cut in half (docs/a4-pdf-thai-text.md)
+
+- Owner: an installment receipt exported to PDF had every item name, the "ชำระงวดที่ 1" / "ต้นฉบับ (ORIGINAL)" badges and "หน้า 1/1" cut in half.
+- Cause: html2canvas measures font baselines with a 1×1 GIF `<img>`; Tailwind's `img { display: block }` broke the measurement, so all text was drawn ~1/3 line low and clipped boxes cut it.
+- Fix: `pdf-print-service.ts` adds the `display: inline` override for that GIF around every capture. This covers all A4 PDFs, shift summary, labels and the bill picture; `BillImageCard`'s own copy was removed.
+- Direct print was not affected (HTML print). No migration. Server update only, no desktop change. Playwright spec 84 checks the drawn picture and fails without the fix.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

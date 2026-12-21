@@ -509,8 +509,22 @@ function replaceModernColors(root: HTMLElement): void {
   }
 }
 
+/** the picture html2canvas 1.4 measures font baselines with (dist/html2canvas.js SMALL_IMAGE) */
+export const H2C_METRICS_GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+/**
+ * Page fixes needed while html2canvas draws, undone afterwards:
+ * - html2canvas reads the <html>/<body> background of the live page, which is oklch(): plain white instead.
+ * - html2canvas measures each font's baseline in THIS page with a 1x1 GIF <img>. Tailwind's `img { display: block }`
+ *   breaks that measurement, so every text is drawn about 1/3 line too low. In a clipped box (A4 item names,
+ *   "ต้นฉบับ (ORIGINAL)" / "ชำระงวดที่" badges, "หน้า 1/1") the text was cut in half in the A4 PDF
+ *   (owner 2026-12-21, docs/a4-pdf-thai-text.md). Only that GIF, only while drawing.
+ */
 async function withPlainPageBackground<T>(run: () => Promise<T>): Promise<T> {
-  // html2canvas reads the <html>/<body> background of the live page, which is oklch() too
+  const fix = document.createElement('style');
+  fix.setAttribute('data-h2c-baseline-fix', '');
+  fix.textContent = `img[src="${H2C_METRICS_GIF}"] { display: inline !important; }`;
+  document.head.appendChild(fix);
   const targets = [document.documentElement, document.body].filter(Boolean) as HTMLElement[];
   const saved = targets.map((el) => el.style.getPropertyValue('background-color'));
   const savedPrio = targets.map((el) => el.style.getPropertyPriority('background-color'));
@@ -518,6 +532,7 @@ async function withPlainPageBackground<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } finally {
+    fix.remove();
     targets.forEach((el, i) => {
       if (saved[i]) el.style.setProperty('background-color', saved[i], savedPrio[i]);
       else el.style.removeProperty('background-color');

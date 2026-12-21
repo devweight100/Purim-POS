@@ -219,9 +219,6 @@ const waitImages = (el: HTMLElement) =>
   Promise.all(Array.from(el.querySelectorAll('img')).map((img) =>
     img.complete ? Promise.resolve() : new Promise<void>((res) => { img.onload = () => res(); img.onerror = () => res(); })));
 
-/** the picture html2canvas 1.4 measures font baselines with (dist/html2canvas.js SMALL_IMAGE) */
-const H2C_METRICS_GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-
 /** Draw a card off-screen (2x, sharp on phones). */
 async function renderToCanvas(card: (ref: (n: HTMLDivElement | null) => void) => ReactNode): Promise<HTMLCanvasElement> {
   const host = document.createElement('div');
@@ -229,20 +226,15 @@ async function renderToCanvas(card: (ref: (n: HTMLDivElement | null) => void) =>
   host.style.cssText = 'position:fixed;left:-20000px;top:0;pointer-events:none;';
   document.body.appendChild(host);
   const root = createRoot(host);
-  const fix = document.createElement('style');
   try {
     const el = await new Promise<HTMLDivElement>((resolve) => {
       root.render(card((n) => { if (n) resolve(n); }));
     });
     await waitImages(el);
     if (document.fonts?.ready) await document.fonts.ready;
-    // html2canvas measures each font's baseline in THIS page with a 1x1 GIF <img>; Tailwind's `img { display: block }`
-    // breaks that measurement and every text is drawn about 1/3 line too low. Only that GIF, only while drawing.
-    fix.textContent = `img[src="${H2C_METRICS_GIF}"] { display: inline !important; }`;
-    document.head.appendChild(fix);
+    // capturePrintable also fixes html2canvas' font baseline measurement (text drawn 1/3 line too low otherwise)
     return await capturePrintable(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false });
   } finally {
-    fix.remove();
     root.unmount();
     host.remove();
   }
