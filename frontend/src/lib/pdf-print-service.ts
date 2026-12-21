@@ -426,6 +426,12 @@ export async function printDocumentIframe(
   printIframeOnce(frame);
 }
 
+/**
+ * A4 PDF picture scale: 4 = 384 ppi on the paper (was 2.5 = 240 ppi JPEG, printed blurry; owner 2026-12-21
+ * "ปริ้นออกมาก็ไม่ค่อยชัด"). PNG at this size is ~0.85 MB a page, smaller than JPEG at the same size.
+ */
+export const A4_PDF_SCALE = 4;
+
 /** Render a canvas onto A4 pages, slicing it vertically when taller than one page. */
 function addCanvasPaged(pdf: jsPDF, canvas: HTMLCanvasElement, margin: number, firstPage: boolean): void {
   const pageW = 210;
@@ -451,7 +457,8 @@ function addCanvasPaged(pdf: jsPDF, canvas: HTMLCanvasElement, margin: number, f
     ctx.drawImage(canvas, 0, offset, canvas.width, h, 0, 0, canvas.width, h);
     if (!first) pdf.addPage();
     first = false;
-    pdf.addImage(slice.toDataURL('image/jpeg', 0.95), 'JPEG', margin, margin, printW, Math.min(printH, h / pxPerMm));
+    // lossless: JPEG blurred the edges of the letters (docs/a4-pdf-thai-text.md, "Sharpness")
+    pdf.addImage(slice.toDataURL('image/png'), 'PNG', margin, margin, printW, Math.min(printH, h / pxPerMm), undefined, 'FAST');
     offset += h;
   }
 }
@@ -540,10 +547,10 @@ async function withPlainPageBackground<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-function captureElement(element: HTMLElement): Promise<HTMLCanvasElement> {
+function captureElement(element: HTMLElement, scale = 2.5): Promise<HTMLCanvasElement> {
   return withPlainPageBackground(() => html2canvas(element, {
     onclone: (_doc: Document, clonedEl: HTMLElement) => replaceModernColors(clonedEl),
-    scale: 2.5,
+    scale,
     useCORS: true,
     allowTaint: true,
     backgroundColor: '#ffffff',
@@ -580,11 +587,11 @@ export async function buildA4Pdf(element: HTMLElement): Promise<jsPDF> {
     : (Array.from(element.querySelectorAll('.a4-page')) as HTMLElement[]);
   if (sheets.length > 0) {
     for (let i = 0; i < sheets.length; i++) {
-      const canvas = await captureElement(sheets[i]);
+      const canvas = await captureElement(sheets[i], A4_PDF_SCALE);
       addCanvasPaged(pdf, canvas, 0, i === 0);
     }
   } else {
-    const canvas = await captureElement(element);
+    const canvas = await captureElement(element, A4_PDF_SCALE);
     addCanvasPaged(pdf, canvas, 8, true);
   }
   return pdf;

@@ -54,3 +54,27 @@ export them again.
 
   Without the fix the same check measured 38–41 % (badges) and 75 % (name), so the test fails.
 - Specs 54 (A4 frames), 48 (debt / PO A4) and 68 (bill picture) pass.
+
+## Sharpness (same day)
+
+Owner: "แล้วปริ้นออกมาก็ไม่ค่อยชัดด้วย". The A4 PDF held one JPEG per sheet at 240 ppi (scale 2.5, quality 0.95). On paper
+the letters had soft edges, and JPEG blurred them further.
+
+Now `buildA4Pdf` draws each sheet at `A4_PDF_SCALE = 4` (3176 × 4492 px = **384 ppi**) and stores it as **PNG**
+(lossless, jsPDF 'FAST' compression). This applies to every A4 PDF ("ดาวน์โหลด PDF" and "เปิดแท็บใหม่"); the 80 mm
+slip PDF is unchanged.
+
+Measured on a 12-item receipt, 1 sheet (Chromium):
+
+| | ppi | format | file size | time to make |
+|---|---|---|---|---|
+| before | 240 | JPEG 0.95 | 0.63 MB | 1.3 s |
+| **now** | **384** | **PNG** | **0.85 MB** | **2.9 s** |
+| tried: 384 ppi JPEG 0.92 | 384 | JPEG | 1.03 MB | 1.1 s |
+| tried: 480 ppi PNG | 480 | PNG | 1.13 MB | 3.8 s |
+
+At 600 dpi zoom, 384 ppi PNG is clearly sharper than before; 480 ppi adds little for its size. A document of several
+sheets grows by about 0.85 MB and 3 s per sheet. Direct printing ("พิมพ์เอกสาร A4") prints HTML at the printer's own
+resolution and was already sharp.
+
+Spec 84 also checks the sheet picture is > 380 ppi.

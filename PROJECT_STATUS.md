@@ -806,6 +806,7 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Cause: html2canvas measures font baselines with a 1×1 GIF `<img>`; Tailwind's `img { display: block }` broke the measurement, so all text was drawn ~1/3 line low and clipped boxes cut it.
 - Fix: `pdf-print-service.ts` adds the `display: inline` override for that GIF around every capture. This covers all A4 PDFs, shift summary, labels and the bill picture; `BillImageCard`'s own copy was removed.
 - Direct print was not affected (HTML print). No migration. Server update only, no desktop change. Playwright spec 84 checks the drawn picture and fails without the fix.
+- Sharper print: each A4 PDF sheet is now 384 ppi PNG (`A4_PDF_SCALE = 4`), was 240 ppi JPEG. A 1-sheet receipt went from 0.63 MB to 0.85 MB and takes ~3 s; 80 mm slips are unchanged.
 
 ## Production Readiness Work In Progress
 

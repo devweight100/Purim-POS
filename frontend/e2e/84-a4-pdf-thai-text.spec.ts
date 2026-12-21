@@ -8,7 +8,7 @@ import { api, apiLogin, uiLogin } from './helpers';
  * แสดงไม่ครบ ตำแหน่ง ต้นฉบับกับชำระแล้วขาดครึ่งๆกลางๆ". The A4 PDF is a picture drawn by html2canvas; its text was drawn
  * about 1/3 line too low (font baselines measured wrong), so clipped text was cut in half. This checks the picture
  * itself: the white letters of the "ชำระงวดที่ 1" / "ต้นฉบับ (ORIGINAL)" badges sit in the middle of their badge, and
- * the item name is not pushed to the bottom of its cell.
+ * the item name is not pushed to the bottom of its cell. The picture is 384 ppi PNG (was 240 ppi JPEG, printed blurry).
  */
 test.describe.configure({ mode: 'serial' });
 
@@ -31,13 +31,13 @@ test.beforeAll(async () => {
 });
 
 test('installment receipt A4 PDF: badges and item names drawn inside their boxes (not cut in half)', async ({ page }) => {
-  // keep every sheet picture the PDF is made of (one JPEG per .a4-page)
+  // keep every sheet picture the PDF is made of (one PNG per .a4-page)
   await page.addInitScript(() => {
     const w = window as unknown as { __a4Shots: HTMLCanvasElement[] };
     w.__a4Shots = [];
     const orig = HTMLCanvasElement.prototype.toDataURL;
     HTMLCanvasElement.prototype.toDataURL = function (this: HTMLCanvasElement, type?: string, q?: number) {
-      if (type === 'image/jpeg' && this.width > 1000) w.__a4Shots.push(this);
+      if (type === 'image/png' && this.width > 1000) w.__a4Shots.push(this);
       return orig.call(this, type, q);
     };
   });
@@ -95,11 +95,14 @@ test('installment receipt A4 PDF: badges and item names drawn inside their boxes
     const badges = Array.from(sheet.querySelectorAll('span')).filter((el) => /^(ชำระงวดที่ 1|ต้นฉบับ \(ORIGINAL\))$/.test(el.textContent!.trim()));
     const nameCell = Array.from(sheet.querySelectorAll('[data-a4-row] div')).find((el) => el.textContent === name)!;
     return {
+      ppi: shot.width / (210 / 25.4),
       badges: badges.map((el) => ({ text: el.textContent, ink: inkRows(box(el), white) })),
       name: inkRows(box(nameCell), dark),
     };
   }, NAME);
 
+  // sharp on paper (owner: "ปริ้นออกมาก็ไม่ค่อยชัด"): 384 ppi lossless, was 240 ppi JPEG
+  expect(r.ppi).toBeGreaterThan(380);
   expect(r.badges).toHaveLength(2);
   for (const b of r.badges) {
     // the letters are in the middle of the badge (the bug put them ~1/3 line low, half below the badge)
