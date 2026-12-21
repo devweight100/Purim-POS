@@ -17,7 +17,7 @@
  * Arithmetic on money columns that the JS version did in floating point (qty x price, total x factor)
  * is done in float8 here too, so a figure is rounded from the same value.
  */
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { round2n as round2 } from '../../../shared/src/money';
 import { productSupplierCte, UNKNOWN_SUPPLIER_ID, UNKNOWN_SUPPLIER_NAME } from '../claims/claim-supplier';
@@ -590,13 +590,20 @@ const CUSTOMER_SORTS: Record<string, Prisma.Sql> = {
   name: Prisma.sql`name ASC`,
 };
 
+/** customers tab lists: every buyer of the period, or registered members only (no walk-in row) */
+export const CUSTOMER_LISTS = ['all', 'members'];
+
 export async function customersTabSql(db: Db, range: DateRange, now: number, lq: ListQuery) {
   const sort = lq.sort || 'spent';
   if (!CUSTOMER_SORTS[sort]) throw new BadRequestException(`sort ไม่ถูกต้อง (${Object.keys(CUSTOMER_SORTS).join(', ')})`);
   const tie = Prisma.sql`last_at DESC NULLS LAST, name, id`;
-  const search = lq.q
-    ? Prisma.sql`WHERE (name ILIKE ${likePattern(lq.q)} OR code ILIKE ${likePattern(lq.q)} OR phone ILIKE ${likePattern(lq.q)})`
-    : Prisma.empty;
+  const list = lq.list || 'all';
+  if (!CUSTOMER_LISTS.includes(list)) throw new BadRequestException(`list ไม่ถูกต้อง (${CUSTOMER_LISTS.join(', ')})`);
+  const conds: Prisma.Sql[] = [];
+  if (lq.q) conds.push(Prisma.sql`(name ILIKE ${likePattern(lq.q)} OR code ILIKE ${likePattern(lq.q)} OR phone ILIKE ${likePattern(lq.q)})`);
+  // members only: drop the walk-in "ลูกค้าทั่วไป" row (bills without a member)
+  if (list === 'members') conds.push(Prisma.sql`id <> 'GENERAL'`);
+  const search = conds.length ? Prisma.sql`WHERE ${Prisma.join(conds, ' AND ')}` : Prisma.empty;
   const code = Prisma.sql`COALESCE(NULLIF(c.profile::jsonb ->> 'code', ''), NULLIF(c.profile::jsonb ->> 'customerCode', ''), upper(right(c.id, 6)))`;
   const profSpent = jsonNum(Prisma.sql`(c.profile::jsonb -> 'totalSpent')`);
   const profOrders = jsonNum(Prisma.sql`(c.profile::jsonb -> 'totalOrders')`);
@@ -692,6 +699,7 @@ export async function customersTabSql(db: Db, range: DateRange, now: number, lq:
     page: lq.page,
     limit: lq.limit,
     sort,
+    list,
     customerCount: num(totals?.n),
     totalSpentAll: round2(totals?.spent),
     filteredTotals: {
@@ -701,6 +709,114 @@ export async function customersTabSql(db: Db, range: DateRange, now: number, lq:
       points: num(matched?.points),
     },
     topCustomers: pick('top'),
+  };
+}
+
+// ─── 5b. One member's purchases (drill-down of the customers tab) ───
+/** Most bills / product rows the member drill-down returns (most recent bills, biggest products first). */
+export const MEMBER_PURCHASE_ROWS = 200;
+
+/**
+ * Purchases of ONE member in the period, with the customers-tab rule: a bill counts when it is not
+ * VOIDED / REFUNDED and its createdAt is in the period, net of ALL its partial returns - so
+ * summary.totalSpent equals the member's "ยอดซื้อสะสมรวม" row of the customers tab for the same period.
+ * Products: qty in the unit sold minus the qty returned of that line; amount = line total x (bill total /
+ * bill subtotal) minus the refund of that line (the bill-discount share, as in best sellers).
+ */
+export async function memberPurchasesSql(db: Db, customerId: string, range: DateRange) {
+  const code = Prisma.sql`COALESCE(NULLIF(c.profile::jsonb ->> 'code', ''), NULLIF(c.profile::jsonb ->> 'customerCode', ''), upper(right(c.id, 6)))`;
+  const cust = await db.$queryRaw<any[]>(Prisma.sql`
+    SELECT c.id, ${code} AS code, COALESCE(NULLIF(c.name, ''), 'สมาชิก') AS name, COALESCE(NULLIF(c.phone, ''), '-') AS phone, c.points,
+           COALESCE((SELECT SUM(d.remaining_amount) FROM customer_debts d
+                     WHERE d.customer_id = c.id AND d.remaining_amount > 0 AND d.status::text <> 'PAID'), 0)::float8 AS debt
+    FROM customers c WHERE c.id = ${customerId}`);
+  if (!cust.length) throw new NotFoundException('ไม่พบสมาชิกนี้');
+  const bills = Prisma.sql`
+    bills AS MATERIALIZED (
+      SELECT o.id, o.order_number, o.created_at, o.total_amount::float8 AS total, o.subtotal,
+             COALESCE(rt.amount, o.returned_amount)::float8 AS returned
+      FROM orders o
+      LEFT JOIN (SELECT r.order_id, SUM(r.refund_amount) AS amount FROM order_returns r GROUP BY r.order_id) rt ON rt.order_id = o.id
+      WHERE o.customer_id = ${customerId} AND ${NOT_VOID} ${sqlRange(Prisma.sql`o.created_at`, range)})`;
+  const month = Prisma.sql`to_char((b.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM')`;
+  const [sum, monthly, billRows, products] = await Promise.all([
+    db.$queryRaw<any[]>(Prisma.sql`WITH ${bills}
+      SELECT COUNT(*)::int AS n, COALESCE(SUM(total), 0)::float8 AS gross, COALESCE(SUM(returned), 0)::float8 AS returned,
+             MIN(created_at) AS first_at, MAX(created_at) AS last_at FROM bills b`),
+    db.$queryRaw<any[]>(Prisma.sql`WITH ${bills}
+      SELECT ${month} AS month, COUNT(*)::int AS n, SUM(total - returned)::float8 AS spent FROM bills b GROUP BY 1 ORDER BY 1 DESC`),
+    db.$queryRaw<any[]>(Prisma.sql`WITH ${bills}
+      SELECT b.id, b.order_number, b.created_at, b.total, b.returned,
+             (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = b.id)::int AS lines,
+             (SELECT string_agg(DISTINCT p.method::text, ',') FROM payments p WHERE p.order_id = b.id) AS methods,
+             COUNT(*) OVER ()::int AS n_all
+      FROM bills b ORDER BY b.created_at DESC, b.id LIMIT ${MEMBER_PURCHASE_ROWS}`),
+    db.$queryRaw<any[]>(Prisma.sql`WITH ${bills},
+      lines AS MATERIALIZED (
+        SELECT oi.product_id, COALESCE(NULLIF(oi.unit_name, ''), NULLIF(p.unit, ''), 'ชิ้น') AS unit,
+               COALESCE(NULLIF(oi.snapshot_name, ''), NULLIF(p.name, ''), 'สินค้า') AS name,
+               COALESCE(NULLIF(oi.snapshot_sku, ''), NULLIF(p.sku, ''), '-') AS sku,
+               b.id AS bill_id, b.created_at,
+               (oi.quantity - COALESCE(ret.qty, 0))::float8 AS qty,
+               (oi.total::float8 * CASE WHEN b.subtotal > 0 THEN b.total / b.subtotal::float8 ELSE 1 END - COALESCE(ret.amount, 0)::float8) AS amount
+        FROM bills b
+        JOIN order_items oi ON oi.order_id = b.id
+        LEFT JOIN products p ON p.id = oi.product_id
+        LEFT JOIN (SELECT ri.order_item_id, SUM(ri.quantity) AS qty, SUM(ri.refund_amount) AS amount
+                   FROM order_return_items ri GROUP BY ri.order_item_id) ret ON ret.order_item_id = oi.id),
+      g AS MATERIALIZED (
+        SELECT product_id, unit, (array_agg(name ORDER BY created_at DESC))[1] AS name, (array_agg(sku ORDER BY created_at DESC))[1] AS sku,
+               SUM(qty)::float8 AS qty, SUM(amount)::float8 AS amount, COUNT(DISTINCT bill_id)::int AS bills, MAX(created_at) AS last_at
+        FROM lines GROUP BY product_id, unit)
+      SELECT g.*, COUNT(*) OVER ()::int AS n_all FROM g
+      ORDER BY g.amount DESC, g.qty DESC, g.name, g.product_id LIMIT ${MEMBER_PURCHASE_ROWS}`),
+  ]);
+  const c = cust[0];
+  const s0 = sum[0] || {};
+  const orderCount = num(s0.n);
+  const totalSpent = round2(num(s0.gross) - num(s0.returned));
+  const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : '');
+  return {
+    customer: { id: c.id, code: c.code, name: c.name, phone: c.phone, points: num(c.points), outstandingDebt: round2(c.debt) },
+    summary: {
+      orderCount,
+      grossAmount: round2(s0.gross),
+      returnedAmount: round2(s0.returned),
+      totalSpent,
+      // as in the customers tab: one bill = its amount; more = rounded to the baht
+      averageTicket: orderCount === 0 ? 0 : orderCount === 1 ? totalSpent : Math.round(totalSpent / orderCount),
+      firstOrderDate: iso(s0.first_at),
+      lastOrderDate: iso(s0.last_at),
+    },
+    monthly: monthly.map((m) => ({ month: m.month, orderCount: num(m.n), totalSpent: round2(m.spent) })),
+    bills: {
+      total: num(billRows[0]?.n_all),
+      limit: MEMBER_PURCHASE_ROWS,
+      items: billRows.map((b) => ({
+        id: b.id,
+        orderNumber: b.order_number,
+        createdAt: iso(b.created_at),
+        lineCount: num(b.lines),
+        totalAmount: round2(b.total),
+        returnedAmount: round2(b.returned),
+        netAmount: round2(num(b.total) - num(b.returned)),
+        paymentMethods: b.methods ? String(b.methods).split(',') : [],
+      })),
+    },
+    products: {
+      total: num(products[0]?.n_all),
+      limit: MEMBER_PURCHASE_ROWS,
+      items: products.map((p) => ({
+        productId: p.product_id,
+        name: p.name,
+        sku: p.sku,
+        unitName: p.unit,
+        quantity: num(p.qty),
+        amount: round2(p.amount),
+        billCount: num(p.bills),
+        lastOrderDate: iso(p.last_at),
+      })),
+    },
   };
 }
 

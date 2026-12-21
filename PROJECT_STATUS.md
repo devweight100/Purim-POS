@@ -808,6 +808,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Direct print was not affected (HTML print). No migration. Server update only, no desktop change. Playwright spec 84 checks the drawn picture and fails without the fix.
 - Sharper print: each A4 PDF sheet is now 384 ppi PNG (`A4_PDF_SCALE = 4`), was 240 ppi JPEG. A 1-sheet receipt went from 0.63 MB to 0.85 MB and takes ~3 s; 80 mm slips are unchanged.
 
+## 2026-12-21 Member purchase report (docs/member-purchase-report.md)
+
+- Owner: "เพิ่มรายงานที่สามารถดูยอดซื้อของสมาชิกแต่ละคน". The customers report tab (รายงาน → 5. วิเคราะห์ลูกค้า & อายุหนี้) was extended; there is no new page.
+- New "แสดง: ลูกค้าทั้งหมด / เฉพาะสมาชิก" filter (`tab=customers&list=members`) hides the walk-in row. Paging, sort, search, footer and export follow it.
+- A member's name opens their purchases for the page's period (`GET /reports/member-purchases`): bills, net spending, average, debt now; products bought (qty net of returns, amount with the bill-discount share); bills (payment methods, returns); monthly totals. Keys 1/2/3, Esc.
+- Net spending equals the member's row of the customers tab. No migration. Server update only, no desktop change. Backend e2e + Playwright spec 85.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

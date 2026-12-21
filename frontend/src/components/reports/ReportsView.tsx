@@ -23,6 +23,7 @@ import { pctChange } from '@/lib/mobile';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
 import { formatCurrency, formatDate, formatListDateTime } from '@/lib/utils';
 import { SearchableSelect } from '@/components/common/SearchableSelect';
+import { MemberPurchasesDialog } from './MemberPurchasesDialog';
 import { Button } from '@/components/ui/button';
 import { StatusChip } from '@/components/ui/status-chip';
 import { Input } from '@/components/ui/input';
@@ -257,6 +258,9 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
 
   const [bestSellersSort, setBestSellersSort] = useState<'quantity' | 'revenue' | 'profit' | 'margin'>('quantity');
   const [customerSort, setCustomerSort] = useState<'spent' | 'debt' | 'orders' | 'name'>('spent');
+  // customers tab: everyone, or members only (docs/member-purchase-report.md); the member whose purchases are open
+  const [customerList, setCustomerList] = useState<'all' | 'members'>('all');
+  const [memberDetail, setMemberDetail] = useState<{ id: string; name: string } | null>(null);
   const [inventorySubFilter, setInventorySubFilter] = useState<'all' | 'deadstock' | 'lowstock'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('');
   const [supplierFilter, setSupplierFilter] = useState<string>('');
@@ -281,6 +285,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
     inventorySubFilter,
     bestSellersSort,
     customerSort,
+    customerList,
     categoryFilter,
     supplierFilter,
   ]);
@@ -311,6 +316,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
           q: serverSearch,
           ...(activeSort ? { sort: activeSort } : {}),
           ...(activeTab === 'inventory' ? { list: inventorySubFilter } : {}),
+          ...(activeTab === 'customers' ? { list: customerList } : {}),
           ...((activeTab === 'bestsellers' || activeTab === 'inventory') && categoryFilter ? { categoryId: categoryFilter } : {}),
           ...(activeTab === 'inventory' && supplierFilter ? { supplierId: supplierFilter } : {}),
         }
@@ -323,7 +329,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
         pageSize,
         serverSearch,
         activeSort || '',
-        activeTab === 'inventory' ? inventorySubFilter : '',
+        activeTab === 'inventory' ? inventorySubFilter : activeTab === 'customers' ? customerList : '',
         activeTab === 'bestsellers' || activeTab === 'inventory' ? categoryFilter : '',
         activeTab === 'inventory' ? supplierFilter : '',
       ])
@@ -489,6 +495,7 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
       ...periodParams,
       ...(activeSort ? { sort: activeSort } : {}),
       ...(activeTab === 'inventory' && inventorySubFilter !== 'all' ? { list: inventorySubFilter } : {}),
+      ...(activeTab === 'customers' && customerList !== 'all' ? { list: customerList } : {}),
       ...((activeTab === 'bestsellers' || activeTab === 'inventory') && categoryFilter ? { categoryId: categoryFilter } : {}),
       ...(activeTab === 'inventory' && supplierFilter ? { supplierId: supplierFilter } : {}),
       ...(isServerListTab && serverSearch ? { q: serverSearch } : {}),
@@ -895,6 +902,35 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                   onClick={() => setBestSellersSort(opt.key)}
                   className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     bestSellersSort === opt.key
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeTab === 'customers' && (
+            <div className="flex flex-wrap items-center gap-btn" role="group" aria-label="แสดงลูกค้า">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
+                <Users className="w-3.5 h-3.5" />
+                <span>แสดง:</span>
+              </span>
+              {(
+                [
+                  { key: 'all', label: 'ลูกค้าทั้งหมด' },
+                  { key: 'members', label: 'เฉพาะสมาชิก' },
+                ] as { key: typeof customerList; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  aria-pressed={customerList === opt.key}
+                  onClick={() => setCustomerList(opt.key)}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    customerList === opt.key
                       ? 'bg-indigo-600 text-white shadow-2xs'
                       : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                   }`}
@@ -1947,9 +1983,10 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
           {/* Table 1: Customer Purchases & Spending Report */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="p-3.5 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <Users className="w-4 h-4 text-indigo-600" />
                 <span className="font-bold text-sm text-slate-900">ตารางสรุปยอดซื้อและประวัติลูกค้าแต่ละราย</span>
+                <span className="text-xs text-slate-500 print:hidden">คลิกชื่อสมาชิกเพื่อดูสินค้าและบิลที่ซื้อ</span>
               </div>
               <Link href="/customers" className="text-xs font-semibold text-indigo-600 hover:underline print:hidden">
                 ไปหน้าทะเบียนสมาชิก &gt;
@@ -1990,9 +2027,21 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
                           </td>
                           <td className="font-medium text-fg min-w-40 xl:min-w-48">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="line-clamp-2 break-words" title={c.name}>
-                                {c.name}
-                              </span>
+                              {isRealMember ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setMemberDetail({ id: c.id, name: c.name })}
+                                  className="line-clamp-2 break-words text-left text-indigo-700 hover:underline cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-indigo-500"
+                                  title="ดูยอดซื้อ สินค้าที่ซื้อ และรายการบิลของสมาชิกรายนี้"
+                                  data-testid="member-purchases-open"
+                                >
+                                  {c.name}
+                                </button>
+                              ) : (
+                                <span className="line-clamp-2 break-words" title={c.name}>
+                                  {c.name}
+                                </span>
+                              )}
                               {idx === 0 && currentPage === 1 && !serverSearch && customerSort === 'spent' && (
                                 <StatusChip tone="warning">VIP #1</StatusChip>
                               )}
@@ -2319,6 +2368,12 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
           </div>
         </div>
       )}
+      <MemberPurchasesDialog
+        member={memberDetail}
+        period={periodParams}
+        periodLabel={timeRange === 'custom' ? `${customStartDate || '-'} ถึง ${customEndDate || '-'}` : activeRangeMeta.label}
+        onClose={() => setMemberDetail(null)}
+      />
     </div>
   );
 }

@@ -6233,4 +6233,90 @@ d('store flow (e2e)', () => {
     });
   });
 
+  /** docs/member-purchase-report.md: customers tab "members only" + one member's purchases. */
+  describe('reports: member purchases', () => {
+    it('one member: summary net of returns, monthly totals, bills, products; members-only list', async () => {
+      const db = new PrismaClient();
+      try {
+        const now = Date.now();
+        const day = 86400000;
+        const admin = await db.user.findFirstOrThrow({ where: { username: 'admin' } });
+        const mk = (sku: string, price: number) => db.product.create({ data: { name: `E2E ${sku}`, sku, basePrice: price, costPrice: 10 } });
+        const pA = await mk('MBR-A', 100);
+        const pB = await mk('MBR-B', 50);
+        const m = await db.customer.create({ data: { name: 'E2E สมาชิกยอดซื้อ', phone: '0861207731', points: 7, profile: { code: 'MB-77' } } });
+        const other = await db.customer.create({ data: { name: 'E2E สมาชิกอื่น', phone: '0861207732' } });
+        let n = 0;
+        const bill = (customerId: string | undefined, at: number, lines: { p: any; qty: number; price: number }[], discount = 0, status: any = 'COMPLETED', method: any = 'CASH') => {
+          const subtotal = lines.reduce((s, l) => s + l.qty * l.price, 0);
+          return db.order.create({
+            data: {
+              orderNumber: `MBR-${++n}`, userId: admin.id, customerId, status, subtotal, discountAmount: discount, totalAmount: subtotal - discount, createdAt: new Date(at),
+              items: { create: lines.map((l) => ({ productId: l.p.id, quantity: l.qty, unitPrice: l.price, total: l.qty * l.price })) },
+              payments: { create: [{ method, amount: subtotal - discount }] },
+            },
+            include: { items: true },
+          });
+        };
+        // 1 h ago: 2 x A + 1 x B with a 10% bill discount (250 -> 225), then one A returned (90 = its share)
+        const b1 = await bill(m.id, now - 3600000, [{ p: pA, qty: 2, price: 100 }, { p: pB, qty: 1, price: 50 }], 25);
+        await db.orderReturn.create({ data: {
+          returnNumber: 'MBR-R1', orderId: b1.id, refundMethod: 'CASH', refundAmount: 90, reason: 'e2e', createdAt: new Date(now - 1800000),
+          items: { create: [{ orderItemId: b1.items[0].id, productId: pA.id, quantity: 1, baseQuantity: 1, refundAmount: 90, unitCost: 10 }] },
+        } });
+        await db.order.update({ where: { id: b1.id }, data: { returnedAmount: 90 } });
+        // 40 days ago on credit, still owed; a voided bill and another member's bill never count
+        const b2 = await bill(m.id, now - 40 * day, [{ p: pA, qty: 1, price: 100 }], 0, 'COMPLETED', 'CREDIT_DEBT');
+        await db.customerDebt.create({ data: { customerId: m.id, orderId: b2.id, totalDebt: 100, paidAmount: 0, remainingAmount: 100, status: 'PENDING' } });
+        await bill(m.id, now - 7200000, [{ p: pA, qty: 5, price: 100 }], 0, 'VOIDED');
+        await bill(other.id, now - 7200000, [{ p: pB, qty: 3, price: 50 }]);
+        await bill(undefined, now - 7200000, [{ p: pB, qty: 1, price: 50 }]); // walk-in ("ลูกค้าทั่วไป")
+
+        const get = async (q: string) => (await api('get', `/reports/member-purchases?customerId=${m.id}&${q}`, A).expect(200)).body;
+        const r30 = await get('range=30days');
+        expect(r30.customer).toMatchObject({ id: m.id, code: 'MB-77', name: 'E2E สมาชิกยอดซื้อ', phone: '0861207731', points: 7, outstandingDebt: 100 });
+        expect(r30.summary).toMatchObject({ orderCount: 1, grossAmount: 225, returnedAmount: 90, totalSpent: 135, averageTicket: 135 });
+        expect(r30.monthly).toHaveLength(1);
+        expect(r30.monthly[0]).toMatchObject({ orderCount: 1, totalSpent: 135 });
+        expect(r30.bills.total).toBe(1);
+        expect(r30.bills.items[0]).toMatchObject({ orderNumber: b1.orderNumber, lineCount: 2, totalAmount: 225, returnedAmount: 90, netAmount: 135, paymentMethods: ['CASH'] });
+        expect(r30.products.items.map((p: any) => [p.sku, p.quantity, p.amount, p.billCount])).toEqual([['MBR-A', 1, 90, 1], ['MBR-B', 1, 45, 1]]);
+
+        const all = await get('range=all');
+        expect(all.summary).toMatchObject({ orderCount: 2, grossAmount: 325, returnedAmount: 90, totalSpent: 235, averageTicket: 118 });
+        expect(all.bills.items.map((b: any) => b.orderNumber)).toEqual([b1.orderNumber, b2.orderNumber]);
+        expect(all.bills.items[1].paymentMethods).toEqual(['CREDIT_DEBT']);
+        expect(all.monthly.reduce((s: number, x: any) => s + x.totalSpent, 0)).toBeCloseTo(235, 2);
+        expect(all.monthly.reduce((s: number, x: any) => s + x.orderCount, 0)).toBe(2);
+        expect(all.products.items[0]).toMatchObject({ sku: 'MBR-A', quantity: 2, amount: 190, billCount: 2 });
+        expect(all.products.items.reduce((s: number, p: any) => s + p.amount, 0)).toBeCloseTo(all.summary.totalSpent, 2);
+        // custom period = the day of the credit bill only
+        const day2 = new Date(now - 40 * day + 7 * 3600000).toISOString().slice(0, 10);
+        expect((await get(`range=custom&start=${day2}&end=${day2}`)).summary).toMatchObject({ orderCount: 1, totalSpent: 100 });
+
+        // same figure as the member's row of the customers tab; members only drops the walk-in row
+        const tab = async (q: string) => (await api('get', `/reports/tabs?range=all&tab=customers&${q}`, A).expect(200)).body.customers;
+        const row = (await tab('q=0861207731&list=members')).allCustomers;
+        expect(row).toHaveLength(1);
+        expect(row[0]).toMatchObject({ id: m.id, orderCount: 2, totalSpent: 235 });
+        const everyone = await tab('limit=500');
+        const members = await tab('limit=500&list=members');
+        expect(everyone.allCustomers.some((c: any) => c.id === 'GENERAL')).toBe(true);
+        expect(members.list).toBe('members');
+        expect(members.allCustomers.some((c: any) => c.id === 'GENERAL')).toBe(false);
+        expect(members.total).toBe(everyone.total - 1);
+        await api('get', '/reports/tabs?tab=customers&list=nope', A).expect(400);
+
+        await api('get', '/reports/member-purchases?range=all', A).expect(400);
+        await api('get', '/reports/member-purchases?customerId=GENERAL', A).expect(400);
+        await api('get', `/reports/member-purchases?customerId=${m.id}&range=nope`, A).expect(400);
+        await api('get', `/reports/member-purchases?customerId=${m.id}&range=custom&start=2026-13-40`, A).expect(400);
+        await api('get', `/reports/member-purchases?customerId=${randomUUID()}`, A).expect(404);
+        await api('get', `/reports/member-purchases?customerId=${m.id}`).expect(401);
+      } finally {
+        await db.$disconnect();
+      }
+    });
+  });
+
 });

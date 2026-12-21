@@ -42,7 +42,7 @@ export class ReportsController {
    * &tab=sales|bestsellers|inventory|payments|customers|purchases (omit for all)
    * Long lists (best sellers, inventory, customers) are paged: &page=1&limit=50 (max 500)&q=search
    * &sort=quantity|revenue|profit|margin (bestsellers) or spent|debt|orders|name (customers)
-   * &list=all|deadstock|lowstock (inventory) &categoryId=... &supplierId=...
+   * &list=all|deadstock|lowstock (inventory) or all|members (customers) &categoryId=... &supplierId=...
    */
   @Get('tabs')
   async getReportTabs(
@@ -60,6 +60,20 @@ export class ReportsController {
     @Query('supplierId') supplierId?: string,
   ) {
     return this.reportsService.getReportTabs({ range, start, end, tab, page, limit, q, sort, list, categoryId, supplierId }, req?.user);
+  }
+
+  /**
+   * One member's purchases: ?customerId=...&range=...&start=&end= (as /reports/tabs).
+   * Summary, monthly totals, the latest 200 bills and the top 200 products bought (docs/member-purchase-report.md).
+   */
+  @Get('member-purchases')
+  async getMemberPurchases(
+    @Query('customerId') customerId?: string,
+    @Query('range') range?: string,
+    @Query('start') start?: string,
+    @Query('end') end?: string,
+  ) {
+    return this.reportsService.getMemberPurchases({ customerId, range, start, end });
   }
 
   @Get('analytics')

@@ -204,10 +204,53 @@ export interface CustomerDebtsReport extends ReportPage {
   agingBuckets: DebtAgingBucket[];
   allCustomers: CustomerSpendingSummary[]; // one page (sort, q, page, limit)
   sort: string;
+  list?: CustomerList;
   customerCount: number; // every customer of the period
   totalSpentAll: number;
   filteredTotals?: { orders: number; spent: number; debt: number; points: number };
   topCustomers: CustomerSpendingSummary[];
+}
+
+/** customers tab: every buyer of the period, or registered members only (no "ลูกค้าทั่วไป" row) */
+export type CustomerList = 'all' | 'members';
+
+/** GET /reports/member-purchases: one member's purchases in a period (docs/member-purchase-report.md). */
+export interface MemberPurchasesReport {
+  period: { range: ReportTimeRange; start: string | null; end: string | null; endExclusive: boolean; timezone: string };
+  customer: { id: string; code: string; name: string; phone: string; points: number; outstandingDebt: number };
+  summary: {
+    orderCount: number;
+    grossAmount: number;
+    returnedAmount: number;
+    totalSpent: number; // net of returns = the member's row of the customers tab
+    averageTicket: number;
+    firstOrderDate: string;
+    lastOrderDate: string;
+  };
+  monthly: { month: string; orderCount: number; totalSpent: number }[]; // newest month first
+  bills: {
+    total: number;
+    limit: number;
+    items: { id: string; orderNumber: string; createdAt: string; lineCount: number; totalAmount: number; returnedAmount: number; netAmount: number; paymentMethods: string[] }[];
+  };
+  products: {
+    total: number;
+    limit: number;
+    items: { productId: string; name: string; sku: string; unitName: string; quantity: number; amount: number; billCount: number; lastOrderDate: string }[];
+  };
+}
+
+export function memberPurchasesQuery(customerId: string, period: Pick<ReportTabsParams, 'range' | 'start' | 'end'>): string {
+  const q = new URLSearchParams({ customerId, range: period.range });
+  if (period.range === 'custom') {
+    if (period.start) q.set('start', period.start);
+    if (period.end) q.set('end', period.end);
+  }
+  return q.toString();
+}
+
+export function fetchMemberPurchases(customerId: string, period: Pick<ReportTabsParams, 'range' | 'start' | 'end'>): Promise<MemberPurchasesReport> {
+  return apiFetch(`/reports/member-purchases?${memberPurchasesQuery(customerId, period)}`);
 }
 
 // ─── 6. Purchases & supplier claims ───
@@ -269,7 +312,7 @@ export interface ReportTabsParams {
   limit?: number;
   q?: string;
   sort?: string;
-  list?: InventoryList;
+  list?: InventoryList | CustomerList;
   categoryId?: string;
   supplierId?: string;
 }

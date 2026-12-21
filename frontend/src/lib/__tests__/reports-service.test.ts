@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { collectAllPages, reportTabsQuery } from '../reports-service';
+import { collectAllPages, memberPurchasesQuery, reportTabsQuery } from '../reports-service';
 
 describe('reportTabsQuery', () => {
   it('sends paging, search and the inventory view only when set', () => {
@@ -20,6 +20,20 @@ describe('reportTabsQuery', () => {
     expect(reportTabsQuery({ range: 'all', tab: 'inventory', categoryId: '  ', supplierId: '__unknown__' })).toBe(
       'range=all&tab=inventory&supplierId=__unknown__',
     );
+  });
+});
+
+describe('member purchase report queries', () => {
+  it('customers tab sends list=members, never list=all', () => {
+    expect(reportTabsQuery({ range: 'thisMonth', tab: 'customers', list: 'members' })).toBe('range=thisMonth&tab=customers&list=members');
+    expect(reportTabsQuery({ range: 'thisMonth', tab: 'customers', list: 'all' })).toBe('range=thisMonth&tab=customers');
+  });
+  it('member drill-down carries the member and the same period', () => {
+    expect(memberPurchasesQuery('c-1', { range: 'thisYear' })).toBe('customerId=c-1&range=thisYear');
+    expect(memberPurchasesQuery('c 2', { range: 'custom', start: '2026-01-01', end: '2026-03-31' })).toBe(
+      'customerId=c+2&range=custom&start=2026-01-01&end=2026-03-31',
+    );
+    expect(memberPurchasesQuery('c-1', { range: '7days', start: '2026-01-01' })).toBe('customerId=c-1&range=7days');
   });
 });
 

@@ -67,6 +67,7 @@ Owner round 2026-12-13 (`main`).
   - Per-bank rows are also included in CSV/Excel exports of Tab 4, and `exports.service.ts` forwards `sort`, `list`, `categoryId`, `supplierId`, and `q`.
 - **Tab 5 (`customers`)**:
   - Added 1-click sort buttons (`ยอดซื้อสูงสุด`, `หนี้ค้างมากสุด`, `จำนวนบิล`, `ชื่อ ก-ฮ`), drill-down links from owing customers directly to `/debts?status=unpaid&q=...`, and `<tfoot>` `filteredTotals`.
+  - 2026-12-21: "เฉพาะสมาชิก" filter (`list=members`) and a per-member purchase detail opened from the member name (`MemberPurchasesDialog`, `GET /reports/member-purchases`): see `docs/member-purchase-report.md`.
 - **Tab 6 (`purchases`)**:
   - Added supplier search box, `<tfoot>` totals row, and direct drill-down links from AP balances to `/payables`, pending POs to `/purchase-orders`, and claim counts to `/claim-inventory`.
 - **Print Styling (`globals.css` + `ReportsView.tsx`)**:

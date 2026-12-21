@@ -19,6 +19,7 @@ import {
   customersTabSql,
   inventorySnapshotSql,
   inventoryTabSql,
+  memberPurchasesSql,
   parseListQuery,
   paymentDetailsSql,
   paymentsTabSql,
@@ -389,6 +390,36 @@ export class ReportsService {
    * sort (bestsellers: quantity | revenue | profit; customers: spent | debt | orders | name),
    * list (inventory: all | deadstock | lowstock). Totals and counts always cover everything.
    */
+  /**
+   * GET /reports/member-purchases: one member's bills, products and monthly totals for a period
+   * (range / start / end exactly as /reports/tabs). docs/member-purchase-report.md
+   */
+  async getMemberPurchases(q: { customerId?: string; range?: string; start?: string; end?: string }) {
+    const customerId = String(q.customerId ?? '').trim();
+    if (!customerId || customerId.length > 64 || customerId === 'GENERAL') throw new BadRequestException('กรุณาระบุสมาชิก (customerId)');
+    const timeRange = (q.range || '30days') as ReportTimeRange;
+    if (!REPORT_TIME_RANGES.includes(timeRange)) throw new BadRequestException(`ช่วงเวลาไม่ถูกต้อง (${REPORT_TIME_RANGES.join(', ')})`);
+    const customStart = timeRange === 'custom' ? q.start || undefined : undefined;
+    const customEnd = timeRange === 'custom' ? q.end || undefined : undefined;
+    if (customStart) bangkokDayStart(customStart);
+    if (customEnd) bangkokDayStart(customEnd);
+    const { start, end } = reportRangeBounds(timeRange, customStart, customEnd, Date.now());
+    const range: DateRange = Number.isFinite(start) || Number.isFinite(end)
+      ? { ...(Number.isFinite(start) ? { gte: new Date(start) } : {}), ...(Number.isFinite(end) ? { lt: new Date(end) } : {}) }
+      : undefined;
+    const r = await memberPurchasesSql(this.prisma, customerId, range);
+    return {
+      period: {
+        range: timeRange,
+        start: Number.isFinite(start) ? new Date(start).toISOString() : null,
+        end: Number.isFinite(end) ? new Date(end).toISOString() : null,
+        endExclusive: true,
+        timezone: 'Asia/Bangkok',
+      },
+      ...r,
+    };
+  }
+
   async getReportTabs(
     q: {
       range?: string;
