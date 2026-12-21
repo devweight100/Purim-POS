@@ -1,7 +1,8 @@
 'use client';
 
 import { OrderDocTabs } from '@/components/quotations/OrderDocTabs';
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Plus, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -10,7 +11,7 @@ import { PageTitleIcon } from '@/components/layout/NavIcon';
 import { QuotationEditor } from '@/components/quotations/OrderDocEditor';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { formatCurrency, formatDocDate, formatListDateTime, cn } from '@/lib/utils';
-import { quotationsApi, QUOTATION_STATUS_LABELS, type QuotationRow } from '@/lib/quotations';
+import { quotationsApi, QUOTATION_STATUS_LABELS, type QuotationDetail, type QuotationRow } from '@/lib/quotations';
 
 const FILTERS: { value: string; label: string }[] = [
   { value: 'OPEN', label: 'รออนุมัติ' },
@@ -34,6 +35,8 @@ function QuotationsInner() {
   // undefined = closed, null = new quotation
   const [open, setOpen] = useState<string | null | undefined>(params.get('id') ?? undefined);
   const [last, setLast] = useState<string | null>(null);
+  // a quotation just saved: focus its row once the reloaded list has it
+  const focusAfterLoad = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -49,6 +52,37 @@ function QuotationsInner() {
     const t = setTimeout(() => void load(), 0);
     return () => clearTimeout(t);
   }, [load]);
+  useEffect(() => {
+    const id = focusAfterLoad.current;
+    if (!id || !rows?.some((r) => r.id === id)) return;
+    focusAfterLoad.current = null;
+    const el = document.querySelector<HTMLElement>(`[data-testid="quotation-row"][data-id="${id}"]`);
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [rows]);
+
+  /**
+   * Saved (owner 2026-12-21: "กดบันทึกแล้วหน้าจอนิ่ง ... สำเร็จก็เด้งกลับไปหน้าหลักของใบเสนอราคา"): a clear green
+   * message at the top, back to the list with the quotation picked out; "เปิดอีกครั้ง" opens it again (print / convert).
+   */
+  const saved = (x: QuotationDetail, created: boolean) => {
+    toast.success(created ? `สร้างใบเสนอราคา ${x.quotationNo} แล้ว` : `บันทึกใบเสนอราคา ${x.quotationNo} แล้ว`, {
+      id: 'quotation-saved',
+      description: 'กลับมาที่รายการใบเสนอราคา · กด "เปิดอีกครั้ง" เพื่อพิมพ์หรือเปลี่ยนเป็นบิลสั่งของ',
+      richColors: true,
+      position: 'top-center',
+      duration: 6000,
+      action: { label: 'เปิดอีกครั้ง', onClick: () => { setLast(x.id); setOpen(x.id); } },
+    });
+    setLast(x.id);
+    focusAfterLoad.current = x.id;
+    setOpen(undefined);
+    if (params.get('id')) router.replace('/quotations', { scroll: false });
+    // the list shows it: an open quotation is under "รออนุมัติ" (or "ทั้งหมด"), the search must not hide it
+    setSearch('');
+    if (filter !== 'OPEN' && filter !== 'all') setFilter('OPEN');
+    else void load();
+  };
 
   const close = () => {
     const id = open;
@@ -75,6 +109,7 @@ function QuotationsInner() {
         id={open}
         onClose={close}
         onChanged={() => void load()}
+        onSaved={saved}
         onConverted={(orderId) => router.push(`/customer-orders?id=${encodeURIComponent(orderId)}`)}
       />
     );

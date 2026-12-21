@@ -366,6 +366,13 @@ test('ใบเสนอราคา -> บิลสั่งของ -> เช
   await expect(ed.getByTestId('doc-discount-total')).toContainText('2.80');
   await expect(ed.getByTestId('doc-total')).toContainText('85.20');
   await page.keyboard.press('Control+s');
+  // saved: a message says so and the page goes back to the list with the new quotation picked out (owner 2026-12-21)
+  await expect(page.getByText(/^สร้างใบเสนอราคา QT\d{4}-\d{4} แล้ว$/)).toBeVisible();
+  await expect(ed).toBeHidden();
+  const row = page.getByTestId('quotation-row').filter({ hasText: `ลูกค้าเสนอราคา ${TAG}` });
+  await expect(row).toBeFocused();
+  await expect(row).toContainText('รออนุมัติ');
+  await page.keyboard.press('Enter');
   await expect(page.getByTestId('quotation-status')).toContainText('รออนุมัติ');
   const qt = await ed.getByRole('heading').first().textContent();
   expect(qt).toMatch(/ใบเสนอราคา QT/);

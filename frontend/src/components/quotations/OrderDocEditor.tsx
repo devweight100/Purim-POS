@@ -87,6 +87,8 @@ function OrderDocForm({
   const [f, setF] = useState<FormState>(initial);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
+  // why the last save did not go through, shown above the footer until the next save (owner 2026-12-21)
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [pickCustomer, setPickCustomer] = useState(false);
   const nameRef = useRef<HTMLInputElement | null>(null);
   const phoneRef = useRef<HTMLInputElement | null>(null);
@@ -146,13 +148,19 @@ function OrderDocForm({
 
   const save = async () => {
     if (busy || readOnly) return;
+    /** not saved: a clear red message at the top (stays 8 s) + the box above the footer, and the field to fix */
+    const fail = (message: string) => {
+      setSaveError(message);
+      toast.error('บันทึกไม่สำเร็จ', { id: 'doc-save', description: message, richColors: true, position: 'top-center', duration: 8000 });
+    };
+    setSaveError(null);
     if (!f.contactName.trim() && !f.customer) {
-      toast.error('กรุณาใส่ชื่อลูกค้า');
+      fail('กรุณาใส่ชื่อลูกค้า');
       nameRef.current?.focus();
       return;
     }
     if (!filled.length) {
-      toast.error('ยังไม่มีสินค้า — พิมพ์รหัส / บาร์โค้ด / ชื่อสินค้าในแถวว่าง (F2)');
+      fail('ยังไม่มีสินค้า — พิมพ์รหัส / บาร์โค้ด / ชื่อสินค้าในแถวว่าง (F2)');
       grid.current?.focusNewRow();
       return;
     }
@@ -160,19 +168,19 @@ function OrderDocForm({
       const r = f.rows[i];
       const err = docRowError(r);
       if (err) {
-        toast.error(`แถว ${i + 1}: ${err.message}`);
+        fail(`แถว ${i + 1}: ${err.message}`);
         grid.current?.focusCell(i, err.col);
         return;
       }
       const dup = duplicateOf(f.rows, i);
       if (dup >= 0 && dup < i) {
-        toast.error(`แถว ${i + 1}: สินค้าและหน่วยซ้ำกับแถว ${dup + 1} — รวมเป็นแถวเดียว`);
+        fail(`แถว ${i + 1}: สินค้าและหน่วยซ้ำกับแถว ${dup + 1} — รวมเป็นแถวเดียว`);
         grid.current?.focusCell(i, 'unit');
         return;
       }
     }
     if (f.fulfillment === 'DELIVERY' && !feeParsed.ok) {
-      toast.error(feeParsed.error);
+      fail(feeParsed.error);
       feeRef.current?.focus();
       return;
     }
@@ -191,7 +199,7 @@ function OrderDocForm({
       });
       setDirty(false);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ');
+      fail(e instanceof Error && e.message ? e.message : 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่อีกครั้ง');
     } finally {
       setBusy(false);
     }
@@ -335,6 +343,14 @@ function OrderDocForm({
         <OrderDocGrid ref={grid} rows={f.rows} setRows={setRows} level={level} readOnly={readOnly} />
       </div>
 
+      {saveError && (
+        <div role="alert" data-testid="doc-save-error" className="mx-edge mb-2 flex shrink-0 items-start gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">
+          <span aria-hidden>⚠</span>
+          <span className="min-w-0 flex-1">ยังไม่ได้บันทึก: {saveError}</span>
+          <button type="button" onClick={() => setSaveError(null)} className="shrink-0 rounded px-1 text-rose-700 hover:bg-rose-100" aria-label="ปิดข้อความ">✕</button>
+        </div>
+      )}
+
       {/* slim footer */}
       <div className="shrink-0 border-t border-slate-200 bg-white px-edge py-2" data-testid="doc-footer">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -355,7 +371,7 @@ function OrderDocForm({
             <span className="whitespace-nowrap text-muted-foreground">ยอดรวม <b className="text-lg font-semibold text-fg tabular-nums" data-testid="doc-total">{formatCurrency(totals.total)}</b></span>
             {!readOnly && (
               <Button data-testid="doc-save" disabled={busy} onClick={() => void save()} title="บันทึก (Ctrl+S หรือ Ctrl+Enter)">
-                <Save /> {saveLabel} <span className="hidden text-sub opacity-80 xl:inline">Ctrl+S</span>
+                <Save /> {busy ? 'กำลังบันทึก…' : saveLabel} <span className="hidden text-sub opacity-80 xl:inline">Ctrl+S</span>
               </Button>
             )}
           </div>
@@ -406,11 +422,13 @@ export function BackofficeOrderEditor({ onClose, onCreated }: { onClose: () => v
  * New / open quotation (id null = new). OPEN: editable, print, เปลี่ยนเป็นบิลสั่งของ, ยกเลิก; CONVERTED / CANCELLED:
  * read only (print stays).
  */
-export function QuotationEditor({ id, onClose, onChanged, onConverted }: {
+export function QuotationEditor({ id, onClose, onChanged, onConverted, onSaved }: {
   id: string | null;
   onClose: () => void;
   onChanged: () => void;
   onConverted: (orderId: string) => void;
+  /** saved: the page goes back to the list with this quotation picked out (owner 2026-12-21) */
+  onSaved: (q: QuotationDetail, created: boolean) => void;
 }) {
   const [q, setQ] = useState<QuotationDetail | null>(null);
   const [initial, setInitial] = useState<FormState | null>(() => (id ? null : EMPTY('quotation')));
@@ -492,8 +510,7 @@ export function QuotationEditor({ id, onClose, onChanged, onConverted }: {
         )}
         onSave={async (b) => {
           const x = q ? await quotationsApi.update(q.id, b) : await quotationsApi.create(b);
-          toast.success(q ? `บันทึก ${x.quotationNo} แล้ว` : `สร้างใบเสนอราคา ${x.quotationNo} แล้ว`);
-          loaded(x);
+          onSaved(x, !q);
         }}
         extraActions={(dirty) => q && (
           <>

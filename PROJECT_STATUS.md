@@ -793,6 +793,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - The POS's own new-order toast is off (`OnlineOrderWatcher newOrderToast={false}`); the back office is unchanged.
 - No migration. Server update only, no desktop change. Playwright spec 82.
 
+## 2026-12-21 Quotation save: clear message, back to the list (docs/quotation-save-feedback.md)
+
+- Owner: after "บันทึก" the quotation screen stayed as it was. The only message was a small grey one in the corner, so it was unclear whether it had saved.
+- Saved: a green message at the top ("บันทึกใบเสนอราคา QT… แล้ว"), back to the list with the quotation picked out; "เปิดอีกครั้ง" opens it to print or convert.
+- Not saved: a red message at the top with the reason and a red box "ยังไม่ได้บันทึก: …" above the footer; the editor keeps the changes. The button reads "กำลังบันทึก…" while it works.
+- No migration. Server update only, no desktop change. Playwright spec 83; spec 71 follows the new flow.
+
 ## Production Readiness Work In Progress
 
 ### Product Data
