@@ -10,8 +10,9 @@ import { playChime, useOnlineCounts } from '@/lib/online-orders';
 /**
  * Keeps the online-order badge fresh (realtime "onlineOrder" events relayed by ClientDbSync, plus a slow poll)
  * and announces new orders / LINE link requests with a toast and a chime. Mounted in the back office and the POS.
+ * The POS passes `newOrderToast={false}`: its `PosOnlineOrderAlert` bar shows new orders instead (the chime stays).
  */
-export function OnlineOrderWatcher() {
+export function OnlineOrderWatcher({ newOrderToast = true }: { newOrderToast?: boolean } = {}) {
   const user = useAuthStore((s) => s.user);
   const allowed = !!user && hasPermission(user, 'POS_SELL');
   const router = useRouter();
@@ -28,7 +29,7 @@ export function OnlineOrderWatcher() {
       if (!prev) return;
       if (c.new > prev.new) {
         playChime();
-        toast.info(`มีออเดอร์ออนไลน์ใหม่ (${c.new} รายการรอรับ)`, { id: 'online-order-new', duration: 10_000, action: { label: 'เปิดดู', onClick: () => router.push('/online-orders') } });
+        if (newOrderToast) toast.info(`มีออเดอร์ออนไลน์ใหม่ (${c.new} รายการรอรับ)`, { id: 'online-order-new', duration: 10_000, action: { label: 'เปิดดู', onClick: () => router.push('/online-orders') } });
       } else if (c.linkRequests > prev.links) {
         toast.info('มีลูกค้าขอผูกบัญชี LINE กับสมาชิก', { id: 'online-link-new', duration: 8000, action: { label: 'เปิดดู', onClick: () => router.push('/online-orders?tab=links') } });
       }
@@ -48,6 +49,6 @@ export function OnlineOrderWatcher() {
       clearInterval(poll);
       window.removeEventListener('purim:realtime', onEvent);
     };
-  }, [allowed, router]);
+  }, [allowed, router, newOrderToast]);
   return null;
 }

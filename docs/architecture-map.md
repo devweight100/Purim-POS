@@ -147,7 +147,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 1. **Auth & Launcher (`(backoffice)/`)**:
    - `/login`, `/change-password` — authentication
    - `/start` — role-aware launcher screen (`หน้าขาย POS` vs `ระบบหลังบ้าน`)
-   - `/pos` — main cashier POS screen (`Touch Screen` card grid + `แบบรายการ` list layout; touch: one-row `PosCategoryBar` + category picker, phone floating cart button + full-screen cart, docs/pos-touch-categories-cart.md)
+   - `/pos` — main cashier POS screen (new online order bar `PosOnlineOrderAlert`; `Touch Screen` card grid + `แบบรายการ` list layout; touch: one-row `PosCategoryBar` + category picker, phone floating cart button + full-screen cart, docs/pos-touch-categories-cart.md)
    - `/m` — owner/manager mobile summary (`ยอดขาย`, `สต็อก`, `บิล`, `เพิ่มเติม`)
    - `/monitor` — live store terminal monitor
    - `/customer-display` — iPad customer display (no login, display token; pairing / cart / QR / thanks / idle / closed; `?app=display` manifest)
@@ -232,6 +232,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 - **Latest Git tag on `origin`**: `v1.5.26` (2026-12-13 quotations / back-office orders / picking check / POS ค่าส่ง / rainbow P icon) → **Next release tag**: `v1.5.27` (2026-12-14 full-page quotation / back-office order editor + line discount: `backend/`, `frontend/`, `shared/` only, no `desktop/` change; additive migration `20261228000000_order_doc_line_discount`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-14`)**:
+  - `2026-12-21`: POS new online order bar `components/online-orders/PosOnlineOrderAlert.tsx` (count + oldest order, Alt+O opens it, × until the next one, reminder chime 2 min, title count); the POS toast for new orders is off (`docs/pos-online-order-alert.md`, e2e 82).
   - `2026-12-21`: colour / pattern options on one product (`products.variant_options`). Per-line picks with counts are stored in `order_items` / `online_order_items.variant_picks`, and no pick means mixed. Rule in `shared/src/variant-picks.ts`. Pieces: product form `VariantOptionsField`; POS `VariantPickDialog` + `VariantLineParts` (Shift+F2); LINE shop `ShopVariantPicker`. Migration `20270101000000_product_variant_options` (`docs/product-variant-options.md`, e2e 81).
   - `2026-12-19`: customer display round 2 — LINE OA add-friend QR on the idle screen (setting `lineFriendUrl`, `isLineFriendUrl`), points earned on the thank-you screen, QR hidden within 5 s when the iPad goes offline (ping 5 s / watchdog 12 s) (`docs/customer-display-ipad.md`).
   - `2026-12-18`: iPad customer display phase 1 — `/customer-display`, pairing by 6-digit code from the POS "จอลูกค้า" button, live snapshots POS → server → SSE, PromptPay QR equal to the cashier's (`qrPaymentAmount`), thanks / idle / closed, settings > อุปกรณ์ list; protocol in `shared/src/customer-display.ts`; migration `20261231000000_customer_display_devices` (`docs/customer-display-ipad.md`).

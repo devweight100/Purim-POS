@@ -783,6 +783,16 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Additive migration `20270101000000_product_variant_options`: `products.variant_options`, `order_items.variant_picks`, `online_order_items.variant_picks`.
 - Server update only, no desktop change.
 
+## 2026-12-21 POS: new online orders stay on the sales screen until accepted (docs/pos-online-order-alert.md)
+
+- Owner request: the POS should see new online orders. Before, there was a 10 s toast + chime, gone if nobody looked.
+- `PosOnlineOrderAlert`: a red bar at the top of `/pos` while orders wait in ใหม่. It shows the count and the oldest order (no. · customer · pickup / delivery · total).
+  - "เปิดออเดอร์" / Alt+O opens the order (`/online-orders?id=`).
+  - × hides it until the next order; it clears itself when all are accepted or rejected (realtime).
+  - It chimes again every 2 min while open, and the title shows "(N) ออเดอร์ออนไลน์ใหม่".
+- The POS's own new-order toast is off (`OnlineOrderWatcher newOrderToast={false}`); the back office is unchanged.
+- No migration. Server update only, no desktop change. Playwright spec 82.
+
 ## Production Readiness Work In Progress
 
 ### Product Data
