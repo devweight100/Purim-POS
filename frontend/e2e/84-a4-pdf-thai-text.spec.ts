@@ -96,13 +96,17 @@ test('installment receipt A4 PDF: badges and item names drawn inside their boxes
     const nameCell = Array.from(sheet.querySelectorAll('[data-a4-row] div')).find((el) => el.textContent === name)!;
     return {
       ppi: shot.width / (210 / 25.4),
+      // capture scale: picture pixels per CSS pixel of the sheet (the sheet's width depends on the window)
+      scale: shot.width / sheet.getBoundingClientRect().width,
       badges: badges.map((el) => ({ text: el.textContent, ink: inkRows(box(el), white) })),
       name: inkRows(box(nameCell), dark),
     };
   }, NAME);
 
-  // sharp on paper (owner: "ปริ้นออกมาก็ไม่ค่อยชัด"): 384 ppi lossless, was 240 ppi JPEG
-  expect(r.ppi).toBeGreaterThan(380);
+  // sharp on paper (owner: "ปริ้นออกมาก็ไม่ค่อยชัด"): captured at 4x = ~384 ppi lossless, was 2.5x = 240 ppi JPEG.
+  // The exact ppi follows the sheet's on-screen width (CI 2026-12-21: 377 ppi at a 780 px sheet), so check the scale.
+  expect(r.scale).toBeGreaterThan(3.95);
+  expect(r.ppi).toBeGreaterThan(360);
   expect(r.badges).toHaveLength(2);
   for (const b of r.badges) {
     // the letters are in the middle of the badge (the bug put them ~1/3 line low, half below the badge)
