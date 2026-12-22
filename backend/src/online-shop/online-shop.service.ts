@@ -33,6 +33,8 @@ import {
   parseDeliveryFee,
   PriceLevel,
   shopUnits,
+  cleanLineNote,
+  mergeLineNotes,
 } from '../../../shared/src/online-shop';
 import { normalizeLevelCount } from '../../../shared/src/price-level';
 import { buildPromptPayPayload, isValidPromptPayAmount, maskPromptPayId, normalizePromptPayId, PromptPayIdType } from '../../../shared/src/promptpay';
@@ -79,10 +81,19 @@ export function shopLink(c: { liffId: string | null; loginChannelId: string | nu
   return base ? `${base}/shop${path}` : null;
 }
 
-/** { note: "สี/ลาย: แดง 2 · คละ 3" } for a slip line with picks; {} otherwise (lines without picks look as before). */
-function slipNote(raw: unknown, quantity: number): { note?: string } {
+/**
+ * { note: "สี/ลาย: แดง 2 · คละ 3 · หมายเหตุ: ตัด 2 ม." } for a slip line with picks and / or the customer's note;
+ * {} otherwise (lines without either look as before).
+ */
+function slipNote(raw: unknown, quantity: number, lineNote?: string | null): { note?: string } {
   const picks = storedVariantPicks(raw);
-  return picks.length ? { note: `สี/ลาย: ${variantPicksNote(picks, quantity)}` } : {};
+  const parts = [picks.length ? `สี/ลาย: ${variantPicksNote(picks, quantity)}` : '', lineNote ? `หมายเหตุ: ${lineNote}` : ''].filter(Boolean);
+  return parts.length ? { note: parts.join(' · ') } : {};
+}
+
+/** The customer's note on a line for API answers: { note } when any (docs/online-shop-line-note.md). */
+function lineNoteView(note: string | null | undefined): { note?: string } {
+  return note ? { note } : {};
 }
 
 /** A line's colour / pattern picks for API answers: { variantPicks } when any (docs/product-variant-options.md). */
@@ -503,7 +514,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       if (typeof l?.productId !== 'string' || !Number.isInteger(qty) || qty < 1 || qty > ONLINE_LIMITS.maxQtyPerLine) throw new BadRequestException('จำนวนสินค้าไม่ถูกต้อง');
       // colour / pattern picks of the line (checked below against the product's options; docs/product-variant-options.md)
       const picks: unknown[] = Array.isArray(l?.variantPicks) ? l.variantPicks.slice(0, 50) : [];
-      return { productId: l.productId.slice(0, 64), unitId: typeof l?.unitId === 'string' && l.unitId ? l.unitId.slice(0, 64) : null, quantity: qty, picks };
+      // the customer's note on the line (docs/online-shop-line-note.md)
+      return { productId: l.productId.slice(0, 64), unitId: typeof l?.unitId === 'string' && l.unitId ? l.unitId.slice(0, 64) : null, quantity: qty, picks, note: cleanLineNote(l?.note) };
     });
     // a cart line of a product deleted with a replacement is offered as the replacement (base unit)
     const replaced = await replacementMap(db, wanted.map((w) => w.productId));
@@ -523,7 +535,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     const byId = new Map(rows.map((r) => [r.id, r]));
     const packs = await db.productPackagingUnit.findMany({ where: { productId: { in: ids } }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
     const stock = opts.requireStock ? await this.stockOf(ids, rows.filter((r) => r.is_bundle).map((r) => r.id)) : null;
-    const merged = new Map<string, { productId: string; productName: string; unitId: string | null; unitName: string; factor: number; quantity: number; unitPrice: number; picks: unknown[]; options: string[] }>();
+    const merged = new Map<string, { productId: string; productName: string; unitId: string | null; unitName: string; factor: number; quantity: number; unitPrice: number; picks: unknown[]; options: string[]; notes: string[] }>();
     for (const w of wanted) {
       const p = byId.get(w.productId);
       if (!p || !p.is_active || p.is_service) throw new BadRequestException('มีสินค้าที่ร้านไม่ได้ขายแล้ว กรุณาลบออกจากตะกร้า');
@@ -543,10 +555,12 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       if (prev) {
         prev.quantity = Math.min(ONLINE_LIMITS.maxQtyPerLine, prev.quantity + w.quantity);
         prev.picks.push(...linePicks);
-      } else merged.set(key, { productId: p.id, productName: p.name, unitId: unit.id, unitName: unit.name, factor: unit.factor, quantity: w.quantity, unitPrice: unit.price, picks: linePicks, options });
+        prev.notes.push(w.note);
+      } else merged.set(key, { productId: p.id, productName: p.name, unitId: unit.id, unitName: unit.name, factor: unit.factor, quantity: w.quantity, unitPrice: unit.price, picks: linePicks, options, notes: [w.note] });
     }
     // picks: only the product's options, never more than the line; none = mixed (column left NULL)
-    return [...merged.values()].map(({ picks, options, ...l }) => ({ ...l, variantPicks: variantPicksOrNull(picks, options, l.quantity) }));
+    // note: each different note of the merged cart lines once; none = NULL
+    return [...merged.values()].map(({ picks, options, notes, ...l }) => ({ ...l, variantPicks: variantPicksOrNull(picks, options, l.quantity), note: mergeLineNotes(notes) || null }));
   }
 
   /**
@@ -634,7 +648,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       contactName: o.contactName, contactPhone: o.contactPhone, address: o.address, note: o.note,
       subtotal: money(o.subtotal), deliveryFee: fee, feePending: fee === null, totalAmount: money(o.totalAmount),
       rejectReason: o.rejectReason, paid: !!o.paidAt, createdAt: o.createdAt, updatedAt: o.updatedAt,
-      items: (o.items || []).map((i: any) => ({ productId: i.productId, name: i.productName, unitName: i.unitName, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), discountText: orderLineDiscountText(i.discountType, i.discountValue), total: money(i.total), ...variantView(i.variantPicks) })),
+      items: (o.items || []).map((i: any) => ({ productId: i.productId, name: i.productName, unitName: i.unitName, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), discountText: orderLineDiscountText(i.discountType, i.discountValue), total: money(i.total), ...variantView(i.variantPicks), ...lineNoteView(i.note) })),
     };
     if (!withPayment) return base;
     return { ...base, payment: PAYABLE.includes(status) && !o.paidAt && fee !== null ? await this.paymentFor(money(o.totalAmount)) : null };
@@ -824,7 +838,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       nextStatuses: nextStatuses(o.status as OnlineOrderStatus, o.fulfillment as Fulfillment),
       staffAlerts: { count: o.staffAlertCount, nextAt: o.staffAlertNextAt, log: await this.staffAlerts.logs(o.id) },
       claim: claimOf(o), picked: pickedOf(o), posTerminalId: o.posTerminalId, posOpenedAt: o.posOpenedAt, pickingPrintCount: o.pickingPrintCount, pickingPrintedAt: o.pickingPrintedAt,
-      items: o.items.map((i) => ({ id: i.id, productId: i.productId, sku: i.product.sku, name: i.productName, unitId: i.unitId, unitName: i.unitName, factor: i.factor, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), discountType: i.discountType, discountValue: i.discountValue === null ? null : money(i.discountValue), discount: onlineLineDiscount({ quantity: Number(i.quantity), unitPrice: Number(i.unitPrice), discountType: i.discountType, discountValue: i.discountValue === null ? null : Number(i.discountValue) }), total: money(i.total), active: i.product.isActive, hasPhoto: !!i.product.imageUrl || i.product._count.images > 0, ...variantView(i.variantPicks) })),
+      items: o.items.map((i) => ({ id: i.id, productId: i.productId, sku: i.product.sku, name: i.productName, unitId: i.unitId, unitName: i.unitName, factor: i.factor, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), discountType: i.discountType, discountValue: i.discountValue === null ? null : money(i.discountValue), discount: onlineLineDiscount({ quantity: Number(i.quantity), unitPrice: Number(i.unitPrice), discountType: i.discountType, discountValue: i.discountValue === null ? null : Number(i.discountValue) }), total: money(i.total), active: i.product.isActive, hasPhoto: !!i.product.imageUrl || i.product._count.images > 0, ...variantView(i.variantPicks), ...lineNoteView(i.note) })),
     };
   }
 
@@ -870,7 +884,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       fee = f.value;
     }
     if (fulfillment === 'PICKUP') fee = 0;
-    let lines: { productId: string; productName: string; unitId: string | null; unitName: string; factor: number; quantity: number; unitPrice: number; discountType: string | null; discountValue: number | null; variantPicks?: Prisma.InputJsonValue }[] | null = null;
+    let lines: { productId: string; productName: string; unitId: string | null; unitName: string; factor: number; quantity: number; unitPrice: number; discountType: string | null; discountValue: number | null; variantPicks?: Prisma.InputJsonValue; note?: string | null }[] | null = null;
     if (body?.items !== undefined) {
       lines = await this.staffLines(tx, body.items, level);
       await tx.onlineOrderItem.deleteMany({ where: { onlineOrderId: o.id } });
@@ -1064,7 +1078,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
             name: i.productName,
             unitName: i.unitName,
             quantity: Number(i.quantity),
-            ...slipNote(i.variantPicks, Number(i.quantity)),
+            ...slipNote(i.variantPicks, Number(i.quantity), i.note),
             parts: i.product.isBundle
               ? i.product.bundleItems.map((b) => ({ name: b.childProduct.name, unitName: b.childProduct.unit || 'ชิ้น', quantity: Number(b.quantity) * Number(i.quantity) * (i.factor || 1) }))
               : [],
@@ -1098,7 +1112,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       discountText: orderLineDiscountText(i.discountType, i.discountValue),
       lineTotal: money(i.total),
       isService: i.product.isService === true,
-      ...slipNote(i.variantPicks, Number(i.quantity)),
+      ...slipNote(i.variantPicks, Number(i.quantity), i.note),
     }));
     return {
       orderNo: o.orderNo,
@@ -1247,7 +1261,11 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     }
     return {
       id: o.id, orderNo: o.orderNo, customer: o.customer, contactName: o.contactName, totalAmount: money(o.totalAmount),
-      note: `${o.source === 'BACKOFFICE' ? 'บิลสั่งของ' : 'ออเดอร์ออนไลน์'} ${o.orderNo}${o.fulfillment === 'DELIVERY' ? ' (ส่งของ)' : ' (รับที่ร้าน)'}`, lines,
+      // the customers' line notes go on the bill note, so they print on the receipt (docs/online-shop-line-note.md)
+      note: [
+        `${o.source === 'BACKOFFICE' ? 'บิลสั่งของ' : 'ออเดอร์ออนไลน์'} ${o.orderNo}${o.fulfillment === 'DELIVERY' ? ' (ส่งของ)' : ' (รับที่ร้าน)'}`,
+        ...o.items.filter((i) => i.note).map((i) => `${i.productName}: ${i.note}`),
+      ].join(' · '), lines,
       fulfillment: o.fulfillment, picked: pickedOf(o), claim: claimOf(o),
     };
   }

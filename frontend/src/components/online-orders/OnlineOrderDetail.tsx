@@ -42,6 +42,8 @@ export interface DetailItem {
   active?: boolean;
   /** colour / pattern picks of the customer (docs/product-variant-options.md); kept when the order is saved */
   variantPicks?: VariantPick[];
+  /** the customer's note on the line (docs/online-shop-line-note.md); kept when the order is saved */
+  note?: string;
 }
 
 interface Detail {
@@ -330,7 +332,7 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
   }
 
   const body = () => ({
-    items: items.map((i) => ({ productId: i.productId, unitId: i.unitId, quantity: i.quantity, unitPrice: i.unitPrice, discountType: i.discountType ?? null, discountValue: i.discountValue ?? null, ...(i.variantPicks?.length ? { variantPicks: i.variantPicks } : {}) })),
+    items: items.map((i) => ({ productId: i.productId, unitId: i.unitId, quantity: i.quantity, unitPrice: i.unitPrice, discountType: i.discountType ?? null, discountValue: i.discountValue ?? null, ...(i.variantPicks?.length ? { variantPicks: i.variantPicks } : {}), ...(i.note ? { note: i.note } : {}) })),
     ...(d.fulfillment === 'DELIVERY' ? { deliveryFee: fee.trim() === '' ? null : Number(fee) } : {}),
     customerId: customer?.id ?? null,
     usePriceLevel: false,
@@ -351,7 +353,7 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
         const items = cur.items.map((it) =>
           `${it.productId}|${it.unitId ?? ''}` === line.key
             ? { productId: product.id, unitId: orderUnitId(product, unit), quantity: it.quantity }
-            : { productId: it.productId, unitId: it.unitId, quantity: it.quantity, unitPrice: it.unitPrice, discountType: it.discountType ?? null, discountValue: it.discountValue ?? null, ...(it.variantPicks?.length ? { variantPicks: it.variantPicks } : {}) },
+            : { productId: it.productId, unitId: it.unitId, quantity: it.quantity, unitPrice: it.unitPrice, discountType: it.discountType ?? null, discountValue: it.discountValue ?? null, ...(it.variantPicks?.length ? { variantPicks: it.variantPicks } : {}), ...(it.note ? { note: it.note } : {}) },
         );
         const x = await apiFetch<Detail>(`/online-shop/orders/${d.id}`, {
           method: 'PATCH',
@@ -642,6 +644,11 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
                     {it.variantPicks?.length ? (
                       <span className="mt-0.5 block w-fit rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-sub font-semibold text-sky-900" data-testid="online-item-variant-note">
                         🎨 {variantPicksNote(it.variantPicks, it.quantity)}
+                      </span>
+                    ) : null}
+                    {it.note ? (
+                      <span className="mt-0.5 block w-fit max-w-full break-words rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-sub font-semibold text-amber-900" data-testid="online-item-line-note">
+                        📝 โน้ตลูกค้า: {it.note}
                       </span>
                     ) : null}
                   </td>

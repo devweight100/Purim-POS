@@ -101,6 +101,8 @@ export interface ShopOrderItem {
   total: number;
   /** colour / pattern picks of the line; absent = mixed */
   variantPicks?: { name: string; qty: number }[];
+  /** the customer's note on the line (docs/online-shop-line-note.md); absent = none */
+  note?: string;
 }
 
 export type ShopOrderStatus = 'NEW' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'DELIVERING' | 'DONE' | 'CANCELLED';

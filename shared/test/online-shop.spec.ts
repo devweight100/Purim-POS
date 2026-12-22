@@ -1,6 +1,8 @@
 /** Online shop rules. Runs under backend jest and frontend vitest. */
 import {
   checkOrderLineDiscount,
+  cleanLineNote,
+  mergeLineNotes,
   deliveryFeeFor,
   onlineLineDiscount,
   onlineLineTotal,
@@ -140,5 +142,19 @@ describe('line discount of quotations / back-office orders (POS rule)', () => {
     expect(orderLineDiscountText('percent', '7.50')).toBe('7.5%');
     expect(orderLineDiscountText('baht', 5)).toBe('5');
     expect(orderLineDiscountText(null, null)).toBe('');
+  });
+});
+
+describe('customer note on a cart line (docs/online-shop-line-note.md)', () => {
+  it('one line, spaces collapsed, at most 120 characters', () => {
+    expect(cleanLineNote('  ขอสี\nเข้ม   นะคะ ')).toBe('ขอสี เข้ม นะคะ');
+    expect(cleanLineNote(42)).toBe('');
+    expect(cleanLineNote(undefined)).toBe('');
+    expect(cleanLineNote('ก'.repeat(200))).toHaveLength(120);
+    expect(cleanLineNote('a\u0000b\tc')).toBe('a b c');
+  });
+  it('merged lines keep each different note once', () => {
+    expect(mergeLineNotes(['ตัด 2 ม.', '', ' ตัด  2 ม. ', 'สีเข้ม'])).toBe('ตัด 2 ม. / สีเข้ม');
+    expect(mergeLineNotes(['', ' '])).toBe('');
   });
 });

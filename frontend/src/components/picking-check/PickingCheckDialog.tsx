@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { allChecked, pickingCheckCameraScan, usePickingCheck } from '@/lib/pos/picking-check-store';
-import { isDone, isOver, needed, type CheckLine } from '@/lib/pos/picking-check';
+import { countInUnit, isDone, isOver, type CheckLine } from '@/lib/pos/picking-check';
 import { formatQty } from '@/lib/qty';
 import { PickingCheckNotice } from './PickingCheckNotice';
 import { useProductStore } from '@/lib/store/product-store';
@@ -17,7 +17,9 @@ import { cn } from '@/lib/utils';
 /**
  * เช็คของตามใบจัดของ (owner 2026-12-11, docs/quotations-and-picking-check.md). Scan the goods into the box: each scan
  * counts on its line; a product that is not on the bill opens "ไม่ตรงกับใบจัดของ" with two choices (replace a line /
- * look at a line's photo), Esc just closes it. Lines without a barcode are ticked (click, or ↑↓ + Space).
+ * look at a line's photo), Esc just closes it. Lines without a barcode are ticked (click, or ↑↓ + Space): the count
+ * becomes the line's quantity. The count of a line can be typed (its box, or F2 on the selected line) and − / + change
+ * it by one (owner 2026-12-22).
  */
 export function PickingCheckDialog({ onClosed, onAllChecked }: { onClosed?: () => void; onAllChecked?: () => void }) {
   const session = usePickingCheck((s) => s.session);
@@ -85,6 +87,16 @@ export function PickingCheckDialog({ onClosed, onAllChecked }: { onClosed?: () =
       e.preventDefault();
       const l = lines[selected];
       if (l) usePickingCheck.getState().toggleTick(l.key);
+    } else if (e.key === 'F2') {
+      // type the count of the selected line (big pieces that cannot be scanned, or one scan too many)
+      e.preventDefault();
+      const box = listRef.current?.querySelector<HTMLInputElement>(`[data-row="${selected}"] [data-testid="picking-check-count"]`);
+      box?.focus();
+      box?.select();
+    } else if ((e.key === '-' || e.key === '+') && code === '') {
+      e.preventDefault();
+      const l = lines[selected];
+      if (l) usePickingCheck.getState().stepCount(l.key, e.key === '+' ? 1 : -1);
     }
   };
 
@@ -102,7 +114,8 @@ export function PickingCheckDialog({ onClosed, onAllChecked }: { onClosed?: () =
               <ScanLine className="h-5 w-5" /> {session?.title ?? 'เช็คของ'}
             </DialogTitle>
             <DialogDescription className="text-sm text-slate-600">
-              ยิงบาร์โค้ดสินค้าทีละชิ้น — ระบบนับให้ตามใบจัดของ · สินค้าที่ยิงไม่ได้ ติ๊กช่องหน้ารายการ (↑↓ เลือก, Space ติ๊ก)
+              ยิงบาร์โค้ดสินค้าทีละชิ้น — ระบบนับให้ตามใบจัดของ · สินค้าที่ยิงไม่ได้ ติ๊กช่องหน้ารายการ (↑↓ เลือก, Space ติ๊ก = ครบ)
+              · แก้จำนวนเอง: พิมพ์ในช่องจำนวน หรือ F2 แล้ว Enter · − / + ลดหรือเพิ่มทีละ 1
             </DialogDescription>
           </DialogHeader>
 
@@ -156,6 +169,11 @@ export function PickingCheckDialog({ onClosed, onAllChecked }: { onClosed?: () =
                   refocus();
                 }}
                 onPhoto={() => usePickingCheck.getState().showPhoto(l.key)}
+                onCount={(qty) => {
+                  usePickingCheck.getState().setCount(l.key, qty);
+                  setSelected(i);
+                }}
+                onCountDone={refocus}
               />
             ))}
           </div>
@@ -212,12 +230,12 @@ export function PickingCheckDialog({ onClosed, onAllChecked }: { onClosed?: () =
   );
 }
 
-function CheckRow({ line, index, selected, last, onSelect, onTick, onPhoto }: {
+function CheckRow({ line, index, selected, last, onSelect, onTick, onPhoto, onCount, onCountDone }: {
   line: CheckLine; index: number; selected: boolean; last: boolean; onSelect: () => void; onTick: () => void; onPhoto: () => void;
+  onCount: (qty: number) => void; onCountDone: () => void;
 }) {
   const done = isDone(line);
   const over = isOver(line);
-  const scanned = line.counted / (line.factor || 1);
   return (
     <div
       data-row={index}
@@ -246,9 +264,12 @@ function CheckRow({ line, index, selected, last, onSelect, onTick, onPhoto }: {
         <div className="truncate text-xs text-slate-500">{line.sku}</div>
       </div>
       <div className={cn('shrink-0 text-right text-sm font-extrabold tabular-nums', over ? 'text-rose-600' : done ? 'text-emerald-700' : 'text-slate-700')}>
-        {formatQty(scanned)}/{formatQty(line.quantity)} {line.unitName}
-        <div className="text-[11px] font-semibold">
-          {over ? 'เกิน' : line.ticked && line.counted < needed(line) ? 'ติ๊กแล้ว' : done ? 'ครบ' : 'ยังไม่ครบ'}
+        <div className="flex items-center justify-end gap-1">
+          <CountBox line={line} onCount={onCount} onDone={onCountDone} tone={over ? 'over' : done ? 'done' : 'open'} />
+          <span>/{formatQty(line.quantity)} {line.unitName}</span>
+        </div>
+        <div className="text-[11px] font-semibold" data-testid="picking-check-state">
+          {over ? 'เกิน' : done ? (line.ticked ? 'ครบ (ติ๊ก)' : 'ครบ') : 'ยังไม่ครบ'}
         </div>
       </div>
       <Button
@@ -261,6 +282,61 @@ function CheckRow({ line, index, selected, last, onSelect, onTick, onPhoto }: {
         <ImageIcon className="h-4 w-4" /> <span className="hidden sm:inline">ดูรูป</span>
       </Button>
     </div>
+  );
+}
+
+/**
+ * The count of a line, typed by hand (owner 2026-12-22). Enter / leaving the box keeps it, Esc puts the old count back;
+ * both go back to the scan box. ↑ / ↓ change it by one.
+ */
+function CountBox({ line, onCount, onDone, tone }: { line: CheckLine; onCount: (qty: number) => void; onDone: () => void; tone: 'over' | 'done' | 'open' }) {
+  const shown = formatQty(countInUnit(line), { grouping: false });
+  const [draft, setDraft] = useState<string | null>(null);
+  // the draft as typed, read by the blur that follows Enter / Esc before React re-renders
+  const draftRef = useRef<string | null>(null);
+  const edit = (v: string | null) => {
+    draftRef.current = v;
+    setDraft(v);
+  };
+  const commit = () => {
+    const typed = draftRef.current;
+    edit(null);
+    if (typed === null) return;
+    const v = Number(typed.replace(/,/g, '').trim());
+    if (typed.trim() !== '' && Number.isFinite(v) && v >= 0 && v !== countInUnit(line)) onCount(v);
+  };
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      data-testid="picking-check-count"
+      aria-label={`จำนวนที่เช็คแล้ว ${line.name}`}
+      value={draft ?? shown}
+      onClick={(e) => e.stopPropagation()}
+      onFocus={(e) => { edit(shown); e.currentTarget.select(); }}
+      onChange={(e) => edit(e.target.value.replace(/[^\d.,]/g, ''))}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+          onDone();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          edit(null);
+          onDone();
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const cur = Number((draft ?? shown).replace(/,/g, '')) || 0;
+          edit(String(Math.max(0, cur + (e.key === 'ArrowUp' ? 1 : -1))));
+        }
+      }}
+      className={cn(
+        'h-9 w-16 rounded-md border px-1.5 text-right text-base font-extrabold tabular-nums outline-none focus:ring-2 focus:ring-primary',
+        tone === 'over' ? 'border-rose-300 bg-rose-50 text-rose-700' : tone === 'done' ? 'border-emerald-300 bg-white text-emerald-700' : 'border-slate-300 bg-white text-slate-800',
+      )}
+    />
   );
 }
 

@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { loadToken, saveToken, shopFetch, ShopError, type ShopConfig, type ShopMe, type ShopProduct, type ShopQuote, type ShopUnit } from './shop-api';
-import { ONLINE_LIMITS } from '@shared/online-shop';
+import { cleanLineNote, mergeLineNotes, ONLINE_LIMITS } from '@shared/online-shop';
 import { normalizeVariantPicks, type VariantPick } from '@shared/variant-picks';
 
 export interface CartLine {
@@ -18,6 +18,8 @@ export interface CartLine {
   variantOptions?: string[];
   /** picks in the line's unit; the rest is mixed */
   variantPicks?: VariantPick[];
+  /** the customer's note on this item (docs/online-shop-line-note.md); absent = none */
+  note?: string;
 }
 
 export const lineKey = (l: { productId: string; unitId: string | null }) => `${l.productId}|${l.unitId ?? ''}`;
@@ -25,10 +27,12 @@ export const lineKey = (l: { productId: string; unitId: string | null }) => `${l
 interface CartState {
   lines: CartLine[];
   fulfillment: 'PICKUP' | 'DELIVERY';
-  add: (p: ShopProduct, unit: ShopUnit, qty: number, picks?: VariantPick[]) => void;
+  add: (p: ShopProduct, unit: ShopUnit, qty: number, picks?: VariantPick[], note?: string) => void;
   setQty: (key: string, qty: number) => void;
   /** colour / pattern picks of a line: picking more than the line raises its quantity */
   setPicks: (key: string, picks: VariantPick[]) => void;
+  /** the customer's note on a line (kept as typed; cleaned when sent) */
+  setNote: (key: string, note: string) => void;
   remove: (key: string) => void;
   clear: () => void;
   setFulfillment: (f: 'PICKUP' | 'DELIVERY') => void;
@@ -44,23 +48,31 @@ function withPicks(l: CartLine, picks: VariantPick[]): CartLine {
   return clean.length ? { ...rest, variantPicks: clean } : rest;
 }
 
+/** The line with its note (none = no key, so old carts and lines without a note look the same). */
+function withNote(l: CartLine, note: string): CartLine {
+  const rest = { ...l };
+  delete rest.note;
+  return note.trim() ? { ...rest, note } : rest;
+}
+
 /** Cart on this phone (localStorage). Prices shown are re-checked by the server before ordering. */
 export const useShopCart = create<CartState>()(
   persist(
     (set) => ({
       lines: [],
       fulfillment: 'PICKUP',
-      add: (p, unit, qty, picks = []) =>
+      add: (p, unit, qty, picks = [], note = '') =>
         set((s) => {
           const key = lineKey({ productId: p.id, unitId: unit.id });
           const found = s.lines.find((l) => lineKey(l) === key);
           const options = p.variantOptions ?? [];
           if (found) {
             const quantity = clampQty(found.quantity + qty);
-            return { lines: s.lines.map((l) => (l === found ? withPicks({ ...l, quantity, price: unit.price, variantOptions: options }, [...(l.variantPicks ?? []), ...picks]) : l)) };
+            // the same item added again keeps both notes (each once)
+            return { lines: s.lines.map((l) => (l === found ? withNote(withPicks({ ...l, quantity, price: unit.price, variantOptions: options }, [...(l.variantPicks ?? []), ...picks]), mergeLineNotes([l.note ?? '', note])) : l)) };
           }
           if (s.lines.length >= ONLINE_LIMITS.maxLines) return s;
-          return { lines: [...s.lines, withPicks({ productId: p.id, unitId: unit.id, name: p.name, unitName: unit.name, price: unit.price, imageUrl: p.imageUrl, quantity: clampQty(qty), variantOptions: options }, picks)] };
+          return { lines: [...s.lines, withNote(withPicks({ productId: p.id, unitId: unit.id, name: p.name, unitName: unit.name, price: unit.price, imageUrl: p.imageUrl, quantity: clampQty(qty), variantOptions: options }, picks), cleanLineNote(note))] };
         }),
       setQty: (key, qty) => set((s) => ({ lines: s.lines.map((l) => (lineKey(l) === key ? withPicks({ ...l, quantity: clampQty(qty) }, l.variantPicks ?? []) : l)) })),
       setPicks: (key, picks) =>
@@ -71,6 +83,7 @@ export const useShopCart = create<CartState>()(
             return withPicks({ ...l, quantity: clampQty(Math.max(l.quantity, picked)) }, picks);
           }),
         })),
+      setNote: (key, note) => set((s) => ({ lines: s.lines.map((l) => (lineKey(l) === key ? withNote(l, note.slice(0, ONLINE_LIMITS.lineNoteMax)) : l)) })),
       remove: (key) => set((s) => ({ lines: s.lines.filter((l) => lineKey(l) !== key) })),
       clear: () => set({ lines: [] }),
       setFulfillment: (fulfillment) => set({ fulfillment }),

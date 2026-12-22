@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useHydrated } from '@/lib/shop/use-hydrated';
-import { ONLINE_LIMITS } from '@shared/online-shop';
+import { cleanLineNote, ONLINE_LIMITS } from '@shared/online-shop';
 import { baht, shopFetch, type ShopOrder } from '@/lib/shop/shop-api';
 import { useShopCart, useShopSession } from '@/lib/shop/shop-store';
 import { btn } from '@/components/shop/ShopShell';
@@ -51,7 +51,7 @@ export default function ShopCheckoutPage() {
     try {
       const o = await shopFetch<ShopOrder>('/orders', {
         method: 'POST',
-        body: { fulfillment: way, contactName: name, contactPhone: phone, address, note, items: lines.map((l) => ({ productId: l.productId, unitId: l.unitId, quantity: l.quantity, ...(l.variantPicks?.length ? { variantPicks: l.variantPicks } : {}) })) },
+        body: { fulfillment: way, contactName: name, contactPhone: phone, address, note, items: lines.map((l) => ({ productId: l.productId, unitId: l.unitId, quantity: l.quantity, ...(l.variantPicks?.length ? { variantPicks: l.variantPicks } : {}), ...(cleanLineNote(l.note) ? { note: cleanLineNote(l.note) } : {}) })) },
       });
       clear();
       void refreshMe();

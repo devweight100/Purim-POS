@@ -12,7 +12,7 @@ vi.mock('sonner', () => ({ toast: toasts }));
 
 import { useCartStore } from '@/lib/store/cart-store';
 import { toStoreProduct, useProductStore } from '@/lib/store/product-store';
-import { allDone, applyScan, carryCounts, findScannedProduct, isDone, isOver, lineKey, overBy, productPhotos, type CheckLine } from '@/lib/pos/picking-check';
+import { allDone, applyScan, carryCounts, countInUnit, findScannedProduct, isDone, isOver, lineKey, overBy, productPhotos, setLineCount, tickLine, type CheckLine } from '@/lib/pos/picking-check';
 import { allChecked, cartCheckLines, openCartPickingCheck, usePickingCheck } from '@/lib/pos/picking-check-store';
 import { orderUnitId } from '@/lib/pos/picking-check-order';
 
@@ -154,6 +154,54 @@ describe('POS: check the cart (F6)', () => {
     expect(toasts.error).toHaveBeenCalled();
     check().toggleTick(check().session!.lines[0].key);
     expect(allChecked(check().session)).toBe(true);
+  });
+});
+
+describe('count typed by hand, tick = full count (owner 2026-12-22)', () => {
+  it('a tick fills the count to the quantity; untick gives the count back; a done line unticks to 0', () => {
+    const l = line({ quantity: 5, counted: 2 });
+    const t = tickLine(l);
+    expect([t.ticked, t.counted, countInUnit(t), isDone(t)]).toEqual([true, 5, 5, true]);
+    const u = tickLine(t);
+    expect([u.ticked, u.counted, isDone(u)]).toEqual([false, 2, false]);
+    // packs: the count is in base units, the row shows it in the line's unit
+    const pack = tickLine(line({ quantity: 2, factor: 6, unitName: 'แพ็ค' }));
+    expect([pack.counted, countInUnit(pack)]).toEqual([12, 2]);
+    // ครบ by scans (or over the bill): the box is checked; a click keeps the scans (fixed in the count box / with −)
+    expect(tickLine(line({ quantity: 1, counted: 1 }))).toMatchObject({ ticked: false, counted: 1 });
+    expect(tickLine(line({ quantity: 1, counted: 3, ticked: false }))).toMatchObject({ ticked: false, counted: 3 });
+  });
+
+  it('typed count in the line unit replaces scans and the tick; never below 0', () => {
+    const l = setLineCount(line({ quantity: 3, factor: 6, counted: 20, ticked: true, countedBeforeTick: 1 }), 2);
+    expect([l.counted, l.ticked, l.countedBeforeTick, countInUnit(l), isDone(l)]).toEqual([12, false, undefined, 2, false]);
+    expect(setLineCount(line({}), -4).counted).toBe(0);
+    expect(setLineCount(line({}), Number.NaN).counted).toBe(0);
+    expect(countInUnit(setLineCount(line({ factor: 12 }), 1.5))).toBe(1.5);
+  });
+
+  it('store: setCount / stepCount on a line, done and over notices, tick carried over a new bill', () => {
+    cart().addItem(dish);
+    cart().addItem(glue);
+    cart().addItem(glue);
+    openCartPickingCheck();
+    const [d, g] = check().session!.lines;
+    check().scan('8850002');
+    check().scan('8850002');
+    check().scan('8850002'); // glue 3/2: one scan too many
+    expect(overBy(check().session!.lines[1])).toBe(1);
+    check().stepCount(g.key, -1); // back to 2/2
+    expect(countInUnit(check().session!.lines[1])).toBe(2);
+    expect(check().alert).toBeNull();
+    check().setCount(d.key, 1); // the big one, counted by eye
+    expect(check().alert).toMatchObject({ kind: 'done', count: 2 });
+    check().setCount(d.key, 3);
+    expect(check().alert).toMatchObject({ kind: 'over', extra: 2 });
+    check().setCount(d.key, 0);
+    expect(allChecked(check().session)).toBe(false);
+    check().toggleTick(d.key);
+    expect(check().session!.lines[0]).toMatchObject({ ticked: true, counted: 1 });
+    expect(carryCounts([{ ...d }], check().session!.lines)[0]).toMatchObject({ ticked: true, counted: 1, countedBeforeTick: 0 });
   });
 });
 

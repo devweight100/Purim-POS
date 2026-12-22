@@ -7,7 +7,7 @@ import { useProductStore } from '@/lib/store/product-store';
 import type { CartItem, Product, ProductUnit } from '@/lib/types';
 import type { CameraScanFeedback } from '@/lib/camera-scan';
 import { formatQty } from '@/lib/qty';
-import { allDone, applyScan, carryCounts, findScannedProduct, lineKey, overBy, productPhotos, type CheckLine } from './picking-check';
+import { allDone, applyScan, carryCounts, countInUnit, findScannedProduct, lineKey, overBy, productPhotos, setLineCount, tickLine, type CheckLine } from './picking-check';
 
 /**
  * เช็คของตามใบจัดของ (owner 2026-12-11, docs/quotations-and-picking-check.md): one window for the POS bill (F6) and
@@ -52,6 +52,10 @@ interface PickingCheckState {
   close: () => void;
   scan: (raw: string) => void;
   toggleTick: (key: string) => void;
+  /** count typed by hand, in the line's unit */
+  setCount: (key: string, qty: number) => void;
+  /** -1 / +1 of the line's unit (scanned one too many, or one big piece that cannot be scanned) */
+  stepCount: (key: string, delta: number) => void;
   dismissMismatch: () => void;
   substituteWith: (key: string) => Promise<void>;
   showPhoto: (key: string) => void;
@@ -99,8 +103,18 @@ export const usePickingCheck = create<PickingCheckState>()((set, get) => ({
   toggleTick: (key) => {
     const s = get().session;
     if (!s) return;
-    const lines = s.lines.map((l) => (l.key === key ? { ...l, ticked: !l.ticked } : l));
+    const lines = s.lines.map((l) => (l.key === key ? tickLine(l) : l));
     set({ session: { ...s, lines }, lastKey: key, alert: alertAfter(s.lines, lines, null) });
+  },
+  setCount: (key, qty) => {
+    const s = get().session;
+    if (!s) return;
+    const lines = s.lines.map((l) => (l.key === key ? setLineCount(l, qty) : l));
+    set({ session: { ...s, lines }, lastKey: key, alert: alertAfter(s.lines, lines, key) });
+  },
+  stepCount: (key, delta) => {
+    const line = get().session?.lines.find((l) => l.key === key);
+    if (line) get().setCount(key, countInUnit(line) + delta);
   },
   dismissMismatch: () => set({ mismatch: null }),
   substituteWith: async (key) => {

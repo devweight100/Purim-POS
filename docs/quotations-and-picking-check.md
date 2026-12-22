@@ -60,6 +60,8 @@ One window (`components/picking-check/PickingCheckDialog.tsx`, store `lib/pos/pi
   pack barcode, Thai-keyboard text converted) counts base units on the first line of that product still short; a
   pack counts its size. ครบ = scanned ≥ quantity × pack size, or ticked by hand (checkbox; ↑↓ + Space). More than the
   bill shows "เกิน" in red with a warning.
+- The count can be typed by hand (count box, or F2 on the selected line), and − / + change it by one. A tick shows the
+  full quantity. See [picking-check-count.md](picking-check-count.md) (owner 2026-12-22).
 - A product that is not on the bill opens **ไม่ตรงกับใบจัดของ**:
   1. ใช้สินค้านี้แทนสินค้าในบิล → choose the line → the line becomes the scanned product with the same quantity at the
      **new product's price** at the bill's level (POS: `cart-store.substituteLine`; order: PATCH of the order with that

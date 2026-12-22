@@ -2766,6 +2766,40 @@ d('store flow (e2e)', () => {
       }
     });
 
+    it('customer note on a LINE order line: cleaned, merged, kept through staff edits, on the slip, delivery note and POS bill note (docs/online-shop-line-note.md)', async () => {
+      const tok = (await pub('post', '/session', undefined, { dev: { id: 'linenote1', name: 'ลูกค้าโน้ต' } }).expect(201)).body.token;
+      const long = 'ย'.repeat(150);
+      const o = (await pub('post', '/orders', tok, {
+        contactName: 'คุณโน้ต', contactPhone: '081-444-5555', fulfillment: 'PICKUP',
+        items: [
+          { productId: shop.p1.id, unitId: null, quantity: 1, note: '  ขอสี\nเข้ม  ' },
+          { productId: shop.p1.id, unitId: null, quantity: 1, note: 'ขอสี เข้ม' },
+          { productId: shop.p1.id, unitId: null, quantity: 1, note: 'ห่อแยก' },
+          { productId: shop.p1.id, unitId: shop.pack, quantity: 1, note: long },
+        ],
+      }).expect(201)).body;
+      expect(o.items.map((i: any) => [i.quantity, i.note])).toEqual([[3, 'ขอสี เข้ม / ห่อแยก'], [1, 'ย'.repeat(120)]]);
+      // a line without a note answers none
+      const plain = (await pub('post', '/orders', tok, { contactName: 'คุณโน้ต', contactPhone: '081-444-5555', fulfillment: 'PICKUP', items: [{ productId: shop.p1.id, unitId: null, quantity: 1, note: '   ' }] }).expect(201)).body;
+      expect(plain.items[0].note).toBeUndefined();
+      // the customer's order page and the staff screen show it; a staff edit keeps the note it is sent
+      expect((await pub('get', `/orders/${o.id}`, tok).expect(200)).body.items[0].note).toBe('ขอสี เข้ม / ห่อแยก');
+      const staff = (await api('get', `/online-shop/orders/${o.id}`, C).expect(200)).body;
+      expect(staff.items.map((i: any) => i.note)).toEqual(['ขอสี เข้ม / ห่อแยก', 'ย'.repeat(120)]);
+      await api('patch', `/online-shop/orders/${o.id}`, C, { items: staff.items.map((i: any) => ({ productId: i.productId, unitId: i.unitId, quantity: i.quantity, unitPrice: i.unitPrice, note: i.note })) }).expect(200);
+      expect((await api('get', `/online-shop/orders/${o.id}`, C).expect(200)).body.items[0].note).toBe('ขอสี เข้ม / ห่อแยก');
+      await api('post', `/online-shop/orders/${o.id}/accept`, C, {}).expect(201);
+      const slip = (await api('post', `/online-shop/orders/${o.id}/picking-slip`, C, {}).expect(201)).body;
+      expect(slip.items[0].note).toBe('หมายเหตุ: ขอสี เข้ม / ห่อแยก');
+      expect((await api('get', `/online-shop/orders/${o.id}/delivery-note`, C).expect(200)).body.lines[0].note).toBe('หมายเหตุ: ขอสี เข้ม / ห่อแยก');
+      // to the POS: the notes go on the bill note (printed on the receipt)
+      const pos = (await api('post', `/online-shop/orders/${o.id}/pos`, C, {}).expect(201)).body;
+      expect(pos.note).toContain(`${shop.p1.name}: ขอสี เข้ม / ห่อแยก`);
+      expect(pos.note.startsWith(`ออเดอร์ออนไลน์ ${o.orderNo}`)).toBe(true);
+      // quotations keep no line note (no column): a line sent with one still saves
+      await api('post', '/quotations', A, { contactName: 'ลูกค้าใบเสนอราคา', fulfillment: 'PICKUP', items: [{ productId: shop.p1.id, unitId: null, quantity: 1, note: 'x' }] }).expect(201);
+    });
+
     it('LIFF ID token verified with LINE; the test profile is off once LINE login is configured; pushes go to LINE with the token', async () => {
       await api('put', '/online-shop/config', A, { liffId: '1650000000-AbCdEfGh', loginChannelId: '1650000000' }).expect(200);
       expect((await pub('get', '/config').expect(200)).body).toMatchObject({ open: true, liffId: '1650000000-AbCdEfGh', devLogin: false });

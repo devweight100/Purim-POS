@@ -1633,6 +1633,8 @@ model OnlineOrderItem {
   snapshotSku   String?  @map("snapshot_sku")
   /// colour / pattern picks [{ name, qty }] chosen by the customer / staff; NULL = none / mixed (docs/product-variant-options.md)
   variantPicks  Json?    @map("variant_picks")
+  /// customer's note on this line ("ขอสีเข้ม", "ตัด 2 ม."), at most 120 characters; NULL = none (docs/online-shop-line-note.md)
+  note          String?
 
   onlineOrder OnlineOrder @relation(fields: [onlineOrderId], references: [id], onDelete: Cascade)
   product     Product     @relation(fields: [productId], references: [id])

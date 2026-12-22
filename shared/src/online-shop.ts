@@ -175,7 +175,25 @@ export const ONLINE_LIMITS = {
   nameMax: 80,
   addressMax: 400,
   noteMax: 300,
+  /** customer's note on one cart line (owner 2026-12-22, docs/online-shop-line-note.md) */
+  lineNoteMax: 120,
 } as const;
+
+/**
+ * A cart line's note from the customer ("ขอสีเข้ม", "ตัดยาว 2 ม.", …): one line of text, spaces collapsed, at most
+ * ONLINE_LIMITS.lineNoteMax characters; '' when there is none.
+ */
+export function cleanLineNote(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return Array.from(raw.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, ONLINE_LIMITS.lineNoteMax).join('').trim();
+}
+
+/** Notes of cart lines merged into one order line (same product and unit): each different note once, joined with " / ". */
+export function mergeLineNotes(notes: string[]): string {
+  const out: string[] = [];
+  for (const n of notes.map(cleanLineNote)) if (n && !out.includes(n)) out.push(n);
+  return cleanLineNote(out.join(' / '));
+}
 
 export type OnlineOrderStatus = 'NEW' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'DELIVERING' | 'DONE' | 'CANCELLED';
 

@@ -815,6 +815,23 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - A member's name opens their purchases for the page's period (`GET /reports/member-purchases`): bills, net spending, average, debt now; products bought (qty net of returns, amount with the bill-discount share); bills (payment methods, returns); monthly totals. Keys 1/2/3, Esc.
 - Net spending equals the member's row of the customers tab. No migration. Server update only, no desktop change. Backend e2e + Playwright spec 85.
 
+## 2026-12-22 Picking check: type the count, tick shows the full count (docs/picking-check-count.md)
+
+- Owner: "หน้าเช็คของ ต้องสามารถคีย์จำนวนเองได้ เพราะบางทียิงเกิน บางทียิงไม่ได้เพราะสินค้าชิ้นใหญ่ แล้วเวลาติ๊กถูกหน้ารายการเอง ก็ให้ขึ้นจำนวนว่าครบด้วย".
+- Each line of the check window has a count box: click it or press F2, type, Enter; Esc puts the old count back.
+- − / + (with the scan box empty) step the selected line by 1.
+- A tick (click or Space) shows the full quantity, and the state reads "ครบ (ติ๊ก)". Untick gives back the count from before.
+- A line that is complete from scans keeps its count when its box is clicked.
+- Frontend only. Server update, no desktop change. vitest + Playwright spec 86; spec 71 unchanged and passing.
+
+## 2026-12-22 LINE shop: customer note per item (docs/online-shop-line-note.md)
+
+- Owner: "หน้าเว็บในไลน์ต้องมีให้ใส่โน๊ตได้เวลาเลือกสินค้าแต่ละรายการ".
+- A "โน้ตถึงร้าน" box in the order sheet and on each cart item (max 120 characters).
+- The note shows on the order page, the staff order screen, the picking slip and the delivery note. On "ไปขายที่ POS" it goes into the bill note.
+- Additive migration `20270102000000_online_order_line_note` (`online_order_items.note`). Server update, no desktop change.
+- Backend e2e, shared/vitest tests, Playwright spec 87.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

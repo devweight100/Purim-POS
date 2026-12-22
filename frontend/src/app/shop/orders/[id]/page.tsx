@@ -83,6 +83,9 @@ export default function ShopOrderPage({ params }: { params: Promise<{ id: string
                 {i.variantPicks?.length ? (
                   <span className="block text-base font-semibold text-emerald-900" data-testid="shop-order-variant-note">🎨 {variantPicksNote(i.variantPicks, i.quantity)}</span>
                 ) : null}
+                {i.note ? (
+                  <span className="block break-words text-base font-semibold text-amber-900" data-testid="shop-order-line-note">📝 {i.note}</span>
+                ) : null}
               </span>
               <b className="shrink-0">{baht(i.total)}</b>
             </li>

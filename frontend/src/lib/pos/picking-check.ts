@@ -21,8 +21,10 @@ export interface CheckLine {
   quantity: number;
   /** base units scanned so far */
   counted: number;
-  /** ticked by hand (goods without a barcode) */
+  /** ticked by hand (goods without a barcode): the count is then the line's quantity */
   ticked: boolean;
+  /** the count before the tick, given back when the tick is taken off (owner 2026-12-22) */
+  countedBeforeTick?: number;
 }
 
 export const lineKey = (productId: string, unitId: string | null | undefined) => `${productId}|${unitId ?? ''}`;
@@ -49,11 +51,41 @@ export function allDone(lines: CheckLine[]): boolean {
   return lines.length > 0 && lines.every(isDone);
 }
 
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/**
+ * Tick / untick by hand (owner 2026-12-22: "เวลาติ๊กถูกหน้ารายการเอง ก็ให้ขึ้นจำนวนว่าครบด้วย"): a tick fills the count up
+ * to the line's quantity (a count already at or over it stays); taking the tick off gives back the count from before
+ * the tick. A line that is ครบ by scans / a typed count is left as it is (its box stays checked; the count is fixed in
+ * its count box or with − instead, so a click never throws scans away).
+ */
+export function tickLine(line: CheckLine): CheckLine {
+  if (isDone(line)) {
+    if (!line.ticked) return line;
+    return { ...line, ticked: false, counted: line.countedBeforeTick ?? 0, countedBeforeTick: undefined };
+  }
+  return { ...line, ticked: true, countedBeforeTick: line.counted, counted: Math.max(line.counted, needed(line)) };
+}
+
+/**
+ * The count typed by hand, in the line's unit (owner 2026-12-22: "ต้องสามารถคีย์จำนวนเองได้ เพราะบางทียิงเกิน บางทียิงไม่ได้
+ * เพราะสินค้าชิ้นใหญ่"). Never below 0; it replaces the scans and the tick.
+ */
+export function setLineCount(line: CheckLine, qty: number): CheckLine {
+  const q = Number.isFinite(qty) ? Math.max(0, qty) : 0;
+  return { ...line, ticked: false, countedBeforeTick: undefined, counted: round3(q * (line.factor || 1)) };
+}
+
+/** The count of a line in its own unit (what the row shows and the count box edits). */
+export function countInUnit(line: CheckLine): number {
+  return round3(line.counted / (line.factor || 1));
+}
+
 /** Lines of a new bill, keeping the counts / ticks of lines that were already there (same product and unit). */
 export function carryCounts(next: Omit<CheckLine, 'counted' | 'ticked'>[], prev: CheckLine[]): CheckLine[] {
   return next.map((l) => {
     const old = prev.find((p) => p.key === l.key);
-    return { ...l, counted: old?.counted ?? 0, ticked: old?.ticked ?? false };
+    return { ...l, counted: old?.counted ?? 0, ticked: old?.ticked ?? false, countedBeforeTick: old?.countedBeforeTick };
   });
 }
 

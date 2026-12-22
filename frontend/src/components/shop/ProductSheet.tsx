@@ -8,6 +8,7 @@ import { CartIcon, NoPhoto, QtyStepper, useShopCardLayout } from './ProductCard'
 import { ImageZoom, type ZoomTarget } from './ImageZoom';
 import { shop } from './shop-theme';
 import { ShopVariantPicker } from './ShopVariantPicker';
+import { ShopLineNoteField } from './ShopLineNoteField';
 import type { VariantPick } from '@shared/variant-picks';
 
 /**
@@ -32,6 +33,8 @@ function Sheet({ product }: { product: ShopProduct }) {
   const [qty, setQty] = useState(1);
   // colour / pattern picks (docs/product-variant-options.md): picking more than the quantity raises it
   const [picks, setPicks] = useState<VariantPick[]>([]);
+  // the customer's note on this item (docs/online-shop-line-note.md)
+  const [note, setNote] = useState('');
   const options = product.variantOptions ?? [];
   const picked = picks.reduce((n, p) => n + p.qty, 0);
   const [zoom, setZoom] = useState<ZoomTarget | null>(null);
@@ -170,11 +173,13 @@ function Sheet({ product }: { product: ShopProduct }) {
             />
           )}
 
+          {inStock && <ShopLineNoteField value={note} onChange={setNote} testId="shop-sheet-note" />}
+
           <button
             type="button"
             disabled={!inStock}
             onClick={() => {
-              add(product, unit, qty, picks);
+              add(product, unit, qty, picks, note);
               markAdded(product.name);
               shut();
             }}

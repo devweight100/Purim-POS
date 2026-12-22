@@ -103,7 +103,7 @@ export class QuotationsService {
         subtotal: totals.subtotal, deliveryFee: totals.deliveryFee ?? 0, totalAmount: totals.total,
       },
       // quotation lines keep no colour / pattern picks (docs/product-variant-options.md)
-      items: lines.map(({ variantPicks: _picks, ...l }, i) => ({ ...l, sku: skus.get(l.productId) || '', total: onlineLineTotal(l), sortOrder: i })),
+      items: lines.map(({ variantPicks: _picks, note: _note, ...l }, i) => ({ ...l, sku: skus.get(l.productId) || '', total: onlineLineTotal(l), sortOrder: i })),
     };
   }
 
