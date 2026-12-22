@@ -14,7 +14,7 @@ describe('variant options', () => {
     expect(normalizeVariantOptions('แดง, เขียว\nเหลือง')).toEqual(['แดง', 'เขียว', 'เหลือง']);
     expect(normalizeVariantOptions(null)).toEqual([]);
     expect(normalizeVariantOptions([1, {}, 'ฟ้า'])).toEqual(['ฟ้า']);
-    expect(normalizeVariantOptions(Array.from({ length: 60 }, (_, i) => `สี ${i}`))).toHaveLength(40);
+    expect(normalizeVariantOptions(Array.from({ length: 60 }, (_, i) => `สี ${i}`))).toHaveLength(15);
     expect(normalizeVariantOptions(['x'.repeat(80)])[0]).toHaveLength(40);
   });
 

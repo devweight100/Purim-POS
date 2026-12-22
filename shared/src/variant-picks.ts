@@ -8,7 +8,10 @@
  *   (mixed). No pick at all = the whole line is mixed.
  */
 
-export const VARIANT_OPTIONS_MAX = 40;
+/** at most 15 options per product (owner 2026-12-22: 5 boxes to start, "เพิ่มช่อง" up to 15) */
+export const VARIANT_OPTIONS_MAX = 15;
+/** boxes shown on the product form before "เพิ่มช่อง" */
+export const VARIANT_OPTION_SLOTS_START = 5;
 export const VARIANT_OPTION_MAX_LENGTH = 40;
 
 export interface VariantPick {

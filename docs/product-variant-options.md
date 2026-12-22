@@ -11,7 +11,7 @@ One product = one barcode, one price and one stock, sold in several colours or p
 ## Rule (`shared/src/variant-picks.ts`, tests `shared/test/variant-picks.spec.ts`)
 
 - `normalizeVariantOptions(raw)`: the product's list. It takes an array or a comma / newline string, trims, collapses
-  spaces, drops repeats (case ignored) and empty names. At most 40 options (`VARIANT_OPTIONS_MAX`) of 40 characters each.
+  spaces, drops repeats (case ignored) and empty names. At most 15 options (`VARIANT_OPTIONS_MAX`, owner 2026-12-22) of 40 characters each.
 - `normalizeVariantPicks(raw, options, lineQty)`: a line's picks `[{ name, qty }]`. It keeps only the product's options,
   in the product's order, and adds up repeated names. Counts are whole numbers > 0, in the line's unit. The total never
   exceeds the line quantity; anything over is cut from the last options.
@@ -32,8 +32,14 @@ One product = one barcode, one price and one stock, sold in several colours or p
 หลังบ้าน → สินค้า → เปิดสินค้า (แก้ไข) → **"ตัวเลือกสี / ลาย"**, under the unit / ขนาด fields
 (`components/products/form/VariantOptionsField.tsx`). It replaced the old single "สี" box, which was never saved.
 
-- Type a name and press Enter, or a comma, to add it. Pasting `แดง, น้ำเงิน, เขียว` adds all three. × or Backspace
-  on an empty box removes the last one.
+- One small box per option (owner 2026-12-22: "ตัวเลือกให้ทำเป็นแบบช่องไม่ต้องใหญ่ กดเพิ่มช่องได้ พื้นๆก็ทำช่องทิ้งไว้ตั้ง
+  5 ช่อง แล้วกดเพิ่มได้เรื่อยๆเต็มที่ 15 อัน"):
+  - 5 boxes to start; "+ เพิ่มช่อง" adds one, up to 15 (the button then reads "ครบ 15 ช่องแล้ว");
+  - Enter goes to the next box, and Enter in the last box adds one;
+  - pasting `แดง, น้ำเงิน, เขียว` fills the next boxes;
+  - × in a box clears it; "ใส่แล้ว n/15" counts the names;
+  - empty boxes and repeats are not saved.
+- Products saved before with more than 15 options keep them until edited; the next save keeps the first 15.
 - With no options, the product sells as before: no button, no note.
 
 ## POS (หน้าขายหน้าบ้าน)
@@ -77,7 +83,7 @@ reinstall on the counter PCs.
   - the POS handoff carries them, checkout checks them again, products without options store none,
     and quotations store none.
 - Playwright `e2e/81-product-variant-options.spec.ts`:
-  - the form chips;
+  - the form boxes (5 to start, Enter, paste, เพิ่มช่อง up to 15, ×);
   - the POS dialog (Shift+F2 and the button), the line note and the receipt;
   - the toast for a product without options;
   - the LINE sheet and cart picker, the order page and the staff screen;

@@ -832,6 +832,14 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Additive migration `20270102000000_online_order_line_note` (`online_order_items.note`). Server update, no desktop change.
 - Backend e2e, shared/vitest tests, Playwright spec 87.
 
+## 2026-12-22 Colour / pattern options: one small box each, 5 to start, up to 15 (docs/product-variant-options.md)
+
+- Owner: "ตัวเลือกให้ทำเป็นแบบช่องไม่ต้องใหญ่ กดเพิ่มช่องได้ พื้นๆก็ทำช่องทิ้งไว้ตั้ง 5 ช่อง แล้วกดเพิ่มได้เรื่อยๆเต็มที่ 15 อัน".
+- The product form shows one small box per option: 5 to start, "+ เพิ่มช่อง" up to 15.
+  - Enter moves to the next box; pasting a comma list fills the next boxes; × clears a box.
+- `VARIANT_OPTIONS_MAX` is now 15 (was 40).
+- Frontend + shared rule; no migration. Server update, no desktop change. Playwright spec 81 updated.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

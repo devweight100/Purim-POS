@@ -37,7 +37,7 @@ async function ensureShift(page: Page) {
   }
 }
 
-test('back office: "ตัวเลือกสี / ลาย" chips on the product form (Enter / comma adds, × removes, repeats ignored)', async ({ page }) => {
+test('back office: "ตัวเลือกสี / ลาย" boxes on the product form (5 to start, Enter = next box, เพิ่มช่อง up to 15, × clears, repeats ignored)', async ({ page }) => {
   await uiLogin(page, ADMIN.username, ADMIN.password, { start: 'stay' });
   await page.goto('/products');
   await page.getByLabel(/^ค้นหาสินค้า/).fill(SKU);
@@ -46,18 +46,33 @@ test('back office: "ตัวเลือกสี / ลาย" chips on the pro
   await row.focus();
   await page.keyboard.press('Enter');
   const form = page.getByRole('dialog').filter({ hasText: 'แก้ไขสินค้า' });
-  const input = form.getByLabel(/ตัวเลือกสี \/ ลาย/);
-  await input.fill('แดง');
-  await input.press('Enter');
-  await input.fill('น้ำเงิน, เขียว,');
-  await input.fill('แดง');
-  await input.press('Enter'); // repeat: ignored
-  await input.fill('ม่วง');
-  await input.press('Enter');
-  const chips = form.getByTestId('product-variant-chip');
-  await expect(chips).toHaveText([/แดง/, /น้ำเงิน/, /เขียว/, /ม่วง/]);
+  const slots = form.getByTestId('product-variant-slot');
+  // owner 2026-12-22: 5 small boxes to start
+  await expect(slots).toHaveCount(5);
+  await slots.nth(0).fill('แดง');
+  await slots.nth(0).press('Enter');
+  await expect(slots.nth(1)).toBeFocused();
+  // names with commas fill the next boxes
+  await page.keyboard.insertText('น้ำเงิน, เขียว');
+  await expect(slots.nth(1)).toHaveValue('น้ำเงิน');
+  await expect(slots.nth(2)).toHaveValue('เขียว');
+  await slots.nth(3).fill('แดง'); // repeat: not counted
+  await slots.nth(4).fill('ม่วง');
+  await expect(form.getByTestId('product-variant-count')).toHaveText('ใส่แล้ว 4/15');
+  // Enter in the last box adds one more box
+  await slots.nth(4).press('Enter');
+  await expect(slots).toHaveCount(6);
+  await expect(slots.nth(5)).toBeFocused();
+  // เพิ่มช่อง up to 15, then the button is off
+  const add = form.getByTestId('product-variant-add');
+  for (let i = 6; i < 15; i++) await add.click();
+  await expect(slots).toHaveCount(15);
+  await expect(add).toBeDisabled();
+  await expect(add).toHaveText(/ครบ 15 ช่องแล้ว/);
+  // × clears a box
   await form.getByRole('button', { name: 'ลบตัวเลือก ม่วง' }).click();
-  await expect(chips).toHaveCount(3);
+  await form.getByRole('button', { name: 'ลบตัวเลือก แดง' }).last().click();
+  await expect(form.getByTestId('product-variant-count')).toHaveText('ใส่แล้ว 3/15');
   for (const size of SIZES) {
     await page.setViewportSize(size);
     expect(await horizontalOverflow(page), `${size.width}x${size.height}`).toEqual([]);
