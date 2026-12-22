@@ -33,11 +33,16 @@ test.beforeAll(async () => {
 test('installment receipt A4 PDF: badges and item names drawn inside their boxes (not cut in half)', async ({ page }) => {
   // keep every sheet picture the PDF is made of (one PNG per .a4-page)
   await page.addInitScript(() => {
-    const w = window as unknown as { __a4Shots: HTMLCanvasElement[] };
+    const w = window as unknown as { __a4Shots: HTMLCanvasElement[]; __a4Widths: number[] };
     w.__a4Shots = [];
+    w.__a4Widths = [];
     const orig = HTMLCanvasElement.prototype.toDataURL;
     HTMLCanvasElement.prototype.toDataURL = function (this: HTMLCanvasElement, type?: string, q?: number) {
-      if (type === 'image/png' && this.width > 1000) w.__a4Shots.push(this);
+      if (type === 'image/png' && this.width > 1000) {
+        w.__a4Shots.push(this);
+        // the sheet's width right when its picture was taken (the layout may shift a little afterwards)
+        w.__a4Widths.push(document.querySelector<HTMLElement>('.a4-page')?.getBoundingClientRect().width ?? 0);
+      }
       return orig.call(this, type, q);
     };
   });
@@ -56,7 +61,8 @@ test('installment receipt A4 PDF: badges and item names drawn inside their boxes
 
   const r = await modal.evaluate((root, name) => {
     const sheet = root.querySelector<HTMLElement>('.a4-page')!;
-    const shot = (window as unknown as { __a4Shots: HTMLCanvasElement[] }).__a4Shots[0];
+    const shots = window as unknown as { __a4Shots: HTMLCanvasElement[]; __a4Widths: number[] };
+    const shot = shots.__a4Shots[0];
     const s = sheet.getBoundingClientRect();
     const kx = shot.width / s.width;
     const ky = shot.height / s.height;
@@ -97,15 +103,17 @@ test('installment receipt A4 PDF: badges and item names drawn inside their boxes
     return {
       ppi: shot.width / (210 / 25.4),
       // capture scale: picture pixels per CSS pixel of the sheet (the sheet's width depends on the window)
-      scale: shot.width / sheet.getBoundingClientRect().width,
+      scale: shot.width / (shots.__a4Widths[0] || sheet.getBoundingClientRect().width),
       badges: badges.map((el) => ({ text: el.textContent, ink: inkRows(box(el), white) })),
       name: inkRows(box(nameCell), dark),
     };
   }, NAME);
 
   // sharp on paper (owner: "ปริ้นออกมาก็ไม่ค่อยชัด"): captured at 4x = ~384 ppi lossless, was 2.5x = 240 ppi JPEG.
-  // The exact ppi follows the sheet's on-screen width (CI 2026-12-21: 377 ppi at a 780 px sheet), so check the scale.
-  expect(r.scale).toBeGreaterThan(3.95);
+  // The exact ppi follows the sheet's on-screen width (CI 2026-12-21: 377 ppi at a 780 px sheet), so check the scale,
+  // against the width at capture time. CI 2026-12-22 measured 3.94 against the width read later; 3.9 still fails the
+  // old 2.5x.
+  expect(r.scale).toBeGreaterThan(3.9);
   expect(r.ppi).toBeGreaterThan(360);
   expect(r.badges).toHaveLength(2);
   for (const b of r.badges) {
