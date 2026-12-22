@@ -79,7 +79,8 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # the full Playwright suite takes 23-31 min on the hosted runner (owner 2026-12-22: 45 min)
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16-alpine
