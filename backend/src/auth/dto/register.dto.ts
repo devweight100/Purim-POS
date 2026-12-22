@@ -25,4 +25,9 @@ export class RegisterDto {
   @IsArray()
   @IsOptional()
   permissions?: string[];
+
+  /** Google / Gmail address linked to the user (docs/google-login.md); checked by the service */
+  @IsString()
+  @IsOptional()
+  googleEmail?: string;
 }

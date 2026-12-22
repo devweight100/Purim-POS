@@ -113,6 +113,10 @@ domain into the script.
   the realtime SSE stream work; without / expired token the 403 page; Next refuses the staff host on its own; the
   shop gateway stays 404.
 
+## Google login
+Google as the Access login method, and a Gmail linked to a shop user for one-press login on `/login`: see
+[google-login.md](google-login.md) (owner 2026-12-22).
+
 ## Not done / open
 - Websocket upgrades are refused by the staff gateway (the app uses SSE only).
 - When the Access session expires while a page is open, `/api` calls are redirected by Cloudflare to its login

@@ -11,6 +11,7 @@ import { api, apiFetch } from '@/lib/api';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { PageTitleIcon } from '@/components/layout/NavIcon';
+import { normalizeLinkedEmail } from '@shared/linked-email';
 
 interface UserItem {
   id: string;
@@ -20,6 +21,8 @@ interface UserItem {
   permissions: string[] | null;
   isActive: boolean;
   lastLoginAt: string | null;
+  /** Gmail linked for "เข้าสู่ระบบด้วย Google" from outside the shop (docs/google-login.md) */
+  googleEmail?: string | null;
   createdAt: string;
 }
 
@@ -54,6 +57,7 @@ export default function UsersManagementPage() {
   const [formUsername, setFormUsername] = useState('');
   const [formPassword, setFormPassword] = useState('');
   const [formPinCode, setFormPinCode] = useState('');
+  const [formGoogleEmail, setFormGoogleEmail] = useState('');
   const [formRole, setFormRole] = useState<'ADMIN' | 'MANAGER' | 'CASHIER' | 'WAREHOUSE'>('CASHIER');
   const [formPermissions, setFormPermissions] = useState<string[]>([]);
   const [showPassword, setShowPassword] = useState(false);
@@ -89,6 +93,7 @@ export default function UsersManagementPage() {
     setFormUsername('');
     setFormPassword('');
     setFormPinCode('');
+    setFormGoogleEmail('');
     setFormRole('CASHIER');
     setFormPermissions(['POS_SELL', 'POS_DISCOUNT']);
     setModalOpen(true);
@@ -100,6 +105,7 @@ export default function UsersManagementPage() {
     setFormUsername(u.username);
     setFormPassword('');
     setFormPinCode('');
+    setFormGoogleEmail(u.googleEmail || '');
     setFormRole(u.role);
     setFormPermissions(Array.isArray(u.permissions) ? u.permissions : []);
     setModalOpen(true);
@@ -127,15 +133,21 @@ export default function UsersManagementPage() {
       toast.warning('กรุณากรอกชื่อ-นามสกุลพนักงาน');
       return;
     }
+    const googleEmail = normalizeLinkedEmail(formGoogleEmail);
+    if (googleEmail === null) {
+      toast.warning('อีเมล Google ไม่ถูกต้อง (เช่น somchai@gmail.com)');
+      return;
+    }
 
     try {
       setSubmitting(true);
       if (editingUser) {
         // Update user
-        const payload: { fullName: string; role: typeof formRole; permissions: typeof formPermissions; password?: string; pinCode?: string } = {
+        const payload: { fullName: string; role: typeof formRole; permissions: typeof formPermissions; password?: string; pinCode?: string; googleEmail: string | null } = {
           fullName: formFullName.trim(),
           role: formRole,
           permissions: formPermissions,
+          googleEmail: googleEmail || null,
         };
         if (formPassword.trim()) payload.password = formPassword.trim();
         if (formPinCode.trim()) payload.pinCode = formPinCode.trim();
@@ -159,6 +171,7 @@ export default function UsersManagementPage() {
             role: formRole,
             pinCode: formPinCode.trim() || undefined,
             permissions: formPermissions,
+            googleEmail: googleEmail || undefined,
           }),
         });
         toast.success('เพิ่มพนักงานใหม่สำเร็จ');
@@ -319,6 +332,11 @@ export default function UsersManagementPage() {
                         <div className="text-sub text-subtle flex items-center gap-1 mt-0.5">
                           <span>@{u.username}</span>
                         </div>
+                        {u.googleEmail && (
+                          <div className="text-sub text-subtle mt-0.5 break-all" data-testid="user-google-email" title="เข้าสู่ระบบด้วย Google จากนอกร้าน">
+                            Google: {u.googleEmail}
+                          </div>
+                        )}
                       </td>
                       <td className="text-center">
                         <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
@@ -499,6 +517,26 @@ export default function UsersManagementPage() {
                     />
                   </div>
                 </div>
+              </div>
+
+              <div>
+                <label htmlFor="user-google-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  อีเมล Google (Gmail) สำหรับเข้าสู่ระบบด้วย Google จากนอกร้าน <span className="font-normal text-slate-400">(ไม่บังคับ)</span>
+                </label>
+                <input
+                  id="user-google-email"
+                  type="text"
+                  inputMode="email"
+                  autoComplete="off"
+                  maxLength={254}
+                  value={formGoogleEmail}
+                  onChange={(e) => setFormGoogleEmail(e.target.value)}
+                  placeholder="เช่น somchai@gmail.com"
+                  className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  เข้าจากนอกร้านด้วยบัญชี Google นี้แล้ว กดปุ่ม &quot;เข้าสู่ระบบด้วย Google&quot; ที่หน้าล็อกอินได้เลย ไม่ต้องพิมพ์รหัสผ่าน · เว้นว่าง = ไม่ผูก
+                </p>
               </div>
 
               {/* Granular Permissions Section */}

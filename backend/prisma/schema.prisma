@@ -127,6 +127,8 @@ model User {
   tokenVersion       Int       @default(0) @map("token_version") // bumped on password/PIN change or deactivation: older JWTs are rejected
   mustChangePassword Boolean   @default(false) @map("must_change_password") // forced after login with a default/temporary credential
   lastLoginAt        DateTime? @map("last_login_at")
+  /// Google / Gmail address (lower case) linked to this user: a verified Cloudflare Access login with it signs in as this user (docs/google-login.md)
+  googleEmail        String?   @unique @map("google_email")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 

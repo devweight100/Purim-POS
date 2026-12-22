@@ -840,6 +840,14 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - `VARIANT_OPTIONS_MAX` is now 15 (was 40).
 - Frontend + shared rule; no migration. Server update, no desktop change. Playwright spec 81 updated.
 
+## 2026-12-22 Google login: Gmail linked to a shop user (docs/google-login.md)
+
+- Owner: "เปลี่ยนเป็น ล็อคอิน google แทนไปเลยสิ แล้วให้ผูก gmail เข้ากับ user ของร้านไปเลย" + "แล้วล็อคอินนี้ใช้กับหน้าล็อคอินเข้าร้านด้วยเลยนะ".
+- Gate: Google as the Cloudflare Access login method, with a longer session (owner's setting; Thai guide updated).
+- App: `users.google_email` is set on the users page. From outside, `/login` shows "เข้าสู่ระบบด้วย Google" for the user linked to the verified Access e-mail (`GET /auth/remote-identity`, `POST /auth/login-google`).
+- LAN and password / PIN login unchanged. Audited `LOGIN_REMOTE` method google.
+- Additive migration `20270103000000_user_google_email`. Backend e2e, shared test, Playwright spec 88.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

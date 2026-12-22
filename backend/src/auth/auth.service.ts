@@ -8,6 +8,10 @@ import { UserRole } from '@prisma/client';
 import { loginThrottle } from './login-throttle';
 import type { StaffRemoteInfo } from '../remote-access/staff-remote';
 import { MIN_PASSWORD_LENGTH, normalizePermissions } from './permissions';
+import { normalizeLinkedEmail } from '../../../shared/src/linked-email';
+
+const LINKED_EMAIL_INVALID = 'อีเมล Google ไม่ถูกต้อง';
+const LINKED_EMAIL_TAKEN = 'อีเมล Google นี้ผูกกับผู้ใช้คนอื่นอยู่แล้ว';
 
 const PIN_PATTERN = /^\d{4,6}$/;
 /** Credentials shipped by the seed / printed in old docs. Logging in with one forces a change. */
@@ -32,7 +36,7 @@ export class AuthService {
   }
 
   /** Logins from outside the shop (staff remote host, Cloudflare Access) are written to the audit log. */
-  private async auditRemoteLogin(userId: string, method: 'password' | 'pin', remote?: StaffRemoteInfo) {
+  private async auditRemoteLogin(userId: string, method: 'password' | 'pin' | 'google', remote?: StaffRemoteInfo) {
     if (!remote) return;
     await this.prisma.auditLog.create({
       data: { userId, action: 'LOGIN_REMOTE', entity: 'User', entityId: userId, details: { method, via: 'remote', host: remote.host, accessEmail: remote.email, ip: remote.ip } },
@@ -68,6 +72,46 @@ export class AuthService {
   /** JWT carries the user's tokenVersion: bumping it (password/PIN/role change, deactivation) revokes old tokens. */
   signFor(user: { id: string; username: string; role: any; tokenVersion?: number | null }) {
     return this.jwtService.sign({ username: user.username, sub: user.id, role: user.role, tv: user.tokenVersion ?? 0 });
+  }
+
+  /**
+   * Who the visitor is to Cloudflare Access (owner 2026-12-22, docs/google-login.md): only for requests that came
+   * through the staff remote host with a verified Access JWT (req.staffRemote). `user` = the active shop user
+   * linked to that e-mail, if any; the login page then offers "เข้าสู่ระบบด้วย Google".
+   */
+  async remoteIdentity(remote?: StaffRemoteInfo) {
+    const email = remote?.email ? remote.email.toLowerCase() : '';
+    if (!email) return { remote: !!remote, email: null, user: null };
+    const user = await this.prisma.user.findUnique({ where: { googleEmail: email }, select: { username: true, fullName: true, isActive: true } });
+    return { remote: true, email, user: user?.isActive ? { username: user.username, fullName: user.fullName } : null };
+  }
+
+  /**
+   * Sign in as the user linked to the visitor's verified Cloudflare Access e-mail (Google login at the gate). The
+   * e-mail comes only from the JWT the server verified itself, never from the request body; LAN requests (no Access
+   * JWT) are refused. The user's role and permissions apply as with a password login; audited LOGIN_REMOTE.
+   */
+  async loginWithGoogle(remote?: StaffRemoteInfo) {
+    const email = remote?.email ? remote.email.toLowerCase() : '';
+    if (!email) throw new UnauthorizedException('เข้าสู่ระบบด้วย Google ได้เฉพาะตอนเข้าจากนอกร้าน (ผ่านหน้าล็อกอิน Google ของร้าน)');
+    const u = await this.prisma.user.findUnique({ where: { googleEmail: email } });
+    if (!u) throw new UnauthorizedException(`อีเมล ${email} ยังไม่ได้ผูกกับผู้ใช้ของร้าน ให้ผู้ดูแลร้านใส่อีเมลนี้ที่หน้าผู้ใช้งาน`);
+    if (!u.isActive) throw new UnauthorizedException('บัญชีนี้ถูกระงับ ติดต่อผู้ดูแลร้าน');
+    await this.prisma.user.update({ where: { id: u.id }, data: { lastLoginAt: new Date() } });
+    await this.auditRemoteLogin(u.id, 'google', remote);
+    const { password, pinCode, ...user } = u;
+    return { access_token: this.signFor(u), user };
+  }
+
+  /** The linked Google e-mail of a create / update: undefined = not sent, null = clear, else the stored form. */
+  private async linkedEmailFor(raw: unknown, userId?: string): Promise<string | null | undefined> {
+    if (raw === undefined) return undefined;
+    const v = normalizeLinkedEmail(raw);
+    if (v === null) throw new BadRequestException(LINKED_EMAIL_INVALID);
+    if (!v) return null;
+    const other = await this.prisma.user.findUnique({ where: { googleEmail: v }, select: { id: true } });
+    if (other && other.id !== userId) throw new BadRequestException(LINKED_EMAIL_TAKEN);
+    return v;
   }
 
   async loginWithPin(pin: string, ip = 'unknown', remote?: StaffRemoteInfo) {
@@ -184,6 +228,7 @@ export class AuthService {
       throw new BadRequestException(`รหัสผ่านต้องยาวอย่างน้อย ${MIN_PASSWORD_LENGTH} ตัวอักษร`);
     }
     const permissions = registerDto.permissions === undefined ? undefined : normalizePermissions(registerDto.permissions);
+    const googleEmail = await this.linkedEmailFor(registerDto.googleEmail);
     const hashedPassword = await bcrypt.hash(registerDto.password, 10);
     let hashedPin: string | undefined = undefined;
     if (registerDto.pinCode) {
@@ -193,6 +238,7 @@ export class AuthService {
     const user = await this.prisma.user.create({
       data: {
         ...registerDto,
+        googleEmail: googleEmail ?? null,
         ...(permissions !== undefined ? { permissions } : {}),
         password: hashedPassword,
         pinCode: hashedPin,
@@ -224,6 +270,7 @@ export class AuthService {
         permissions: true,
         isActive: true,
         lastLoginAt: true,
+        googleEmail: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -231,7 +278,7 @@ export class AuthService {
     return users;
   }
 
-  async updateUser(id: string, data: { fullName?: string; role?: UserRole; permissions?: any; password?: string; pinCode?: string; isActive?: boolean }) {
+  async updateUser(id: string, data: { fullName?: string; role?: UserRole; permissions?: any; password?: string; pinCode?: string; isActive?: boolean; googleEmail?: string | null }) {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('ไม่พบผู้ใช้งานนี้');
 
@@ -240,6 +287,8 @@ export class AuthService {
     if (losesAdmin) await this.assertNotLastAdmin(id);
     if (data.role && !Object.values(UserRole).includes(data.role)) throw new BadRequestException('ตำแหน่งไม่ถูกต้อง');
     if (data.fullName) updatePayload.fullName = data.fullName;
+    const googleEmail = await this.linkedEmailFor(data.googleEmail, id);
+    if (googleEmail !== undefined) updatePayload.googleEmail = googleEmail;
     if (data.role) updatePayload.role = data.role;
     if (data.permissions !== undefined) updatePayload.permissions = normalizePermissions(data.permissions);
     if (data.isActive !== undefined) {
@@ -274,6 +323,7 @@ export class AuthService {
         permissions: true,
         isActive: true,
         lastLoginAt: true,
+        googleEmail: true,
         createdAt: true,
         updatedAt: true,
       },

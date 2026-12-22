@@ -20,6 +20,8 @@ interface AuthStore {
   isAuthenticated: boolean;
   login: (username: string, password: string) => Promise<{ success: boolean; error?: string }>;
   loginWithPin: (pin: string) => Promise<{ success: boolean; error?: string }>;
+  /** Google login through Cloudflare Access (docs/google-login.md) */
+  loginWithGoogle: () => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
   /** Replace the session token (the server revokes the old one after a password/PIN change). */
   setToken: (token: string) => void;
@@ -49,6 +51,21 @@ export const useAuthStore = create<AuthStore>()(
         } catch (error) {
           console.warn('Login error:', error);
           return { success: false, error: (error instanceof Error && error.message) || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' };
+        }
+      },
+
+      loginWithGoogle: async () => {
+        try {
+          const res = await api.auth.loginWithGoogle();
+          if (res?.access_token && res?.user) {
+            const u = { ...res.user, name: res.user.fullName || res.user.name };
+            setInMemoryAuthToken(res.access_token);
+            set({ user: u, token: res.access_token, isAuthenticated: true });
+            return { success: true };
+          }
+          return { success: false, error: 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ' };
+        } catch (error) {
+          return { success: false, error: (error instanceof Error && error.message) || 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ' };
         }
       },
 

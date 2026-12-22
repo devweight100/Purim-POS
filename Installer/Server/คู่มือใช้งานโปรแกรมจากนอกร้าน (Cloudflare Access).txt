@@ -100,6 +100,46 @@
   6. เพิ่มเป็นไอคอนบนหน้าจอมือถือ: Safari > แชร์ > "เพิ่มไปยังหน้าจอโฮม" หรือ Chrome > ⋮ > "เพิ่มลงในหน้าจอหลัก"
 
 
+เข้าด้วยบัญชี Google แทนรหัสทางอีเมล (ไม่ต้องกรอกรหัสทุกวัน)  (เพิ่ม 22 ธ.ค. 2569)
+-------------------------------------------------------------------------------------
+  ทำครั้งเดียว แล้วพนักงานกด "Sign in with Google" ที่ประตูหน้าเว็บ และกด "เข้าสู่ระบบด้วย Google" ที่หน้าล็อกอินร้าน
+  ไม่ต้องพิมพ์รหัสผ่าน (ต้องอัปเดตเครื่องแม่เป็นรุ่นที่มีปุ่มนี้ก่อน)
+
+  ก. สร้างกุญแจ Google (ที่ Google Cloud ใช้บัญชี Google ของเจ้าของร้าน ฟรี)
+    1. เข้า https://console.cloud.google.com > สร้างโปรเจกต์ใหม่ ชื่อ เช่น Purim POS Login
+    2. APIs & Services > OAuth consent screen (หรือ Google Auth Platform > Branding)
+         User type: External  ·  App name: ร้านปุริม  ·  ใส่อีเมลผู้ติดต่อ > Save
+         Audience: กด "Publish app" (ใช้แค่ชื่อและอีเมล ไม่ต้องให้ Google ตรวจ)
+    3. APIs & Services > Credentials > Create credentials > OAuth client ID
+         Application type:  Web application
+         Authorized JavaScript origins:  https://<ชื่อทีม>.cloudflareaccess.com
+         Authorized redirect URIs:       https://<ชื่อทีม>.cloudflareaccess.com/cdn-cgi/access/callback
+         (<ชื่อทีม> คือที่จดไว้ในขั้นที่ 1)
+    4. กด Create แล้วคัดลอก Client ID และ Client secret  (ห้ามส่งให้ใครหรือวางในแชท)
+
+  ข. เพิ่ม Google ใน Cloudflare
+    1. Zero Trust > Settings > Authentication (หรือ Integrations > Identity providers) > Login methods > Add new > Google
+    2. วาง Client ID และ Client secret > Save > กด Test ต้องขึ้น Success
+
+  ค. ตั้งแอปของร้านให้ใช้ Google และจำได้นาน
+    1. Access > Applications > Purim POS (พนักงาน) > Edit
+    2. Login methods: ติ๊ก Google (จะเก็บ One-time PIN ไว้เป็นทางสำรองด้วยก็ได้)
+       ถ้าเหลือแค่ Google อย่างเดียว เปิด "Instant Auth" ได้ จะไปหน้า Google ทันที
+    3. Session Duration: 1 week หรือ 1 month (ยิ่งนานยิ่งไม่ต้องกดบ่อย แต่ถ้ามือถือหายต้อง Revoke ทันที)
+    4. Settings > Authentication > Global session timeout: ตั้งให้ยาวเท่ากันหรือยาวกว่า (ถ้าสั้นกว่า จะถามตามอันที่สั้นกว่า)
+    5. Policies > พนักงานร้าน > Include Emails: ต้องมี Gmail ของทุกคนที่จะเข้า
+       ถ้าใช้ -AllowedEmails ในขั้นที่ 4 ต้องมี Gmail เหล่านี้ด้วย แล้วรันสคริปต์ขั้นที่ 4 ใหม่
+
+  ง. ผูก Gmail กับผู้ใช้ในโปรแกรม
+    หลังบ้าน > ผู้ใช้งาน > เลือกคน (Enter) > ช่อง "อีเมล Google (Gmail) สำหรับเข้าสู่ระบบด้วย Google จากนอกร้าน" > บันทึกข้อมูล
+    1 Gmail ผูกได้ 1 ผู้ใช้  ·  เว้นว่าง = เลิกผูก  ·  ปิดการใช้งานผู้ใช้แล้ว ปุ่ม Google จะใช้ไม่ได้ทันที
+
+  ใช้งาน: เปิด https://pos.<โดเมนร้าน> > Sign in with Google > หน้าล็อกอินร้านขึ้นปุ่ม
+          "เข้าสู่ระบบด้วย Google  ชื่อพนักงาน · gmail" กด Enter หรือแตะปุ่ม = เข้าเลย
+          ถ้า Gmail ยังไม่ได้ผูก หน้าล็อกอินจะบอก และยังเข้าด้วยชื่อผู้ใช้/รหัสผ่านได้ตามเดิม
+          ในร้าน (Wi-Fi ร้าน / เครื่องแคชเชียร์) ไม่มีปุ่ม Google ใช้รหัสผ่านหรือ PIN ตามเดิม
+
+
 การใช้งานประจำวัน
 ------------------
   - การยืนยันอีเมลหมดอายุตามที่ตั้งในขั้นที่ 2 (เช่น 24 ชม.) ถ้ากดอะไรแล้วขึ้น "ติดต่อฐานข้อมูลไม่ได้"

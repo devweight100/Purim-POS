@@ -17,7 +17,7 @@ import type {
   ApiListResponse, ApiPage, ApiPaymentVoucher, ApiProduct, ApiPurchaseOrder, ApiShiftLike, ApiShiftRecord,
   ApiShiftSummary, ApiStoreSettings, ApiSupplier, ApiSupplierReturnNote, ApiUserRow, ApiCashMovement,
   ApiBankAccount, BankAccountWriteRequest, BulkUpsertResponse, CashMovementRequest, CategoryWriteRequest,
-  CheckoutRequest, CheckoutResult, Customer, DebtPayRequest, DebtPayResponse, LoginRequest, LoginResponse,
+  CheckoutRequest, CheckoutResult, Customer, DebtPayRequest, DebtPayResponse, LoginRequest, LoginResponse, RemoteIdentity,
   ProductWriteRequest, PurchaseOrderWriteRequest, PurchaseReceiveRequest, QueryParams, SettleMultipleRequest,
   SettleMultipleResponse, SupplierReturnWriteRequest, SupplierWriteRequest, UpdateUserRequest, ApiOrderLike,
 } from './types';
@@ -184,6 +184,9 @@ export const api = {
   auth: {
     login: (loginDto: LoginRequest) => apiFetch<LoginResponse>('/auth/login', { method: 'POST', body: JSON.stringify(loginDto) }),
     loginWithPin: (pin: string) => apiFetch<LoginResponse>('/auth/login-pin', { method: 'POST', body: JSON.stringify({ pin }) }),
+    /** Google login through Cloudflare Access (docs/google-login.md): the server reads the verified e-mail itself */
+    remoteIdentity: () => apiFetch<RemoteIdentity>('/auth/remote-identity'),
+    loginWithGoogle: () => apiFetch<LoginResponse>('/auth/login-google', { method: 'POST', body: '{}' }),
     getProfile: () => apiFetch<ApiAuthUser>('/auth/me'),
     getUsers: () => apiFetch<ApiUserRow[]>('/auth/users'),
     updateUser: (id: string, data: UpdateUserRequest) => apiFetch<ApiUserRow>(`/auth/users/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),

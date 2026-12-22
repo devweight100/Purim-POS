@@ -3404,6 +3404,55 @@ d('store flow (e2e)', () => {
       await api('get', '/products?limit=1', A).expect(200);
     });
 
+    it('Google login (owner 2026-12-22, docs/google-login.md): the verified Access e-mail signs in as the linked user; LAN and unlinked e-mails refused', async () => {
+      // link: cleaned, unique, cleared with ''; listed for the admin; bad addresses refused
+      const u = (await api('post', '/auth/register', A, { username: 'gmail_cashier', password: 'Cashier@test99', fullName: 'แคชเชียร์ Gmail', role: 'CASHIER', googleEmail: ' Somchai.Shop@Gmail.com ' }).expect(201)).body;
+      expect(u.googleEmail).toBe('somchai.shop@gmail.com');
+      await api('post', '/auth/register', A, { username: 'gmail_dup', password: 'Cashier@test99', fullName: 'ซ้ำ', googleEmail: 'somchai.shop@gmail.com' }).expect(400);
+      await api('patch', `/auth/users/${u.id}`, A, { googleEmail: 'not-an-email' }).expect(400);
+      const admin = (await api('get', '/auth/users', A).expect(200)).body.find((x: any) => x.username === 'admin');
+      await api('patch', `/auth/users/${admin.id}`, A, { googleEmail: 'SOMCHAI.shop@gmail.com' }).expect(400); // taken
+      expect((await api('get', '/auth/users', A).expect(200)).body.find((x: any) => x.id === u.id).googleEmail).toBe('somchai.shop@gmail.com');
+
+      // LAN (no Access JWT): no identity, Google login refused
+      expect((await (http as any).get('/api/auth/remote-identity').expect(200)).body).toEqual({ remote: false, email: null, user: null });
+      await (http as any).post('/api/auth/login-google').send({ email: 'somchai.shop@gmail.com' }).expect(401);
+
+      // remote with the linked e-mail: the login page learns who, and the login gives the user's own token
+      const jwt = fake.sign({ email: 'Somchai.Shop@gmail.com' });
+      expect((await remote('get', '/auth/remote-identity', { jwt }).expect(200)).body).toEqual({ remote: true, email: 'somchai.shop@gmail.com', user: { username: 'gmail_cashier', fullName: 'แคชเชียร์ Gmail' } });
+      const login = (await remote('post', '/auth/login-google', { jwt }).send({ email: 'admin@example.com' }).expect(201)).body;
+      expect(login.user).toMatchObject({ username: 'gmail_cashier', role: 'CASHIER' });
+      expect(login.user.password).toBeUndefined();
+      expect(login.user.pinCode).toBeUndefined();
+      expect((await remote('get', '/auth/me', { jwt, token: login.access_token }).expect(200)).body.username).toBe('gmail_cashier');
+      // a cashier's permissions still apply (admin-only route refused)
+      await remote('get', '/auth/users', { jwt, token: login.access_token }).expect(403);
+      const db = new PrismaClient();
+      try {
+        const audit = await db.auditLog.findFirst({ where: { action: 'LOGIN_REMOTE', userId: u.id }, orderBy: { createdAt: 'desc' } });
+        expect(audit?.details).toMatchObject({ method: 'google', via: 'remote', accessEmail: 'somchai.shop@gmail.com' });
+      } finally {
+        await db.$disconnect();
+      }
+
+      // an e-mail not linked: identity without a user, login refused with the reason
+      const other = fake.sign({ email: 'stranger@gmail.com' });
+      expect((await remote('get', '/auth/remote-identity', { jwt: other }).expect(200)).body).toEqual({ remote: true, email: 'stranger@gmail.com', user: null });
+      const refused = await remote('post', '/auth/login-google', { jwt: other }).expect(401);
+      expect(JSON.stringify(refused.body)).toContain('ยังไม่ได้ผูกกับผู้ใช้ของร้าน');
+      // suspended user: refused and not offered
+      await api('patch', `/auth/users/${u.id}/toggle-active`, A).expect(200);
+      expect((await remote('get', '/auth/remote-identity', { jwt }).expect(200)).body.user).toBeNull();
+      await remote('post', '/auth/login-google', { jwt }).expect(401);
+      // the old token was revoked with the suspension
+      await remote('get', '/auth/me', { jwt, token: login.access_token }).expect(401);
+      // unlinking ('') frees the address
+      await api('patch', `/auth/users/${u.id}`, A, { googleEmail: '' }).expect(200);
+      await api('patch', `/auth/users/${admin.id}`, A, { googleEmail: 'somchai.shop@gmail.com' }).expect(200);
+      await api('patch', `/auth/users/${admin.id}`, A, { googleEmail: null }).expect(200);
+    });
+
     it('remote PIN attempts are counted per Access e-mail, never with the shop LAN (LAN PIN lock from "security" does not apply)', async () => {
       const jwt = fake.sign({ email: 'pin-tester@example.com' });
       // the LAN PIN counter is locked by the security test above; remote PIN login is separate

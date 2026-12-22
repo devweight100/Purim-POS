@@ -31,6 +31,18 @@ export class AuthController {
     return this.authService.loginWithPin(pin, loginSource(req), req.staffRemote);
   }
 
+  /** Login page: who the visitor is to Cloudflare Access and the shop user linked to that e-mail (docs/google-login.md). */
+  @Get('remote-identity')
+  remoteIdentity(@Req() req: any) {
+    return this.authService.remoteIdentity(req.staffRemote);
+  }
+
+  /** Sign in as the user linked to the verified Cloudflare Access e-mail (Google login at the gate). */
+  @Post('login-google')
+  loginWithGoogle(@Req() req: any) {
+    return this.authService.loginWithGoogle(req.staffRemote);
+  }
+
   // Creating users is an admin-only action (the endpoint used to be public and accepted any role).
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')

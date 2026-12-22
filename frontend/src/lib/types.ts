@@ -649,6 +649,8 @@ export interface ApiUserRow {
   permissions: string[] | null;
   isActive: boolean;
   lastLoginAt: string | null;
+  /** Gmail linked for Google login from outside the shop (docs/google-login.md) */
+  googleEmail?: string | null;
   createdAt: string;
   updatedAt?: string;
 }
@@ -660,6 +662,15 @@ export interface UpdateUserRequest {
   password?: string;
   pinCode?: string;
   isActive?: boolean;
+  /** '' / null = unlink */
+  googleEmail?: string | null;
+}
+
+/** GET /auth/remote-identity: the visitor's Cloudflare Access e-mail and the shop user linked to it */
+export interface RemoteIdentity {
+  remote: boolean;
+  email: string | null;
+  user: { username: string; fullName: string } | null;
 }
 
 // --- Shifts ---
