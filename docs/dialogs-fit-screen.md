@@ -26,7 +26,7 @@ window, so the buttons were pushed past the bottom edge (cut off, no margin).
   one line each; amount and the "after" preview side by side; reasons in 3 columns.
 
 ## Tests
-Playwright `e2e/89-dialogs-fit.spec.ts`: at the 3 sizes, no scrolling element and no box spilling its content, window
+Playwright `e2e/90-dialogs-fit.spec.ts`: at the 3 sizes, no scrolling element and no box spilling its content, window
 inside the screen, main button inside the window (stock adjust: >= 12 px from the edge), QR >= 110 px; stock
 adjust in its tallest state (decrease + "other" text) and still saves; transfer with 4+ accounts (two rows), before and
 after picking the PromptPay account. `FIT_SHOT_DIR=<dir>` saves screenshots at DSF 2.

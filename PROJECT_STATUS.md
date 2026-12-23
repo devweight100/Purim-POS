@@ -878,7 +878,8 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - POS transfer (QR / โอนเงิน) window: no scrolling at 1366x768, 1920x1080, 1093x614, even with two rows of accounts; the QR sizes itself to its card (container query) with the amount / name beside it; short screens get one-line accounts and no instructions box.
 - Stock adjust window: no scrolling at those sizes; the buttons were cut off at the bottom (DialogFooter negative margins inside a p-0 window), now 16 px from the edge; picker + stock, amount + preview side by side, reasons in 3 columns.
 - No migration, no API change, server update only.
-- Verified: frontend tsc + eslint 0 errors + vitest 683 + next build; Playwright 12, 14, 32, 35, 41, 52, 68, 78, 89 46/46 on a fresh DB, and 89 with 12 accounts (3 rows; 4 per row from 7 accounts, one line each). A full suite run before the last transfer tweaks: 294 passed, 89 then failed with the 11 accounts other specs leave (fixed since), 60 (scan focus) failed as on earlier CI runs.
+- Verified: frontend tsc + eslint 0 errors + vitest 683 + next build; Playwright 12, 14, 32, 35, 41, 52, 68, 78, 90 46/46 on a fresh DB, and 90 with 12 accounts (3 rows; 4 per row from 7 accounts, one line each). A full suite run before the last transfer tweaks: 294 passed, 89 then failed with the 11 accounts other specs leave (fixed since), 60 (scan focus) failed as on earlier CI runs.
+- Spec renamed `90-dialogs-fit` on merge (89 is the claim spec).
 
 ## Production Readiness Work In Progress
 
