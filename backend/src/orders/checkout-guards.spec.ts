@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { validateCheckoutInput, lineAmounts, checkPointsDiscount } from './checkout-guards';
+import { validateCheckoutInput, lineAmounts, checkPointsDiscount, claimOverQuotaReasons } from './checkout-guards';
 import { shiftFigures, refundKind } from '../shifts/shifts.service';
 
 const base = () => ({
@@ -98,5 +98,23 @@ describe('shiftFigures', () => {
     expect(refundKind('คืนเงินสดยกเลิกบิลข้ามกะ #ORD-1')).toBe('VOID');
     expect(refundKind('คืนเงินสดคืนสินค้า RET-1')).toBe('RETURN');
     expect(refundKind('อื่นๆ')).toBe('CLAIM');
+  });
+});
+
+describe('claimOverQuotaReasons (owner 2026-12-23: claim above the customer\'s quota needs a PIN)', () => {
+  const line = (claimQty: number, verifiedClaimQty: number, claimLeftBase?: number, factor = 1) => ({ name: 'หลอดไฟ', claimQty, verifiedClaimQty, factor, claimLeftBase });
+  it('no reason when every claimed unit is backed by a purchase, or nothing is claimed', () => {
+    expect(claimOverQuotaReasons([line(2, 2, 2), line(0, 0)], true)).toEqual([]);
+  });
+  it('3 claimed, 2 left: asks for a PIN and says how many are left', () => {
+    const r = claimOverQuotaReasons([line(3, 0, 2)], true);
+    expect(r).toEqual([{ code: 'CLAIM_OVER_QUOTA', message: '"หลอดไฟ" เคลม 3 ชิ้น เกินสิทธิ์เคลมที่เหลือ 2 ชิ้น' }]);
+  });
+  it('nothing left (bought before the program) and no member on the bill', () => {
+    expect(claimOverQuotaReasons([line(1, 0, 0)], true)[0].message).toContain('ไม่มีสิทธิ์เคลม');
+    expect(claimOverQuotaReasons([line(1, 0)], false)[0].message).toContain('ไม่ได้ระบุสมาชิก');
+  });
+  it('quota left in base units is shown in the sale unit (pack of 12, 24 left = 2)', () => {
+    expect(claimOverQuotaReasons([line(3, 0, 24, 12)], true)[0].message).toContain('ที่เหลือ 2 ชิ้น');
   });
 });

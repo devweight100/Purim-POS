@@ -13,6 +13,7 @@ import { useHasChanged } from '@/lib/pos/use-has-changed';
 import { addQty, parseQty, qtyInputMode, qtyStep, subQty, useAllowDecimalQty } from '@/lib/qty';
 import { enterSubmitHandler } from '@/lib/keyboard/enter-submit';
 import { padField } from '@/lib/keyboard/pad-field';
+import { useAuthStore } from '@/lib/store/auth-store';
 
 interface ItemClaimModalProps {
   isOpen: boolean;
@@ -28,6 +29,8 @@ export const ItemClaimModal: React.FC<ItemClaimModalProps> = ({
   onConfirm,
 }) => {
   const { customerId, customerName, getEffectivePrice } = useCartStore();
+  // a manager / owner selling is not asked for a PIN at payment (the server's approval rule)
+  const sellerApproves = useAuthStore((s) => s.user?.role === 'ADMIN' || s.user?.role === 'MANAGER');
   useStackedEscape(isOpen && !!item, onClose);
 
   const [loading, setLoading] = useState(false);
@@ -85,7 +88,11 @@ export const ItemClaimModal: React.FC<ItemClaimModalProps> = ({
 
   const unitPrice = getEffectivePrice(item);
   const cartQty = item.quantity;
-  const maxClaim = Math.min(cartQty, availableQuota > 0 ? availableQuota : cartQty);
+  // up to the cart quantity: more than the customer's claim quota (or no member / nothing left, e.g. bought
+  // before the program) is allowed, confirmed with a manager PIN at payment (owner 2026-12-23)
+  const maxClaim = cartQty;
+  const overQuota = claimQty > 0 && !loading && (!hasCustomer || claimQty > availableQuota);
+  const overBy = hasCustomer ? subQty(claimQty, availableQuota) : claimQty;
 
   const chargeableQty = Math.max(0, cartQty - claimQty);
   const chargeAmount = chargeableQty * unitPrice;
@@ -94,10 +101,6 @@ export const ItemClaimModal: React.FC<ItemClaimModalProps> = ({
   const handleSave = () => {
     if (claimQty > cartQty) {
       toast.error('จำนวนเคลมต้องไม่เกินจำนวนสินค้าในตะกร้า');
-      return;
-    }
-    if (claimQty > 0 && availableQuota > 0 && claimQty > availableQuota) {
-      toast.error(`จำนวนเคลมเกินโควตาสิทธิคงเหลือ (${availableQuota} ชิ้น)`);
       return;
     }
 
@@ -248,6 +251,26 @@ export const ItemClaimModal: React.FC<ItemClaimModalProps> = ({
               </button>
             </div>
           </div>
+
+          {overQuota && (
+            <div data-testid="claim-over-quota" className="bg-amber-50 border border-amber-300 rounded-xl p-3 flex gap-2.5 text-amber-900 text-xs">
+              <AlertCircle className="w-5 h-5 shrink-0 text-amber-600" />
+              <div>
+                <p className="font-semibold">
+                  {hasCustomer
+                    ? availableQuota > 0
+                      ? `เคลมเกินสิทธิ์ ${overBy} ${item.unitName} (มีสิทธิ์ ${availableQuota})`
+                      : 'ลูกค้าไม่มีสิทธิ์เคลมสินค้านี้ในระบบ'
+                    : 'ยังไม่ได้เลือกสมาชิก ตรวจสิทธิ์เคลมไม่ได้'}
+                </p>
+                <p className="mt-0.5 text-amber-800">
+                  {sellerApproves
+                    ? 'บันทึกได้ ผู้จัดการ/เจ้าของขายเองไม่ต้องใส่ PIN'
+                    : 'บันทึกได้ ตอนชำระเงินต้องให้ผู้จัดการ/เจ้าของใส่ PIN ยืนยัน'}
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Defect Reason */}
           {claimQty > 0 && (

@@ -10,7 +10,7 @@ import { ConflictException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { ApprovalsService, ApprovalReason } from '../approvals/approvals.service';
 import * as ledger from '../finance/ledger';
-import { validateCheckoutInput, lineAmounts, checkPointsDiscount, claimableBaseQty, paidPerBaseUnit, round2, MAX_ITEM_QTY } from './checkout-guards';
+import { validateCheckoutInput, lineAmounts, checkPointsDiscount, claimableBaseQty, claimOverQuotaReasons, paidPerBaseUnit, round2, MAX_ITEM_QTY } from './checkout-guards';
 import { linkOnlineOrder, unlinkOnlineOrder } from '../online-shop/online-order-payment';
 import { billTotals, normVatRate, recordedLineDiscount, vatIncluded } from '../../../shared/src/pricing';
 import { lineUnitCandidates, normalizeLevel, pickLevelPrice, type PriceLevel } from '../../../shared/src/price-level';
@@ -101,7 +101,7 @@ export class OrdersService {
       const rules = this.approvals ? await this.approvals.getRules(tx) : null;
       const approvalExempt = !rules || cashierUser?.role === 'ADMIN' || cashierUser?.role === 'MANAGER';
       const approvalReasons: ApprovalReason[] = [];
-      const approvalLines: { name: string; qty: number; unitPrice: number; lineDiscount: number; costPerBase: number; netPerBase: number; productId: string; factor: number; claimQty: number; verifiedClaimQty: number }[] = [];
+      const approvalLines: { name: string; qty: number; unitPrice: number; lineDiscount: number; costPerBase: number; netPerBase: number; productId: string; factor: number; claimQty: number; verifiedClaimQty: number; claimLeftBase?: number }[] = [];
       // Total base quantity per product in this bill (wholesale steps apply on the bill total)
       const billBaseQty = new Map<string, number>();
       const allowDecimal = await decimalQtyAllowed(tx);
@@ -363,7 +363,8 @@ export class OrdersService {
           if (!l.claimQty) continue;
           const need = mulQty(l.claimQty, l.factor);
           const left = await quotaOf(l.productId);
-          if (need > left) continue; // not backed by a purchase: stays an ordinary discount (approval rules apply)
+          l.claimLeftBase = left;
+          if (need > left) continue; // not backed by a purchase: stays an ordinary discount + a PIN (CLAIM_OVER_QUOTA below)
           quota.set(l.productId, subQty(left, need));
           l.verifiedClaimQty = l.claimQty;
           verifiedClaimCogs += need * l.costPerBase;
@@ -436,6 +437,10 @@ export class OrdersService {
         if (discountPct > limit + 0.0001) {
           approvalReasons.push({ code: 'DISCOUNT_LIMIT', message: `ส่วนลด ${discountPct.toFixed(1)}% เกินที่ตำแหน่งนี้ให้ได้ (${limit}%)` });
         }
+        // free claim units the customer's purchases do not cover (more than is left, none, or no member on the
+        // bill yet): a manager / owner confirms with their PIN, whatever the cashier's discount limit. Checked
+        // here at payment, so adding the member before or after the claim gives the same answer (owner 2026-12-23).
+        approvalReasons.push(...claimOverQuotaReasons(approvalLines, !!customer));
       }
       let approvalHash: string | null = null;
       if (approvalReasons.length) {

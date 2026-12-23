@@ -848,6 +848,15 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - LAN and password / PIN login unchanged. Audited `LOGIN_REMOTE` method google.
 - Additive migration `20270103000000_user_google_email`. Backend e2e, shared test, Playwright spec 88.
 
+## 2026-12-23 Claim above the customer's quota: manager PIN at payment (docs/claim-over-quota-pin.md)
+
+- Owner: a member with 2 claimable units (also bought before the program) could not claim 3; wants a PIN instead.
+  Bug: claiming first and picking the member afterwards skipped the check.
+- The POS claim window takes any quantity up to the cart line and warns. At payment the server asks a manager / owner PIN
+  (`CLAIM_OVER_QUOTA`, `claimOverQuotaReasons`) for claimed units the member's purchases do not cover, or when no
+  member is picked, whatever the cashier's discount limit. Managers / owners selling are exempt, as for other approvals.
+- No migration. Server update, no desktop change. Unit + backend e2e, Playwright spec 89.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

@@ -98,6 +98,30 @@ export function checkPointsDiscount(pointsUsed: number, pointsDiscount: number, 
  * How many base units of a product the customer may still claim: bought in completed bills,
  * minus what was returned, minus what was already claimed (claims that were not rejected).
  */
+/**
+ * Approval reasons for claim (free replacement) units that the customer's purchases do not back:
+ * claimed more than is left, nothing left, or no member on the bill. Quantities in the sale unit.
+ */
+export function claimOverQuotaReasons(
+  lines: { name: string; claimQty: number; verifiedClaimQty: number; factor: number; claimLeftBase?: number }[],
+  hasCustomer: boolean,
+): { code: 'CLAIM_OVER_QUOTA'; message: string }[] {
+  const out: { code: 'CLAIM_OVER_QUOTA'; message: string }[] = [];
+  for (const l of lines) {
+    if (!(l.claimQty > 0) || l.verifiedClaimQty >= l.claimQty) continue;
+    const left = Math.max(0, Math.floor(((l.claimLeftBase ?? 0) / (l.factor || 1)) * 100 + 1e-6) / 100);
+    out.push({
+      code: 'CLAIM_OVER_QUOTA',
+      message: !hasCustomer
+        ? `"${l.name}" เคลม ${l.claimQty} ชิ้น โดยไม่ได้ระบุสมาชิก (ตรวจสิทธิ์เคลมไม่ได้)`
+        : left > 0
+          ? `"${l.name}" เคลม ${l.claimQty} ชิ้น เกินสิทธิ์เคลมที่เหลือ ${left} ชิ้น`
+          : `"${l.name}" เคลม ${l.claimQty} ชิ้น แต่ลูกค้าไม่มีสิทธิ์เคลมสินค้านี้`,
+    });
+  }
+  return out;
+}
+
 export async function claimableBaseQty(tx: any, customerId: string, productId: string): Promise<number> {
   const bought = await tx.orderItem.findMany({
     where: { productId, order: { customerId, status: 'COMPLETED' } },

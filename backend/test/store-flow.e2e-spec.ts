@@ -237,6 +237,32 @@ d('store flow (e2e)', () => {
       expect(done.body.id).toBeTruthy();
       await sale(C, state.price, { discountAmount: disc, approvalId: state.approvalId }).expect(400); // already used
     });
+    it('claim above the customer\'s quota: a manager PIN at payment, member added before or after (owner 2026-12-23)', async () => {
+      const cust = (await api('post', '/customers', A, { name: 'E2E ลูกค้าเคลม', phone: '0800000077' }).expect(201)).body;
+      // bought 2 with this program (earlier purchases from before it are not in the system)
+      await sale(C, state.price, { customerId: cust.id }, 2).expect(201);
+      const claimSale = (claimQty: number, qty: number, customerId?: string, approvalId?: string) =>
+        api('post', '/orders/checkout', C, {
+          clientOrderId: randomUUID(), shiftId: state.shift2.id, ...(customerId ? { customerId } : {}), ...(approvalId ? { approvalId } : {}),
+          items: [{ productId: state.p.id, quantity: qty, unitPrice: state.price, discountAmount: Math.round(claimQty * state.price * 100) / 100, isClaimReplacement: true, claimQuantity: claimQty }],
+          payments: [{ method: 'CASH', amount: Math.round((qty - claimQty) * state.price * 100) / 100 }],
+        });
+      // 3 claimed, 2 bought: was refused on the POS; now a manager / owner confirms with their PIN
+      const over = await claimSale(3, 4, cust.id).expect(409);
+      expect(over.body.code).toBe('APPROVAL_REQUIRED');
+      const claimReason = over.body.reasons.find((x: any) => x.code === 'CLAIM_OVER_QUOTA');
+      expect(claimReason.message).toContain('เกินสิทธิ์เคลมที่เหลือ 2');
+      const ok = await api('post', '/approvals/pin', C, { ticket: over.body.ticket, pin: '7391' }).expect(201);
+      await claimSale(3, 4, cust.id, ok.body.approvalId).expect(201);
+      // within the quota: no PIN (the free units are not the cashier's discount)
+      const cust2 = (await api('post', '/customers', A, { name: 'E2E ลูกค้าเคลม 2', phone: '0800000078' }).expect(201)).body;
+      await sale(C, state.price, { customerId: cust2.id }, 2).expect(201);
+      await claimSale(2, 3, cust2.id).expect(201);
+      // no member on the bill: the claim cannot be checked -> PIN too (the POS used to let it through and the
+      // member could be added afterwards); whichever order, the bill is judged with its member at payment
+      const none = await claimSale(1, 2).expect(409);
+      expect(none.body.reasons.find((x: any) => x.code === 'CLAIM_OVER_QUOTA').message).toContain('ไม่ได้ระบุสมาชิก');
+    });
     it('selling below cost needs approval even with discount rights', async () => {
       const r = await sale(C, 0.5).expect(409);
       expect(r.body.reasons.map((x: any) => x.code)).toContain('BELOW_COST');
@@ -257,7 +283,8 @@ d('store flow (e2e)', () => {
     });
     it('lists approvals with requester and approver', async () => {
       const list = (await api('get', '/approvals', A).expect(200)).body.data;
-      expect(list.filter((x: any) => x.status === 'USED').length).toBe(2);
+      // the 20% discount, the claim above the quota (PIN) and the remote request
+      expect(list.filter((x: any) => x.status === 'USED').length).toBe(3);
     });
   });
 
