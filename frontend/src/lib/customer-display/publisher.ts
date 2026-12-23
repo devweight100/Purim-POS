@@ -95,6 +95,7 @@ function memberOf(customerId: string | null, customerName: string | null): Displ
 /** The LINE QR the cashier put up: the member's "ผูก LINE" QR first, else the add-friend QR (while it lasts). */
 function lineQrOf(friendUrl: string | null | undefined, now: number): DisplayLineQr {
   const { link, friendSince } = useDisplayLineQr.getState();
+  if (link?.signup) return { kind: 'signup', url: link.url, state: link.linked ? 'done' : link.pending ? 'pending' : 'waiting' };
   if (link) {
     const c = loadCustomers().find((x) => x.id === link.customerId);
     return { kind: 'link', url: link.url, maskedName: maskMemberName(c?.name ?? link.customerName, c?.type === 'COMPANY'), state: link.linked ? 'linked' : 'waiting' };

@@ -9,7 +9,7 @@ import { ProductsService } from '../products/products.service';
 import { userHasPermission } from '../auth/permissions';
 import { LineMessage, LineService, ShopConfigRow } from './line.service';
 import { LineStaffService } from './line-staff.service';
-import { issueLinkToken, issueSession, LinkToken, RateLimiter, readLinkToken, readSession, safeEqual, ShopSession, signValue } from './shop-session';
+import { issueLinkToken, issueSession, issueSignupToken, LinkToken, RateLimiter, readLinkToken, readSession, readSignupToken, safeEqual, ShopSession, SignupToken, signValue } from './shop-session';
 import { onlineOrderPaid$ } from './online-order-payment';
 import { qrPng } from './qr-png';
 import { CLAIMABLE, claimRefusal, claimTime, ensureClaim, isManager, RELEASED, StaffUser, tryClaim, UNCLAIMED } from './online-order-claim';
@@ -117,6 +117,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   private readonly linkLimiter = new RateLimiter(5, 60 * 60_000);
   /** "ผูก LINE" QR scans (docs/line-link-qr.md): per LINE account and per address */
   private readonly joinLimiter = new RateLimiter(20, 10 * 60_000);
+  /** "สมัครสมาชิก" QR page: its own budget (each try may make a member) */
+  private readonly signupLimiter = new RateLimiter(20, 10 * 60_000);
   private categoryCache: { at: number; rows: unknown[] } | null = null;
   private paidSub?: Subscription;
 
@@ -1480,6 +1482,96 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       void this.notifyLinked(s.sub, cu.id);
     }
     return this.me(ctx);
+  }
+
+  // ───────────────────────── "สมัครสมาชิก" QR at the counter (docs/line-link-qr.md) ─────────────────────────
+
+  /**
+   * Staff show a sign-up QR to a walk-in with no member record (owner 2026-12-23). The customer types name + phone
+   * on the phone: a new phone makes a member at level 1 (normal price) linked to that LINE account at once; a phone
+   * already on a member is NOT linked (anyone can type a number): it becomes a link request for staff to approve,
+   * as from the online shop. Any POS seller may open it: it grants no member price.
+   */
+  async signupQr(user: any) {
+    const c = await this.line.config();
+    const ready = LineService.loginReady(c);
+    const t = issueSignupToken(user?.id || null);
+    const path = `/signup?t=${encodeURIComponent(t.token)}`;
+    return { token: t.token, nonce: t.nonce, expiresAt: t.expiresAt, url: ready ? shopLink(c, path) : null, path: `/shop${path}`, lineReady: ready };
+  }
+
+  /** What became of one sign-up QR (the POS window polls it): waiting / member made / sent for approval. */
+  async signupStatus(nonce: string) {
+    if (typeof nonce !== 'string' || !/^[A-Za-z0-9_-]{8,32}$/.test(nonce)) throw new BadRequestException('QR ไม่ถูกต้อง');
+    const a = await this.signupRecord(nonce);
+    if (!a) return { state: 'waiting' as const };
+    const d = (a.details || {}) as any;
+    if (a.action === 'LINE_SIGNUP_QR') {
+      const cu = await this.prisma.customer.findUnique({ where: { id: a.entityId || '' }, select: { id: true, name: true, phone: true, profile: true } });
+      return { state: 'member' as const, displayName: d.displayName ?? null, customer: cu ? { id: cu.id, name: cu.name, phone: cu.phone, priceLevel: normalizeLevel((cu.profile as any)?.priceLevel) } : null };
+    }
+    return { state: 'pending' as const, displayName: d.displayName ?? null, name: d.name ?? null, phone: d.phone ?? null };
+  }
+
+  private signupRecord(nonce: string, db: Prisma.TransactionClient | PrismaService = this.prisma) {
+    return db.auditLog.findFirst({ where: { action: { in: ['LINE_SIGNUP_QR', 'LINE_SIGNUP_REQUEST'] }, details: { path: ['nonce'], equals: nonce } }, select: { action: true, entityId: true, details: true } });
+  }
+
+  /** Members whose phone is this number, however it was typed (dashes, spaces, +66). */
+  private async customersByPhone(phone: string, db: Prisma.TransactionClient | PrismaService = this.prisma) {
+    const intl = '66' + phone.slice(1);
+    return db.$queryRaw<{ id: string; name: string }[]>`SELECT id, name FROM customers WHERE phone IS NOT NULL AND regexp_replace(phone, '[^0-9]', '', 'g') IN (${phone}, ${intl}) LIMIT 3`;
+  }
+
+  private async signupCheck(ctx: PublicCtx, raw: unknown) {
+    const s = this.requireSession(ctx);
+    if (!this.signupLimiter.take(s.sub) || !this.signupLimiter.take('ip:' + ctx.ip)) throw new TooMany();
+    const t = readSignupToken(raw);
+    if (!t) throw new BadRequestException('QR นี้หมดอายุหรือไม่ถูกต้อง ขอให้ร้านเปิด QR ใหม่');
+    const v = await this.prisma.shopVisitor.findUnique({ where: { lineUserId: s.sub }, include: { customer: { select: { id: true, name: true } } } });
+    return { s, t, v };
+  }
+
+  async signupPreview(ctx: PublicCtx, raw: unknown) {
+    const { t, v } = await this.signupCheck(ctx, raw);
+    const store = await this.prisma.storeSettings.findFirst({ select: { storeName: true } });
+    const state = v?.customer ? 'member' : (await this.signupRecord(t.n)) ? 'used' : 'ready';
+    return { storeName: store?.storeName || 'ร้านค้า', state, memberName: v?.customer?.name ?? null, displayName: v?.displayName || null, expiresAt: new Date(t.exp * 1000).toISOString() };
+  }
+
+  async signup(ctx: PublicCtx, body: any) {
+    const { s, t, v } = await this.signupCheck(ctx, body?.t);
+    if (v?.customer) throw new BadRequestException(`บัญชี LINE นี้เป็นสมาชิก ${v.customer.name} อยู่แล้ว`);
+    const name = text(body?.name, 80);
+    if (name.length < 2) throw new BadRequestException('กรุณากรอกชื่อ');
+    const phone = normalizeThaiPhone(body?.phone);
+    if (!phone) throw new BadRequestException('กรุณากรอกเบอร์โทร (ตัวเลข 9-10 หลัก)');
+    const displayName = v?.displayName || s.n || null;
+    const now = new Date();
+    const result = await this.prisma.$transaction(async (tx) => {
+      // one sign-up per QR; the lock keeps two phones on the same QR (or the same phone twice) from both passing
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('line-signup'))`;
+      if (await this.signupRecord(t.n, tx)) throw new BadRequestException('QR นี้ใช้สมัครไปแล้ว ขอให้ร้านเปิด QR ใหม่');
+      const taken = await this.customersByPhone(phone, tx);
+      if (taken.length) {
+        // the number is on a member already: never link on a typed number alone, staff approve it
+        await tx.lineLinkRequest.updateMany({ where: { lineUserId: s.sub, status: 'PENDING' }, data: { status: 'REJECTED', note: 'ลูกค้าส่งคำขอใหม่', decidedAt: now } });
+        await tx.lineLinkRequest.create({ data: { lineUserId: s.sub, displayName, phone, note: `สมัครด้วย QR ที่ร้าน ชื่อที่กรอก: ${name}` } });
+        await tx.auditLog.create({ data: { userId: t.u, action: 'LINE_SIGNUP_REQUEST', entity: 'LineLinkRequest', entityId: null, details: { nonce: t.n, lineUserId: s.sub, displayName, name, phone, matches: taken.length } } });
+        return { state: 'pending' as const };
+      }
+      const cu = await tx.customer.create({ data: { name, phone, profile: { priceLevel: 1 } }, select: { id: true, name: true } });
+      await tx.shopVisitor.upsert({
+        where: { lineUserId: s.sub },
+        create: { lineUserId: s.sub, displayName, pictureUrl: s.p || null, customerId: cu.id, linkedAt: now },
+        update: { customerId: cu.id, linkedAt: now },
+      });
+      await tx.lineLinkRequest.updateMany({ where: { lineUserId: s.sub, status: 'PENDING' }, data: { status: 'APPROVED', customerId: cu.id, decidedAt: now, decidedById: t.u, note: 'สมัครสมาชิกด้วย QR ที่ร้าน' } });
+      await tx.auditLog.create({ data: { userId: t.u, action: 'LINE_SIGNUP_QR', entity: 'Customer', entityId: cu.id, details: { nonce: t.n, lineUserId: s.sub, displayName, name, phone } } });
+      return { state: 'member' as const, customerId: cu.id, name: cu.name };
+    });
+    if (result.state === 'member') void this.notifyLinked(s.sub, result.customerId);
+    return { state: result.state, name: result.state === 'member' ? result.name : name, me: await this.me(ctx) };
   }
 
   // ───────────────────────── settings (ADMIN) ─────────────────────────

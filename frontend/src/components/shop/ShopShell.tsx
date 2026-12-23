@@ -112,7 +112,7 @@ export function ShopShell({ children }: { children: React.ReactNode }) {
   }, [waiting, refreshMe]);
 
   // signed in for the "ผูก LINE" QR only (shop closed): that page and nothing else
-  const joinPage = /^\/shop\/join\/?$/.test(path);
+  const joinPage = /^\/shop\/(join|signup)\/?$/.test(path);
   const shut = status === 'closed' || (status === 'ready' && joinOnly && !joinPage);
   const open = status === 'ready' && !shut;
   const main = isMainPage(path);

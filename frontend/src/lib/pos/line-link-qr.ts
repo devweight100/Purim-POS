@@ -5,8 +5,12 @@ import { create } from 'zustand';
  * (then `onLinked` continues the send) and from the customer form.
  */
 export interface LineLinkQrRequest {
+  /** '' with `signup`: the "สมัครสมาชิก" QR for a walk-in with no member record (owner 2026-12-23) */
   customerId: string;
   customerName: string;
+  signup?: boolean;
+  /** sign-up QR: the new member, as soon as it is made (the POS puts it on the bill) */
+  onSignedUp?: (c: SignupMember) => void;
   /** shown as the main button once linked ("ส่งบิลต่อ"); without it the button only closes */
   onLinked?: () => void;
   continueLabel?: string;
@@ -21,7 +25,22 @@ export interface LineLinkQrAnswer {
   path: string;
   lineReady: boolean;
   linked: LinkedLine[];
+  /** sign-up QR only */
+  nonce?: string;
 }
+
+export interface SignupMember {
+  id: string;
+  name: string;
+  phone: string | null;
+  priceLevel: number;
+}
+
+/** GET /online-shop/line-signup-qr/:nonce */
+export type SignupStatus =
+  | { state: 'waiting' }
+  | { state: 'member'; displayName: string | null; customer: SignupMember | null }
+  | { state: 'pending'; displayName: string | null; name: string | null; phone: string | null };
 
 export interface LinkedLine {
   lineUserId: string;
@@ -31,5 +50,7 @@ export interface LinkedLine {
 
 export const useLineLinkQr = create<{ req: LineLinkQrRequest | null }>(() => ({ req: null }));
 
+/** the "สมัครสมาชิก" QR for a walk-in */
+export const openLineSignupQr = (onSignedUp?: (c: SignupMember) => void) => useLineLinkQr.setState({ req: { customerId: '', customerName: '', signup: true, onSignedUp } });
 export const openLineLinkQr = (req: LineLinkQrRequest) => useLineLinkQr.setState({ req });
 export const closeLineLinkQr = () => useLineLinkQr.setState({ req: null });

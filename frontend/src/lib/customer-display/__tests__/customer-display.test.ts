@@ -124,6 +124,14 @@ describe('LINE QR put up by the cashier', () => {
     const s = buildSnapshot(input({ lineQr: link }));
     expect(parseDisplaySnapshot(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
+  it('the walk-in "สมัครสมาชิก" QR travels the same way, with its done / pending states', () => {
+    for (const state of ['waiting', 'done', 'pending'] as const) {
+      const signup = { kind: 'signup' as const, url: '/shop/signup?t=eyJrIjoic2lnbnVwIiwibiI6ImFiYyJ9.AbCdEfGhIjKl', state };
+      const s = buildSnapshot(input({ lineQr: signup }));
+      expect(s.lineQr).toEqual(signup);
+      expect(parseDisplaySnapshot(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    }
+  });
 });
 
 describe('toDisplayPayment', () => {

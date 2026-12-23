@@ -479,7 +479,7 @@ test('a new sale during the change screen: the iPad shows the new items at once'
   await expect(ipad.getByTestId('display-line').first()).toContainText(P.drill.name);
 });
 
-test('LINE QRs on the iPad: the shop add-friend QR, and the member "ผูก LINE" QR (one scan links and adds the shop)', async () => {
+test('LINE QRs on the iPad: the shop add-friend QR, the walk-in "สมัครสมาชิก" QR, and the member "ผูก LINE" QR (one scan links and adds the shop)', async ({ browser }) => {
   await expect(mode()).toHaveAttribute('data-mode', 'cart');
   const view = ipad.getByTestId('display-line-qr-view');
   const openDisplayDialog = async () => {
@@ -488,7 +488,7 @@ test('LINE QRs on the iPad: the shop add-friend QR, and the member "ผูก LI
   };
   // add-friend QR, put up from "จอลูกค้า" and taken down again
   await openDisplayDialog();
-  await expect(till.getByTestId('customer-display-link-qr')).toBeDisabled(); // no member on the bill yet
+  await expect(till.getByTestId('customer-display-link-qr')).toHaveText('สมัครสมาชิกด้วย LINE'); // no member on the bill yet
   await till.getByTestId('customer-display-friend-qr').click();
   await expect(view).toHaveAttribute('data-kind', 'friend');
   expect(await decodeSvg(ipad, ipad.getByTestId('display-line-qr-code'))).toBe(LINE_URL);
@@ -507,6 +507,43 @@ test('LINE QRs on the iPad: the shop add-friend QR, and the member "ผูก LI
   await till.getByTestId('customer-display-friend-qr').click();
   await expect(view).toHaveCount(0);
   await expect(ipad.getByTestId('display-line')).toHaveCount(1);
+
+  // no member on the bill: the walk-in signs up on the phone (name + phone); the new member goes on the bill
+  await api('DELETE', '/online-shop/line/dev-tester', adminToken).catch(() => undefined); // the test profile is one LINE account
+  await openDisplayDialog();
+  await till.getByTestId('customer-display-link-qr').click();
+  const signDlg = till.getByTestId('line-link-qr-dialog');
+  await expect(signDlg).toContainText('สมัครสมาชิกด้วย LINE');
+  await expect(till.getByTestId('line-link-qr')).toHaveAttribute('data-url', /\/shop\/signup\?t=/);
+  const signUrl = (await till.getByTestId('line-link-qr').getAttribute('data-url'))!;
+  await expect(view).toHaveAttribute('data-kind', 'signup');
+  await expect(view).toHaveAttribute('data-state', 'waiting');
+  expect(await decodeSvg(ipad, ipad.getByTestId('display-line-qr-code'))).toBe(signUrl);
+  await shoot(ipad, 'display-line-signup-qr', IPAD_SIZES);
+  await shoot(till, 'pos-line-signup-qr', SIZES);
+  await till.setViewportSize({ width: 1366, height: 768 });
+  const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const shopPage = await phoneCtx.newPage();
+    await shopPage.goto(new URL(signUrl).pathname + new URL(signUrl).search);
+    await expect(shopPage.getByTestId('shop-signup-submit')).toBeDisabled();
+    await shopPage.getByTestId('shop-signup-name').fill(`สมัครเองจอลูกค้า ${TAG}`);
+    await shopPage.getByTestId('shop-signup-phone').fill(`08${String(Date.now()).slice(-8)}`);
+    expect(await horizontalOverflow(shopPage)).toEqual([]);
+    await shoot(shopPage, 'shop-signup-form', [{ width: 390, height: 844 }]);
+    await shopPage.getByTestId('shop-signup-phone').press('Enter');
+    await expect(shopPage.getByTestId('shop-signup-done')).toContainText(`สมัครเองจอลูกค้า ${TAG}`);
+  } finally {
+    await phoneCtx.close();
+  }
+  await expect(till.getByTestId('line-signup-done')).toBeVisible({ timeout: 10_000 });
+  await expect(till.getByTestId('line-signup-name')).toHaveText(`สมัครเองจอลูกค้า ${TAG}`);
+  await expect(view).toHaveAttribute('data-state', 'done');
+  await expect(view).toContainText('สมัครสมาชิกเรียบร้อย');
+  await till.keyboard.press('Enter');
+  await expect(signDlg).toBeHidden();
+  await expect(view).toHaveCount(0);
+  await expect(till.getByText(`สมัครเองจอลูกค้า ${TAG}`).first()).toBeVisible(); // on the bill
 
   // the member's "ผูก LINE" QR: the same QR on the till and on the iPad, gone when the window closes
   await till.keyboard.press('Control+m');

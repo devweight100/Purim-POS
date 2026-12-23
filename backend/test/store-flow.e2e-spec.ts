@@ -2570,6 +2570,53 @@ d('store flow (e2e)', () => {
       }
     });
 
+    it('"สมัครสมาชิก" QR: a new phone becomes a level-1 member linked at once; a known phone goes to staff approval (owner 2026-12-23)', async () => {
+      const S = (await api('post', '/auth/login', undefined, { username: 'seller1', password: 'Sell@test99' }).expect(201)).body.access_token;
+      // any seller may open it (it grants no member price)
+      const qr = (await api('post', '/online-shop/line-signup-qr', S).expect(201)).body;
+      expect(qr).toMatchObject({ url: null, lineReady: false });
+      expect(qr.path).toBe(`/shop/signup?t=${encodeURIComponent(qr.token)}`);
+      expect((await api('get', `/online-shop/line-signup-qr/${qr.nonce}`, S).expect(200)).body).toEqual({ state: 'waiting' });
+      await api('get', '/online-shop/line-signup-qr/x', S).expect(400);
+      await api('put', '/online-shop/config', A, { enabled: false }).expect(200);
+      try {
+        const s1 = (await pub('post', '/session', undefined, { dev: { id: 'signup1', name: 'สมัครเองหนึ่ง' } }).expect(201)).body.token;
+        await pub('get', `/signup?t=${encodeURIComponent(qr.token)}`).expect(401);
+        // a "ผูก LINE" token is not a sign-up token
+        const joinQr = (await api('post', `/online-shop/customers/${shop.member.id}/line-qr`, A).expect(201)).body;
+        expect((await pub('get', `/signup?t=${encodeURIComponent(joinQr.token)}`, s1).expect(400)).body.message).toContain('QR');
+        expect((await pub('get', `/signup?t=${encodeURIComponent(qr.token)}`, s1).expect(200)).body).toMatchObject({ state: 'ready', memberName: null });
+        expect((await pub('post', '/signup', s1, { t: qr.token, name: 'ก', phone: '0812345678' }).expect(400)).body.message).toContain('ชื่อ');
+        expect((await pub('post', '/signup', s1, { t: qr.token, name: 'สมัครเอง ใหม่', phone: '12' }).expect(400)).body.message).toContain('เบอร์');
+        const r = (await pub('post', '/signup', s1, { t: qr.token, name: 'สมัครเอง ใหม่', phone: '081-777-1212' }).expect(201)).body;
+        expect(r).toMatchObject({ state: 'member', name: 'สมัครเอง ใหม่' });
+        expect(r.me.member).toMatchObject({ name: 'สมัครเอง ใหม่', level: 1 });
+        const st = (await api('get', `/online-shop/line-signup-qr/${qr.nonce}`, S).expect(200)).body;
+        expect(st).toMatchObject({ state: 'member', displayName: 'สมัครเองหนึ่ง', customer: { name: 'สมัครเอง ใหม่', phone: '0817771212', priceLevel: 1 } });
+        expect((await api('get', `/online-shop/customers/${st.customer.id}/line`, A).expect(200)).body.map((v: any) => v.lineUserId)).toEqual(['dev-signup1']);
+        // the same account again: already a member; another account: the QR is used
+        expect((await pub('get', `/signup?t=${encodeURIComponent(qr.token)}`, s1).expect(200)).body).toMatchObject({ state: 'member', memberName: 'สมัครเอง ใหม่' });
+        const s2 = (await pub('post', '/session', undefined, { dev: { id: 'signup2', name: 'สมัครเองสอง' } }).expect(201)).body.token;
+        expect((await pub('get', `/signup?t=${encodeURIComponent(qr.token)}`, s2).expect(200)).body.state).toBe('used');
+        expect((await pub('post', '/signup', s2, { t: qr.token, name: 'อีกคน', phone: '0817771313' }).expect(400)).body.message).toContain('ใช้สมัครไปแล้ว');
+        // a phone already on a member (typed another way): no member made, no link, a request for staff
+        const qr2 = (await api('post', '/online-shop/line-signup-qr', S).expect(201)).body;
+        const before = (await api('get', '/customers?search=0817771212', A).expect(200)).body;
+        const r2 = (await pub('post', '/signup', s2, { t: qr2.token, name: 'อ้างเบอร์คนอื่น', phone: '+66817771212' }).expect(201)).body;
+        expect(r2.state).toBe('pending');
+        expect(r2.me.member).toBeNull();
+        expect((await api('get', '/customers?search=0817771212', A).expect(200)).body).toEqual(before);
+        expect((await api('get', `/online-shop/line-signup-qr/${qr2.nonce}`, S).expect(200)).body).toMatchObject({ state: 'pending', name: 'อ้างเบอร์คนอื่น', phone: '0817771212' });
+        const reqs = (await api('get', '/online-shop/link-requests?status=PENDING', A).expect(200)).body;
+        const list = Array.isArray(reqs) ? reqs : reqs.items;
+        expect(list.find((x: any) => x.lineUserId === 'dev-signup2')).toMatchObject({ phone: '0817771212', status: 'PENDING' });
+        // ordering stays closed
+        await pub('get', '/products', s1).expect(403);
+      } finally {
+        await api('put', '/online-shop/config', A, { enabled: true }).expect(200);
+      }
+    });
+
     it('member price follows the member level at once, same session; answers never cached; level shown (owner 2026-11-18)', async () => {
       const tok = shop.memberToken;
       const cementQ = '/products?q=ปูนซีเมนต์ออนไลน์';

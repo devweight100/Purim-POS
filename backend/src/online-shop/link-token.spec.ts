@@ -1,4 +1,4 @@
-import { issueLinkToken, issueSession, LINK_TOKEN_MINUTES, readLinkToken, readSession } from './shop-session';
+import { issueLinkToken, issueSession, issueSignupToken, LINK_TOKEN_MINUTES, readLinkToken, readSession, readSignupToken } from './shop-session';
 
 describe('"ผูก LINE" QR token (docs/line-link-qr.md)', () => {
   const now = Date.UTC(2026, 11, 10, 3, 0, 0, 500);
@@ -26,5 +26,22 @@ describe('"ผูก LINE" QR token (docs/line-link-qr.md)', () => {
     const session = issueSession({ sub: 'U1' }, now).token;
     expect(readLinkToken(session, now)).toBeNull();
     expect(readSession(t, now)).toBeNull();
+  });
+});
+
+describe('sign-up QR token', () => {
+  it('round-trips, carries a fresh nonce, expires, and never passes as a link or session token', () => {
+    const now = Date.now();
+    const a = issueSignupToken('user-1', now);
+    const b = issueSignupToken('user-1', now);
+    expect(a.nonce).not.toBe(b.nonce);
+    expect(readSignupToken(a.token, now + 1000)).toMatchObject({ k: 'signup', n: a.nonce, u: 'user-1' });
+    expect(readSignupToken(a.token, now + (LINK_TOKEN_MINUTES + 1) * 60_000)).toBeNull();
+    expect(readLinkToken(a.token, now)).toBeNull();
+    expect(readSession(a.token, now)).toBeNull();
+    expect(readSignupToken(issueLinkToken('c1', 'u1', now).token, now)).toBeNull();
+    expect(readSignupToken(issueSession({ sub: 'U1' }, now).token, now)).toBeNull();
+    const [body, sig] = a.token.split('.');
+    expect(readSignupToken(`${body}.${sig.slice(0, -1)}${sig.endsWith('x') ? 'y' : 'x'}`, now)).toBeNull();
   });
 });

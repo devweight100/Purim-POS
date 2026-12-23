@@ -173,6 +173,8 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
 
 ## LINE QRs put up by the cashier (2026-12-23)
 
+(Also, with no member on the bill, the "สมัครสมาชิกด้วย LINE" QR for a walk-in: docs/line-link-qr.md "สมัครสมาชิก QR".)
+
 Owner: "หน้าจอฝั่งลูกค้าต้องการให้สามารถแสดง qr code เพื่อให้ลูกค้าแอดไลน์ OA ได้ และสามารถให้แสดง qr code เพื่อให้ลูกค้าผูก
 สมาชิกกับไลน์ได้ … อยากให้ใช้อันเดียวกันไปเลย … แต่ก็ให้มีไลน์ oa แสดงแยกได้ด้วย".
 
