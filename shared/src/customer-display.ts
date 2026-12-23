@@ -87,6 +87,35 @@ export interface DisplaySnapshot {
   lineFriendUrl: string | null;
   /** cart screen only: the product scanned last, shown large (owner 2026-12-20) */
   featured: DisplayFeatured;
+  /** a LINE QR the cashier put on the customer screen (any mode but closed / payment), drawn full screen */
+  lineQr: DisplayLineQr;
+}
+
+/**
+ * LINE QR the cashier shows on the customer screen (owner 2026-12-23):
+ * - friend: the shop's LINE OA "add friend" link (same link as the idle screen);
+ * - link: the "ผูก LINE" QR of one member (docs/line-link-qr.md). One scan signs in with LINE (LIFF), links the
+ *   account to the member and, with the LIFF app's "Add friend option" on, asks to add the shop's OA in the same go.
+ *   state 'linked' = the till saw the new account: the screen says thank you instead of the QR.
+ */
+export type DisplayLineQr =
+  | null
+  | { kind: 'friend'; url: string }
+  | { kind: 'link'; url: string; maskedName: string; state: 'waiting' | 'linked' };
+
+/**
+ * Is this a "ผูก LINE" link from POST /online-shop/customers/:id/line-qr? The LIFF link
+ * (https://liff.line.me/<LIFF ID>/join?t=…), the shop's public https link (…/shop/join?t=…), or the path on this
+ * server (/shop/join?t=…, test profile only; the display opens it on its own origin). Nothing else is drawn.
+ */
+export function isLineLinkUrl(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length > 900) return false;
+  const token = '\\?t=[A-Za-z0-9_.%-]{20,700}$';
+  return (
+    new RegExp('^https://liff\\.line\\.me/[A-Za-z0-9-]{4,80}/join' + token).test(v) ||
+    new RegExp('^https://[A-Za-z0-9.-]+(?::[0-9]{2,5})?/shop/join' + token).test(v) ||
+    new RegExp('^/shop/join' + token).test(v)
+  );
 }
 
 /** The product scanned last: its name and its cover photo at full size (same-origin /api/ URL), null = no photo. */
@@ -245,6 +274,7 @@ export function parseDisplaySnapshot(raw: unknown): DisplaySnapshot | null {
   const earned = r.pointsEarned === undefined || r.pointsEarned === null ? null : num(r.pointsEarned, 0, 1e9);
   const lineFriendUrl = isLineFriendUrl(r.lineFriendUrl) ? r.lineFriendUrl : null;
   const featured = parseFeatured(r.featured);
+  const lineQr = parseLineQr(r.lineQr);
   return {
     v: 1,
     session,
@@ -261,7 +291,20 @@ export function parseDisplaySnapshot(raw: unknown): DisplaySnapshot | null {
     pointsEarned: earned !== null && earned > 0 && member ? earned : null,
     lineFriendUrl,
     featured,
+    lineQr,
   };
+}
+
+/** Optional (added 2026-12-23): a bad or missing value is "none". */
+function parseLineQr(v: unknown): DisplayLineQr {
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  if (r.kind === 'friend') return isLineFriendUrl(r.url) ? { kind: 'friend', url: r.url } : null;
+  if (r.kind === 'link') {
+    if (!isLineLinkUrl(r.url)) return null;
+    return { kind: 'link', url: r.url, maskedName: text(r.maskedName, 80) || 'สมาชิก', state: r.state === 'linked' ? 'linked' : 'waiting' };
+  }
+  return null;
 }
 
 /** Optional (added 2026-12-20): a bad or missing value is just "none", never a rejected snapshot. */

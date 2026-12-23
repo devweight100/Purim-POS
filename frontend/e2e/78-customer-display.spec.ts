@@ -479,6 +479,67 @@ test('a new sale during the change screen: the iPad shows the new items at once'
   await expect(ipad.getByTestId('display-line').first()).toContainText(P.drill.name);
 });
 
+test('LINE QRs on the iPad: the shop add-friend QR, and the member "ผูก LINE" QR (one scan links and adds the shop)', async () => {
+  await expect(mode()).toHaveAttribute('data-mode', 'cart');
+  const view = ipad.getByTestId('display-line-qr-view');
+  const openDisplayDialog = async () => {
+    await till.getByTestId('pos-customer-display-button').click();
+    await expect(till.getByTestId('customer-display-line')).toBeVisible();
+  };
+  // add-friend QR, put up from "จอลูกค้า" and taken down again
+  await openDisplayDialog();
+  await expect(till.getByTestId('customer-display-link-qr')).toBeDisabled(); // no member on the bill yet
+  await till.getByTestId('customer-display-friend-qr').click();
+  await expect(view).toHaveAttribute('data-kind', 'friend');
+  expect(await decodeSvg(ipad, ipad.getByTestId('display-line-qr-code'))).toBe(LINE_URL);
+  await expectBright(ipad, 'display-line-qr-view');
+  for (const size of IPAD_SIZES) {
+    await ipad.setViewportSize(size);
+    expect(await horizontalOverflow(ipad)).toEqual([]);
+    const b = (await ipad.getByTestId('display-line-qr-code').boundingBox())!;
+    expect(b.y + b.height).toBeLessThanOrEqual(size.height + 1);
+    expect(b.width).toBeGreaterThanOrEqual(200);
+  }
+  await ipad.setViewportSize(IPAD_SIZES[0]);
+  await shoot(ipad, 'display-line-friend-qr', IPAD_SIZES);
+  await openDisplayDialog();
+  await expect(till.getByTestId('customer-display-friend-qr')).toHaveAttribute('aria-pressed', 'true');
+  await till.getByTestId('customer-display-friend-qr').click();
+  await expect(view).toHaveCount(0);
+  await expect(ipad.getByTestId('display-line')).toHaveCount(1);
+
+  // the member's "ผูก LINE" QR: the same QR on the till and on the iPad, gone when the window closes
+  await till.keyboard.press('Control+m');
+  const picker = till.getByRole('dialog').filter({ hasText: 'เลือกลูกค้า' });
+  await picker.getByPlaceholder(/ค้นหาชื่อ/).fill(MEMBER.phone);
+  await picker.getByText(MEMBER.name).first().click();
+  await expect(picker).toBeHidden();
+  await openDisplayDialog();
+  await till.getByTestId('customer-display-link-qr').click();
+  const linkDlg = till.getByTestId('line-link-qr-dialog');
+  await expect(linkDlg).toBeVisible();
+  await expect(till.getByTestId('line-link-qr')).toHaveAttribute('data-url', /\/join\?t=/);
+  const tillUrl = await till.getByTestId('line-link-qr').getAttribute('data-url');
+  await expect(view).toHaveAttribute('data-kind', 'link');
+  await expect(view).toHaveAttribute('data-state', 'waiting');
+  await expect(ipad.getByTestId('display-line-qr-member')).toHaveText('สมาชิก สมาชิกจอลูกค้า ท***');
+  await expect(view).not.toContainText(MEMBER.phone);
+  expect(await decodeSvg(ipad, ipad.getByTestId('display-line-qr-code'))).toBe(tillUrl);
+  await expect(till.getByTestId('line-link-qr-on-display')).toBeVisible();
+  for (const size of IPAD_SIZES) {
+    await ipad.setViewportSize(size);
+    expect(await horizontalOverflow(ipad)).toEqual([]);
+  }
+  await ipad.setViewportSize(IPAD_SIZES[0]);
+  await shoot(ipad, 'display-line-link-qr', IPAD_SIZES);
+  await shoot(till, 'pos-line-link-qr', SIZES);
+  await till.setViewportSize({ width: 1366, height: 768 });
+  await till.keyboard.press('Escape');
+  await expect(linkDlg).toBeHidden();
+  await expect(view).toHaveCount(0);
+  await expect(mode()).toHaveAttribute('data-mode', 'cart');
+});
+
 test('a reloaded iPad stays paired and gets the live state at once', async () => {
   await ipad.reload();
   await expect(mode()).toHaveAttribute('data-mode', 'cart', { timeout: 20_000 });

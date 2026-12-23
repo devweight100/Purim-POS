@@ -19,6 +19,7 @@ import { IdleView } from '@/components/customer-display/IdleView';
 import { ClosedView } from '@/components/customer-display/ClosedView';
 import { PairingView } from '@/components/customer-display/PairingView';
 import { ConnectingView } from '@/components/customer-display/ConnectingView';
+import { LineQrView } from '@/components/customer-display/LineQrView';
 import { ConnectionBadge } from '@/components/customer-display/ConnectionBadge';
 
 /**
@@ -152,15 +153,18 @@ export default function CustomerDisplayPage() {
   }, [offlineSince]);
 
   const mode = closed ? 'closed' : (snap?.mode ?? null);
+  // a LINE QR the cashier put up covers the cart / idle / thank-you screen (never payment or closed)
+  const lineQr = mode !== null && mode !== 'closed' && mode !== 'payment' ? (snap?.lineQr ?? null) : null;
+  const lineQrUp = lineQr !== null;
 
   // planned reload, never in front of a customer
   useEffect(() => {
     const t = setInterval(() => {
       if (Date.now() - loadedAt.current < RELOAD_AFTER_MS) return;
-      if (mode === 'idle' || mode === 'closed') window.location.reload();
+      if ((mode === 'idle' && !lineQrUp) || mode === 'closed') window.location.reload();
     }, 60_000);
     return () => clearInterval(t);
-  }, [mode]);
+  }, [mode, lineQrUp]);
 
   if (phase === 'boot') return <div data-testid="display-root" data-mode="boot" className="h-full w-full bg-white" />;
   if (phase === 'pairing') {
@@ -181,6 +185,8 @@ export default function CustomerDisplayPage() {
         <ConnectingView offline={status === 'offline' && offlineFor >= BANNER_AFTER_MS} />
       ) : mode === 'closed' ? (
         <ClosedView />
+      ) : lineQr ? (
+        <LineQrView qr={lineQr} />
       ) : mode === 'idle' ? (
         <IdleView storeName={snap?.storeName ?? ''} lineFriendUrl={snap?.lineFriendUrl ?? null} />
       ) : mode === 'payment' && snap ? (
