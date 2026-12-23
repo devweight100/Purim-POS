@@ -1097,17 +1097,18 @@ export default function InventoryPage() {
 
       {/* Stock Adjustment Modal */}
       <Dialog open={isAdjustModalOpen} onOpenChange={setIsAdjustModalOpen}>
-        <DialogContent className="bg-white border-slate-200 text-slate-900 w-[95vw] sm:w-[540px] max-w-[540px] max-h-[92vh] flex flex-col p-0 overflow-hidden rounded-2xl shadow-2xl">
-          <DialogHeader className="border-b border-slate-200 px-8 py-5 bg-indigo-50/70 shrink-0">
+        <DialogContent className="bg-white border-slate-200 text-slate-900 w-[95vw] sm:w-[720px] max-w-[720px] max-h-[calc(100dvh-2rem)] flex flex-col p-0 overflow-hidden rounded-2xl shadow-2xl">
+          <DialogHeader className="border-b border-slate-200 px-6 py-3 bg-indigo-50/70 shrink-0">
             <DialogTitle className="flex items-center gap-2.5 text-xl font-bold text-indigo-900">
               <SlidersHorizontal className="w-6 h-6 text-indigo-600" />
               ปรับยอดสต็อกสินค้า (Stock Adjustment)
             </DialogTitle>
           </DialogHeader>
 
-          <div className="flex-1 overflow-y-auto px-8 pt-6 pb-10 space-y-5">
-            {/* Select Product */}
-            <div className="space-y-1.5">
+          <div className="flex-1 overflow-y-auto px-6 pt-3.5 pb-5 space-y-3">
+            {/* Select Product + its current stock side by side */}
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+            <div className="min-w-0 space-y-1.5">
               <label htmlFor="adjust-product" className="text-xs font-bold text-slate-700 block">เลือกสินค้าที่ต้องการปรับสต็อก *</label>
               {/* type a name / SKU; disabled products are left out (one opened from its own row stays selectable) */}
               <SearchableSelect
@@ -1132,10 +1133,10 @@ export default function InventoryPage() {
 
             {/* Current Stock Banner */}
             {targetProduct && (
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
+              <div data-testid="adjust-current-stock" className="bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200 flex items-center justify-between gap-4 text-xs sm:min-w-[15rem]">
                 <div>
                   <span className="text-slate-500 block">สต็อกคงเหลือปัจจุบัน:</span>
-                  <b className="text-slate-900 text-lg font-semibold">
+                  <b className="text-slate-900 text-base font-semibold">
                     {targetProduct.stock ?? 0} {targetProduct.unit || 'ชิ้น'}
                   </b>
                 </div>
@@ -1148,9 +1149,10 @@ export default function InventoryPage() {
                 </div>
               </div>
             )}
+            </div>
 
             {/* Adjustment Type Radios */}
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700 block">ประเภทการปรับสต็อก *</label>
               <div className="grid grid-cols-3 gap-2 text-xs font-bold">
                 <button
@@ -1159,7 +1161,7 @@ export default function InventoryPage() {
                     setAdjustType('ADD');
                     setAdjustReason(''); // no preset reason: the user picks one (BUG-10)
                   }}
-                  className={`p-3 rounded-xl border flex flex-col items-center gap-1.5 transition-all ${
+                  className={`px-3 py-2.5 rounded-xl border flex items-center justify-center gap-1.5 transition-all ${
                     adjustType === 'ADD'
                       ? 'border-emerald-500 bg-emerald-50 text-emerald-800 ring-2 ring-emerald-400/40 shadow-xs'
                       : 'border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -1175,7 +1177,7 @@ export default function InventoryPage() {
                     setAdjustType('SUB');
                     setAdjustReason(''); // no preset reason: the user picks one (BUG-10)
                   }}
-                  className={`p-3 rounded-xl border flex flex-col items-center gap-1.5 transition-all ${
+                  className={`px-3 py-2.5 rounded-xl border flex items-center justify-center gap-1.5 transition-all ${
                     adjustType === 'SUB'
                       ? 'border-amber-500 bg-amber-50 text-amber-800 ring-2 ring-amber-400/40 shadow-xs'
                       : 'border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -1191,7 +1193,7 @@ export default function InventoryPage() {
                     setAdjustType('SET');
                     setAdjustReason(''); // no preset reason: the user picks one (BUG-10)
                   }}
-                  className={`p-3 rounded-xl border flex flex-col items-center gap-1.5 transition-all ${
+                  className={`px-3 py-2.5 rounded-xl border flex items-center justify-center gap-1.5 transition-all ${
                     adjustType === 'SET'
                       ? 'border-indigo-500 bg-indigo-50 text-indigo-800 ring-2 ring-indigo-400/40 shadow-xs'
                       : 'border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -1203,13 +1205,15 @@ export default function InventoryPage() {
               </div>
             </div>
 
-            {/* Amount Input & Live Preview */}
-            <div className="space-y-2">
+            {/* Amount Input & Live Preview (side by side) */}
+            <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700 block">
                 {adjustType === 'ADD' && 'จำนวนที่ต้องการเพิ่มเข้าสต็อก *'}
                 {adjustType === 'SUB' && 'จำนวนที่ต้องการตัดออกจากสต็อก *'}
                 {adjustType === 'SET' && 'จำนวนสต็อกที่ตรวจนับได้จริง *'}
               </label>
+              <div className="grid gap-2 sm:grid-cols-2 sm:items-center">
+              <div>
               <Input
                 type="number"
                 min="0"
@@ -1220,10 +1224,11 @@ export default function InventoryPage() {
                 onChange={(e) => setAdjustAmount(e.target.value)}
                 className="border-slate-300 text-lg text-indigo-600"
               />
+              </div>
 
               {/* Real-time Result Preview */}
               {adjustAmount !== '' && targetProduct && (
-                <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3.5 text-xs text-indigo-900 flex items-center justify-between">
+                <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl px-3.5 py-2 text-xs text-indigo-900 flex items-center justify-between gap-2">
                   <span>ผลลัพธ์หลังการปรับ:</span>
                   <div className="font-semibold text-sm">
                     {targetProduct.stock ?? 0} ➔{' '}
@@ -1236,13 +1241,14 @@ export default function InventoryPage() {
                   </div>
                 </div>
               )}
+              </div>
             </div>
 
             {/* Reason Selection */}
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700 block">เหตุผล / สาเหตุในการปรับสต็อก *</label>
               {!adjustReason && <p data-testid="adjust-reason-required" className="text-xs font-semibold text-amber-700">กรุณาเลือกเหตุผลก่อนยืนยัน</p>}
-              <div className="space-y-1.5 text-xs">
+              <div className="grid grid-cols-1 gap-1.5 text-xs sm:grid-cols-3">
                 {(adjustType === 'ADD'
                   ? [
                       'ตรวจนับพบสินค้าเกิน',
@@ -1266,7 +1272,7 @@ export default function InventoryPage() {
                 ).map((r) => (
                   <label
                     key={r}
-                    className="flex items-center gap-2 p-2 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer"
                   >
                     <input
                       type="radio"
@@ -1279,7 +1285,7 @@ export default function InventoryPage() {
                     <span className="text-slate-800 font-medium">{r}</span>
                   </label>
                 ))}
-                <label className="flex items-center gap-2 p-2 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                <label className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
                   <input
                     type="radio"
                     name="adjustReason"
@@ -1297,14 +1303,14 @@ export default function InventoryPage() {
                   placeholder="พิมพ์เหตุผลการปรับสต็อก..."
                   value={adjustCustomReason}
                   onChange={(e) => setAdjustCustomReason(e.target.value)}
-                  className="mt-2 bg-slate-50 border-slate-300"
+                  className="mt-1.5 bg-slate-50 border-slate-300"
                   autoFocus
                 />
               )}
             </div>
           </div>
 
-          <DialogFooter className="border-t border-slate-200 px-8 py-5 bg-slate-50 shrink-0 flex justify-between items-center w-full">
+          <DialogFooter className="mx-0 mb-0 border-t border-slate-200 px-6 py-4 bg-slate-50 shrink-0 flex items-center w-full sm:justify-end gap-3">
             <Button
               variant="ghost"
               onClick={() => setIsAdjustModalOpen(false)}

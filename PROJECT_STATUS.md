@@ -856,6 +856,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - No migration, no new API, no desktop change: server update only.
 - Verified: shared tsc; backend tsc + jest 322 + e2e 218 passed / 9 skipped (fresh DB); frontend tsc + eslint 0 errors + vitest 683 + next build; Playwright 69 + 78 14/14 on a fresh DB (new 78 step: add-friend QR decoded, member link QR decoded equal to the till's, masked name, gone on Esc, no overflow at 4 iPad sizes). Full Playwright suite not rerun. The "linked" iPad state is covered by vitest / shared tests only.
 
+## 2026-12-23 Transfer payment and stock adjust windows fit the screen (docs/dialogs-fit-screen.md)
+
+- POS transfer (QR / โอนเงิน) window: no scrolling at 1366x768, 1920x1080, 1093x614, even with two rows of accounts; the QR sizes itself to its card (container query) with the amount / name beside it; short screens get one-line accounts and no instructions box.
+- Stock adjust window: no scrolling at those sizes; the buttons were cut off at the bottom (DialogFooter negative margins inside a p-0 window), now 16 px from the edge; picker + stock, amount + preview side by side, reasons in 3 columns.
+- No migration, no API change, server update only.
+- Verified: frontend tsc + eslint 0 errors + vitest 683 + next build; Playwright 12, 14, 32, 35, 41, 52, 68, 78, 89 46/46 on a fresh DB, and 89 with 12 accounts (3 rows; 4 per row from 7 accounts, one line each). A full suite run before the last transfer tweaks: 294 passed, 89 then failed with the 11 accounts other specs leave (fixed since), 60 (scan focus) failed as on earlier CI runs.
+
 ## Production Readiness Work In Progress
 
 ### Product Data
