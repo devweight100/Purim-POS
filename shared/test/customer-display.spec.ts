@@ -6,6 +6,7 @@ import {
   parseDisplaySnapshot,
   isLineFriendUrl,
   normalizeLineFriendUrl,
+  isLineLinkUrl,
   DISPLAY_MAX_LINES,
 } from '../src/customer-display';
 import { buildPromptPayPayload } from '../src/promptpay';
@@ -26,6 +27,7 @@ const base = () => ({
   pointsEarned: null as number | null,
   lineFriendUrl: null as string | null,
   featured: null as { name: string; imageUrl: string | null } | null,
+  lineQr: null as unknown,
 });
 
 describe('customer display snapshot validation', () => {
@@ -99,6 +101,37 @@ describe('customer display snapshot validation', () => {
     for (const junk of ['<b>1234</b>', 'abc', '12', 42]) {
       expect([junk, parseDisplaySnapshot({ ...base(), mode: 'payment', payment: { ...plain, accountNumber: junk } })?.payment]).toEqual([junk, expect.objectContaining({ bankName: null, accountNumber: null })]);
     }
+  });
+
+  it('LINE QR on the screen: add-friend and "ผูก LINE" links only, junk is just none', () => {
+    const tok = 'eyJrIjoibGluayIsImMiOiJjMSJ9.AbCdEfGhIjKlMnOpQrStUv_-12';
+    expect(parseDisplaySnapshot(base())?.lineQr).toBeNull();
+    expect(parseDisplaySnapshot({ ...base(), lineQr: { kind: 'friend', url: 'https://lin.ee/AbCd123' } })?.lineQr).toEqual({ kind: 'friend', url: 'https://lin.ee/AbCd123' });
+    expect(parseDisplaySnapshot({ ...base(), lineQr: { kind: 'friend', url: 'https://evil.example/x' } })?.lineQr).toBeNull();
+    const link = { kind: 'link', url: `https://liff.line.me/1234567890-AbCdEf/join?t=${tok}`, maskedName: 'สมชาย ก***', state: 'waiting' };
+    expect(parseDisplaySnapshot({ ...base(), lineQr: link })?.lineQr).toEqual(link);
+    expect(parseDisplaySnapshot({ ...base(), lineQr: { ...link, state: 'linked' } })?.lineQr).toEqual({ ...link, state: 'linked' });
+    expect(parseDisplaySnapshot({ ...base(), lineQr: { ...link, state: 'odd', maskedName: '' } })?.lineQr).toEqual({ ...link, state: 'waiting', maskedName: 'สมาชิก' });
+    expect(parseDisplaySnapshot({ ...base(), lineQr: { ...link, url: 'https://evil.example/join?t=' + tok } })?.lineQr).toBeNull();
+    for (const junk of [1, 'x', [], { kind: 'other', url: link.url }]) expect(parseDisplaySnapshot({ ...base(), lineQr: junk })?.lineQr).toBeNull();
+  });
+
+  it('isLineLinkUrl: LIFF, the public shop link or this server\'s /shop/join path, with a token', () => {
+    const tok = 'eyJrIjoibGluayIsImMiOiJjMSJ9.AbCdEfGhIjKlMnOpQrStUv_-12';
+    expect(isLineLinkUrl(`https://liff.line.me/1234567890-AbCdEf/join?t=${tok}`)).toBe(true);
+    expect(isLineLinkUrl(`https://shop.example.com/shop/join?t=${tok}`)).toBe(true);
+    expect(isLineLinkUrl(`/shop/join?t=${tok}`)).toBe(true);
+    for (const bad of [
+      `http://liff.line.me/1234567890-AbCdEf/join?t=${tok}`,
+      `https://liff.line.me/1234567890-AbCdEf/orders?t=${tok}`,
+      'https://liff.line.me/1234567890-AbCdEf/join?t=short',
+      `https://liff.line.me/1234567890-AbCdEf/join?t=${tok}&x=<script>`,
+      `javascript:alert(1)//shop/join?t=${tok}`,
+      `//evil.example/shop/join?t=${tok}`,
+      `https://a@evil.example/shop/join?t=${tok}`,
+      null,
+      42,
+    ]) expect([bad, isLineLinkUrl(bad)]).toEqual([bad, false]);
   });
 
   it('featured product: optional, same-origin photo only, junk is just none', () => {

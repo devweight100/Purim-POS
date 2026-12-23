@@ -1,14 +1,18 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Tablet } from 'lucide-react';
+import { MessageCircle, QrCode, Tablet } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { apiFetch, ApiError } from '@/lib/api';
 import { getTerminalId, getTerminalName } from '@/lib/terminal-id';
 import { refreshTillDisplays, useTillDisplays } from '@/lib/customer-display/publisher';
 import { focusScanBox } from '@/lib/pos/scan-burst';
-import { normalizePairingCode } from '@shared/customer-display';
+import { isLineFriendUrl, normalizePairingCode } from '@shared/customer-display';
+import { useDisplayLineQr } from '@/lib/customer-display/line-qr-store';
+import { useCartStore } from '@/lib/store/cart-store';
+import { loadStoreSettings } from '@/lib/store-settings-storage';
+import { openLineLinkQr } from '@/lib/pos/line-link-qr';
 
 const BUTTON_CLASS =
   'relative h-11 px-3 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-sky-50 hover:text-sky-800 hover:border-sky-300 font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-2xs transition-colors';
@@ -27,11 +31,17 @@ export function PosCustomerDisplayButton({ className = '', compact = false, icon
   const inputRef = useRef<HTMLInputElement>(null);
   const devices = useTillDisplays((s) => s.devices);
   const connected = devices.some((d) => d.connected);
+  const friendShown = useDisplayLineQr((s) => s.friendSince !== null);
+  const customerId = useCartStore((s) => s.customerId);
+  const customerName = useCartStore((s) => s.customerName);
+  const [friendUrl, setFriendUrl] = useState<string | null>(null);
 
   const openDialog = () => {
     setCode('');
     setError(null);
     setOpen(true);
+    const u = loadStoreSettings().lineFriendUrl;
+    setFriendUrl(isLineFriendUrl(u) ? u : null);
     void refreshTillDisplays();
   };
 
@@ -160,6 +170,50 @@ export function PosCustomerDisplayButton({ className = '', compact = false, icon
               </ul>
             )}
           </div>
+
+          {devices.length > 0 && (
+            <div className="pt-3" data-testid="customer-display-line">
+              <div className="text-sm font-semibold text-slate-700">QR LINE บนจอลูกค้า</div>
+              <div className="flex flex-wrap gap-2 pt-1.5">
+                <button
+                  type="button"
+                  data-testid="customer-display-friend-qr"
+                  aria-pressed={friendShown}
+                  disabled={!friendUrl}
+                  onClick={() => {
+                    const s = useDisplayLineQr.getState();
+                    if (friendShown) s.hideFriend();
+                    else s.showFriend();
+                    close();
+                  }}
+                  className={`flex h-10 items-center gap-1.5 rounded-xl border px-3 text-sm font-bold disabled:opacity-50 ${friendShown ? 'border-green-600 bg-green-600 text-white hover:bg-green-700' : 'border-green-300 bg-white text-green-800 hover:bg-green-50'}`}
+                >
+                  <QrCode className="h-4 w-4" aria-hidden />
+                  {friendShown ? 'ซ่อน QR เพิ่มเพื่อน LINE' : 'แสดง QR เพิ่มเพื่อน LINE'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="customer-display-link-qr"
+                  disabled={!customerId}
+                  onClick={() => {
+                    if (!customerId) return;
+                    setOpen(false);
+                    openLineLinkQr({ customerId, customerName: customerName || 'ลูกค้า' });
+                  }}
+                  className="flex h-10 min-w-0 items-center gap-1.5 rounded-xl border border-sky-300 bg-white px-3 text-sm font-bold text-sky-800 hover:bg-sky-50 disabled:opacity-50"
+                >
+                  <MessageCircle className="h-4 w-4 shrink-0" aria-hidden />
+                  <span className="truncate">{customerId ? `ผูก LINE ให้ ${customerName || 'สมาชิก'}` : 'ผูก LINE ให้สมาชิก'}</span>
+                </button>
+              </div>
+              <p className="pt-1 text-xs text-slate-500">
+                {!friendUrl
+                  ? 'ยังไม่ได้ใส่ลิงก์เพิ่มเพื่อน LINE OA (ตั้งค่า > ข้อมูลร้าน)'
+                  : 'QR เพิ่มเพื่อนขึ้นเต็มจอ 2 นาที หรือจนกดซ่อน / เริ่มชำระเงิน'}
+                {!customerId && ' · เลือกสมาชิกในบิลก่อน จึงจะผูก LINE ได้'}
+              </p>
+            </div>
+          )}
 
           <div className="flex justify-end pt-2">
             <button type="button" onClick={close} className="h-10 rounded-xl px-4 text-sm text-slate-600 hover:bg-slate-100">

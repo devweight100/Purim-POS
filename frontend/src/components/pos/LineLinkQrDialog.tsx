@@ -7,6 +7,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
 import { qrPath } from '@/lib/promptpay-qr';
+import { useDisplayLineQr } from '@/lib/customer-display/line-qr-store';
+import { useTillDisplays } from '@/lib/customer-display/publisher';
 import { closeLineLinkQr, useLineLinkQr, type LineLinkQrAnswer, type LineLinkQrRequest, type LinkedLine } from '@/lib/pos/line-link-qr';
 
 const POLL_MS = 2000;
@@ -46,6 +48,7 @@ export function LineLinkQrDialog() {
   const [round, setRound] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const mainRef = useRef<HTMLButtonElement>(null);
+  const onDisplay = useTillDisplays((s) => s.devices.some((d) => d.connected));
 
   // a new request starts clean (reset while rendering, not in an effect)
   if (req !== seen) {
@@ -101,6 +104,16 @@ export function LineLinkQrDialog() {
   }, [done, expired]);
 
   const link = qr ? qr.url || `${window.location.origin}${qr.path}` : null;
+
+  // the same QR on the customer display (owner 2026-12-23): the customer scans the iPad; "linked" once seen
+  const mirrorUrl = qr && (!expired || done) ? qr.url || qr.path : null;
+  const customerId = req?.customerId ?? null;
+  const customerName = req?.customerName ?? '';
+  useEffect(() => {
+    const set = useDisplayLineQr.getState().setLink;
+    set(customerId && mirrorUrl ? { customerId, customerName, url: mirrorUrl, linked: !!done } : null);
+  }, [customerId, customerName, mirrorUrl, done]);
+  useEffect(() => () => useDisplayLineQr.getState().setLink(null), []);
   const finish = () => {
     const next = done ? req?.onLinked : undefined;
     closeLineLinkQr();
@@ -152,6 +165,11 @@ export function LineLinkQrDialog() {
             {qr && !qr.lineReady && (
               <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="note">
                 ยังไม่ได้ตั้งค่า LINE Login (ตั้งค่า &gt; ร้านออนไลน์) QR นี้จึงเปิดได้เฉพาะเครื่องในร้าน ใช้ทดสอบเท่านั้น
+              </p>
+            )}
+            {onDisplay && qr && !expired && (
+              <p className="text-center text-sm font-semibold text-sky-700" data-testid="line-link-qr-on-display">
+                QR นี้แสดงบนจอลูกค้า (ไอแพด) ด้วย ให้ลูกค้าสแกนที่จอได้เลย
               </p>
             )}
             <p className="text-center text-xs text-slate-500">ลูกค้าต้องเพิ่มเพื่อน LINE ของร้านไว้ด้วย จึงจะได้รับรูปบิล</p>

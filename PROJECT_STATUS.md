@@ -857,6 +857,14 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   member is picked, whatever the cashier's discount limit. Managers / owners selling are exempt, as for other approvals.
 - No migration. Server update, no desktop change. Unit + backend e2e, Playwright spec 89.
 
+## 2026-12-23 iPad customer display: LINE add-friend QR and member "ผูก LINE" QR (docs/customer-display-ipad.md)
+
+- Owner: QR to add the LINE OA and QR to link a member with LINE on the customer screen, ideally one QR for both, the OA one also on its own.
+- POS "จอลูกค้า" window: "แสดง QR เพิ่มเพื่อน LINE" (full screen on the iPad, off on ซ่อน / payment / 2 min) and "ผูก LINE ให้ <member>" (opens the existing counter link QR, docs/line-link-qr.md). The link QR window now mirrors its QR on the iPad (also from "ส่ง LINE"); "ผูก LINE เรียบร้อย" once linked; Esc / expiry takes it off.
+- One scan links and adds the shop: LIFF sign-in + the LIFF app's Add friend option (LINE Developers setting, steps in the doc). Optional snapshot field `lineQr` (protocol v1), `isLineLinkUrl` in `shared/src/customer-display.ts`.
+- No migration, no new API, no desktop change: server update only.
+- Verified: shared tsc; backend tsc + jest 322 + e2e 218 passed / 9 skipped (fresh DB); frontend tsc + eslint 0 errors + vitest 683 + next build; Playwright 69 + 78 14/14 on a fresh DB (new 78 step: add-friend QR decoded, member link QR decoded equal to the till's, masked name, gone on Esc, no overflow at 4 iPad sizes). Full Playwright suite not rerun. The "linked" iPad state is covered by vitest / shared tests only.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

@@ -53,3 +53,6 @@ Ordering, catalogue and phone link requests stay closed. Tunnel allow list uncha
 - Playwright `e2e/69-line-link-qr.spec.ts` (POS ส่ง LINE -> QR -> linked -> Enter -> payment dialog -> push; customer
   form button -> join page on a phone while the shop is closed -> listed; 3 window sizes) and
   `68-pos-bill-image.spec.ts` (not linked -> the QR window).
+
+## On the iPad customer display (2026-12-23)
+While this window is open on a till with a paired iPad, the same QR is shown full screen on the iPad ("ผูก LINE เรียบร้อย" once linked); see docs/customer-display-ipad.md "LINE QRs put up by the cashier" for the one-scan link + add-friend setting.

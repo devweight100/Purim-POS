@@ -111,6 +111,21 @@ describe('points earned and LINE link', () => {
   });
 });
 
+describe('LINE QR put up by the cashier', () => {
+  const link = { kind: 'link' as const, url: '/shop/join?t=eyJrIjoibGluayIsImMiOiJjMSJ9.AbCdEfGhIjKl', maskedName: 'สมชาย ก***', state: 'waiting' as const };
+  const friend = { kind: 'friend' as const, url: 'https://lin.ee/AbCd123' };
+  it('over the cart, idle and thank-you screens; never over payment or closed', () => {
+    expect(buildSnapshot(input({ lineQr: link })).lineQr).toEqual(link);
+    expect(buildSnapshot(input({ lineQr: friend, items: [], emptySinceMs: 0, nowMs: DISPLAY_IDLE_AFTER_MS })).lineQr).toEqual(friend);
+    expect(buildSnapshot(input({ lineQr: link, paymentPhase: 'done' })).lineQr).toEqual(link);
+    expect(buildSnapshot(input({ lineQr: link, paymentPhase: 'paying', payment: { method: 'CASH', total: 200, received: 0, change: 0 } })).lineQr).toBeNull();
+    expect(buildSnapshot(input({ lineQr: friend, shiftOpen: false, items: [] })).lineQr).toBeNull();
+    expect(buildSnapshot(input()).lineQr).toBeNull();
+    const s = buildSnapshot(input({ lineQr: link }));
+    expect(parseDisplaySnapshot(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+});
+
 describe('toDisplayPayment', () => {
   const bank = { id: '0b8b7c56-3c1e-4d0f-9f3a-2a7f1d2a9c11', accountName: 'ร้านภูริม', promptpayType: 'MOBILE', promptpayId: '0812345678', qrImageUrl: 'data:image/png;base64,AAAA' };
 

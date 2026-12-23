@@ -171,6 +171,38 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
 - Spec 78: switches the till to the list view, opens the drill's photo from its bill row -> the iPad shows the drill
   (decoded red pixel), Esc -> back to the tape (no-photo box); then back to the usual till screen.
 
+## LINE QRs put up by the cashier (2026-12-23)
+
+Owner: "หน้าจอฝั่งลูกค้าต้องการให้สามารถแสดง qr code เพื่อให้ลูกค้าแอดไลน์ OA ได้ และสามารถให้แสดง qr code เพื่อให้ลูกค้าผูก
+สมาชิกกับไลน์ได้ … อยากให้ใช้อันเดียวกันไปเลย … แต่ก็ให้มีไลน์ oa แสดงแยกได้ด้วย".
+
+- **Add-friend QR (separate)**: POS "จอลูกค้า" window -> "แสดง QR เพิ่มเพื่อน LINE" (needs the link in ตั้งค่า >
+  ข้อมูลร้าน, same as the idle screen). Full screen on the iPad until "ซ่อน QR เพิ่มเพื่อน LINE", payment starts, or
+  2 minutes (`FRIEND_QR_MS`, `lib/customer-display/line-qr-store.ts`). The idle screen keeps its own QR as before.
+- **"ผูก LINE" QR of a member (one scan = link + add friend)**: the existing counter QR (docs/line-link-qr.md) is
+  mirrored on the iPad while its window is open: "จอลูกค้า" -> "ผูก LINE ให้ <member on the bill>", or POS "ส่ง LINE"
+  for a member with no LINE. The customer scans the iPad: LIFF signs in with LINE, they tap "ยืนยันผูก LINE", the
+  account is linked to that member; with the LIFF app's **Add friend option** on (below) LINE asks to add the shop's OA
+  in the same go. When the till sees the new account the iPad shows "ผูก LINE เรียบร้อย". Closing the window (Esc) or
+  an expired QR (15 min) takes it off the iPad. The member is told apart by the one-use signed token in the QR (the
+  cashier picked the member), never by anything the customer types.
+- Snapshot field `lineQr` (optional, protocol v1): `{ kind: 'friend', url }` | `{ kind: 'link', url, maskedName,
+  state: 'waiting' | 'linked' }`. `isLineLinkUrl` (shared) accepts only `https://liff.line.me/<id>/join?t=…`, the shop's
+  public `https://…/shop/join?t=…`, or the path `/shop/join?t=…` (test profile; the iPad opens it on its own server).
+  Never over the payment or closed screen; the planned idle reload waits while a QR is up. Masked name only.
+- Rights unchanged: making a link QR needs POS_SELL + POS_DISCOUNT (seeded cashiers have it).
+
+### Set once in LINE (owner)
+1. LINE Developers > the provider of the shop > the **LINE Login** channel used by the online shop (ตั้งค่า > ร้านออนไลน์
+   already holds its channel ID and LIFF ID). The Messaging API channel (the OA) must be in the **same provider**,
+   otherwise LINE gives a different user ID and pushes do not reach the linked account.
+2. That channel > **Basic settings** > **Linked LINE Official Account**: choose the shop's OA.
+3. Tab **LIFF** > the shop's LIFF app > **Add friend option**: **On (aggressive)** (LINE shows "เพิ่มเพื่อน" on the
+   sign-in screen) or On (normal). Save.
+4. LINE Official Account Manager > เพิ่มเพื่อน (Gain friends) > copy the add-friend link (`https://lin.ee/…`) into
+   ตั้งค่า > ข้อมูลร้าน > "ลิงก์เพิ่มเพื่อน LINE OA".
+A customer who already follows the OA sees no add-friend step; one who blocked it must unblock it in LINE.
+
 ## API (`/api/customer-display`)
 
 | Method / path | Auth | Purpose |
@@ -194,12 +226,13 @@ server (memory: latest snapshot per terminal) --SSE /api/customer-display/stream
 
 ## Tests
 
-- shared `customer-display.spec.ts` (17), backend `customer-display.spec.ts` (8) + settings DTO (lineFriendUrl) + `store-flow.e2e-spec.ts`
+- shared `customer-display.spec.ts` (19), backend `customer-display.spec.ts` (8) + settings DTO (lineFriendUrl) + `store-flow.e2e-spec.ts`
   "customer display (iPad)" (7, real SSE reader), frontend vitest `customer-display.test.ts` (12),
   Playwright `78-customer-display.spec.ts` (9: pairing by keyboard, cart, QR equality decoded from both screens and
   after a numpad change, iPad offline -> QR hidden within 5 s and back online, Esc removes the QR, member + cash change +
   thanks with "+32 แต้ม" held 10 s then idle (not the paid bill), a scan during the change screen shows the new
-  items at once, idle with the LINE QR decoded, reload stays paired, closed, settings LINE link
+  items at once, idle with the LINE QR decoded, cashier-put LINE QRs (add-friend decoded, member link QR decoded equal
+  to the till's, masked name, gone on Esc), reload stays paired, closed, settings LINE link
   field + unpair, tunnel 404). `CUSTOMER_DISPLAY_SHOT_DIR=<dir>` saves screenshots at DSF 2.
 
 ## Known gaps (later rounds)

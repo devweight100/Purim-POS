@@ -9,10 +9,11 @@ import { useProductStore } from '@/lib/store/product-store';
 import { useShiftStore } from '@/lib/store/shift-store';
 import { loadCustomers } from '@/lib/customer-service';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
-import { DISPLAY_HEARTBEAT_MS, DISPLAY_IDLE_AFTER_MS, DISPLAY_THANKS_MS, maskMemberName, type DisplayMember, type DisplaySnapshot } from '@shared/customer-display';
+import { DISPLAY_HEARTBEAT_MS, DISPLAY_IDLE_AFTER_MS, DISPLAY_THANKS_MS, isLineFriendUrl, maskMemberName, type DisplayLineQr, type DisplayMember, type DisplaySnapshot } from '@shared/customer-display';
 import { buildSnapshot } from './build-snapshot';
 import { usePaymentDisplay } from './payment-display-store';
 import { useShownPhoto } from './shown-photo-store';
+import { FRIEND_QR_MS, useDisplayLineQr } from './line-qr-store';
 import type { CartItem } from '@/lib/types';
 
 /** One snapshot per 100 ms at most; the last state always goes out (trailing edge). */
@@ -89,6 +90,17 @@ function memberOf(customerId: string | null, customerName: string | null): Displ
   const member: DisplayMember = name ? { maskedName: maskMemberName(name, c?.type === 'COMPANY'), points: c ? c.points : null } : null;
   memberCache = { id: customerId, list, member };
   return member;
+}
+
+/** The LINE QR the cashier put up: the member's "ผูก LINE" QR first, else the add-friend QR (while it lasts). */
+function lineQrOf(friendUrl: string | null | undefined, now: number): DisplayLineQr {
+  const { link, friendSince } = useDisplayLineQr.getState();
+  if (link) {
+    const c = loadCustomers().find((x) => x.id === link.customerId);
+    return { kind: 'link', url: link.url, maskedName: maskMemberName(c?.name ?? link.customerName, c?.type === 'COMPANY'), state: link.linked ? 'linked' : 'waiting' };
+  }
+  if (friendSince !== null && now - friendSince < FRIEND_QR_MS && isLineFriendUrl(friendUrl)) return { kind: 'friend', url: friendUrl };
+  return null;
 }
 
 function randomSession(): string {
@@ -172,6 +184,12 @@ export function startCustomerDisplay(): () => void {
       if (paidItems !== null && cart.items.length === 0) paidItems = [];
       if (pay.phase !== 'none') paidItems = null;
       const afterSale = paidItems !== null;
+      // the add-friend QR goes away when payment starts or after FRIEND_QR_MS
+      const friendSince = useDisplayLineQr.getState().friendSince;
+      if (friendSince !== null && (pay.phase === 'paying' || now - friendSince >= FRIEND_QR_MS)) {
+        useDisplayLineQr.getState().hideFriend();
+        return; // the store change schedules the next publish
+      }
       if (cart.items.length > 0) emptySince = null;
       else emptySince ??= now;
       const settings = loadStoreSettings();
@@ -197,6 +215,7 @@ export function startCustomerDisplay(): () => void {
         featuredProductId: cart.lastTouched?.productId ?? null,
         imageOf,
         shownPhoto: shownPhotoOf(),
+        lineQr: lineQrOf(settings.lineFriendUrl, now),
         emptySinceMs: emptySince,
         nowMs: now,
       });
@@ -212,6 +231,7 @@ export function startCustomerDisplay(): () => void {
       let delay = lastSentAt + DISPLAY_HEARTBEAT_MS - now;
       if (pay.phase === 'done' && pay.doneAt !== null) delay = Math.min(delay, pay.doneAt + DISPLAY_THANKS_MS - now);
       else if (snapshot.mode === 'cart' && cart.items.length === 0 && emptySince !== null) delay = Math.min(delay, emptySince + DISPLAY_IDLE_AFTER_MS - now);
+      if (friendSince !== null) delay = Math.min(delay, friendSince + FRIEND_QR_MS - now);
       wake = setTimeout(publishNow, Math.max(delay, 0) + 5);
     } catch (err) {
       console.error('customer display publish failed:', err);
@@ -234,6 +254,7 @@ export function startCustomerDisplay(): () => void {
     useCartStore.subscribe(schedule),
     usePaymentDisplay.subscribe(schedule),
     useShownPhoto.subscribe(schedule),
+    useDisplayLineQr.subscribe(schedule),
     useShiftStore.subscribe((s, p) => { if (Boolean(s.currentShift) !== Boolean(p.currentShift)) schedule(); }),
     useTillDisplays.subscribe((s, p) => {
       // a display was just paired (or reconnected): send the current state at once

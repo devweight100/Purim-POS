@@ -6,6 +6,7 @@ import {
   DISPLAY_PROTOCOL_VERSION,
   isLineFriendUrl,
   type DisplayFeatured,
+  type DisplayLineQr,
   type DisplayLine,
   type DisplayMember,
   type DisplayPayment,
@@ -59,6 +60,8 @@ export interface SnapshotInput {
   imageOf?: (productId: string) => string | null;
   /** LINE OA add-friend link (idle screen only) */
   lineFriendUrl?: string | null;
+  /** LINE QR the cashier put on the customer screen (add friend / ผูก LINE); never over the payment or closed screen */
+  lineQr?: DisplayLineQr;
   /**
    * The thank-you screen just ended and the cart is still the paid bill (or empty): the customer screen goes to idle at
    * once and never shows the paid items again. Cleared by the next sale's first scan.
@@ -105,6 +108,7 @@ export function buildSnapshot(i: SnapshotInput): DisplaySnapshot {
     pointsEarned: mode === 'thanks' && i.member && (i.pointsEarned ?? 0) > 0 ? (i.pointsEarned as number) : null,
     lineFriendUrl: mode === 'idle' && isLineFriendUrl(i.lineFriendUrl) ? i.lineFriendUrl : null,
     featured: mode === 'cart' ? (i.shownPhoto ?? featuredOf(items, i.featuredProductId ?? null, i.imageOf)) : null,
+    lineQr: mode === 'payment' || mode === 'closed' ? null : (i.lineQr ?? null),
   };
 }
 
