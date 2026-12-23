@@ -868,6 +868,8 @@ export function PaymentModal({
     if (focus) setTimeout(() => bankChoiceRef.current?.querySelector<HTMLElement>(`[data-bank-index="${idx}"]`)?.focus({ preventScroll: true }), 0);
   };
   const bankChoiceActive = open && step === 'PROCESS' && method === 'QR' && bankAccounts.length > 1;
+  /** more than 6 receiving accounts: 4 per row, one line each, so the transfer window still fits */
+  const manyBanks = bankAccounts.length > 6;
   // the QR screen with several accounts opens with the keyboard on the account list (the method card that had the
   // focus is gone)
   useEffect(() => {
@@ -935,8 +937,8 @@ export function PaymentModal({
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogContent finalFocus={finalFocus} onKeyDown={(e) => { onBankKey(e); onEnter(e); }} aria-busy={isSubmitting} className="w-[calc(100vw-1rem)] sm:w-[90vw] max-w-6xl h-[90dvh] max-h-[850px] flex flex-col p-3 pb-0 sm:p-8 sm:pb-0 overflow-y-auto bg-white border-slate-200 text-slate-900 shadow-2xl rounded-3xl">
-          <DialogHeader className="shrink-0 pb-3 border-b border-slate-100 mb-4">
+        <DialogContent finalFocus={finalFocus} onKeyDown={(e) => { onBankKey(e); onEnter(e); }} aria-busy={isSubmitting} className={`w-[calc(100vw-1rem)] sm:w-[90vw] max-w-6xl h-[90dvh] max-h-[850px] flex flex-col p-3 pb-0 ${step === 'PROCESS' && method === 'QR' ? 'sm:p-6 sm:pb-3' : 'sm:p-8 sm:pb-0'} overflow-y-auto bg-white border-slate-200 text-slate-900 shadow-2xl rounded-3xl`}>
+          <DialogHeader className={`shrink-0 pb-3 border-b border-slate-100 ${step === 'PROCESS' && method === 'QR' ? 'mb-2' : 'mb-4'}`}>
             <DialogTitle className="text-2xl font-bold flex items-center gap-3">
               <CreditCard className="w-8 h-8 text-sky-500" />
               <span>
@@ -1182,10 +1184,10 @@ export function PaymentModal({
 
           {/* STEP 2: PROCESS (QR PromptPay / Bank Transfer) */}
           {step === 'PROCESS' && method === 'QR' && (
-            <div className="py-2 flex-1 flex flex-col justify-between space-y-6">
+            <div className="py-1 flex-1 min-h-0 flex flex-col gap-3" data-testid="pay-transfer-step">
               {/* Receiving account: preselected when there is one; several = the cashier picks it (1-9 / arrows) */}
               {bankAccounts.length > 1 && (
-                <div className="shrink-0 space-y-2">
+                <div className="shrink-0 space-y-1.5">
                   <p id="pay-bank-choice-label" className="text-sm font-bold text-slate-700">
                     เลือกบัญชีที่รับเงินโอน <span className="font-normal text-slate-500">(กดเลข 1-{Math.min(9, bankAccounts.length)} หรือลูกศร แล้ว Enter)</span>
                   </p>
@@ -1196,7 +1198,7 @@ export function PaymentModal({
                     data-testid="pay-bank-choice"
                     data-own-digits
                     onKeyDown={onBankListKey}
-                    className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3"
+                    className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${manyBanks ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}
                   >
                     {bankAccounts.map((acc, idx) => {
                       const checked = selectedBank?.id === acc.id;
@@ -1206,18 +1208,23 @@ export function PaymentModal({
                           role="radio"
                           aria-checked={checked}
                           aria-label={`${idx + 1}. ${acc.bankName} ${acc.accountNumber}`}
+                          title={`${acc.bankName} ${acc.accountNumber} · ${acc.accountName}`}
                           data-bank-index={idx}
                           tabIndex={checked || (!selectedBank && idx === 0) ? 0 : -1}
                           onClick={() => chooseBank(idx)}
-                          className={`flex min-w-0 cursor-pointer items-center gap-3 rounded-2xl border-2 px-3 py-2.5 outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sky-400/50 ${
+                          className={`flex min-w-0 cursor-pointer items-center gap-3 rounded-2xl border-2 px-3 ${manyBanks ? 'py-1' : 'py-1.5 [@media(max-height:700px)]:py-1'} outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sky-400/50 ${
                             checked ? 'border-sky-500 bg-sky-50' : 'border-slate-200 bg-white hover:bg-slate-50'
                           }`}
                         >
                           <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold ${checked ? 'bg-sky-500 text-white' : 'bg-slate-100 text-slate-600'}`}>{idx + 1}</span>
-                          <BankLogo account={acc} size={36} />
+                          <BankLogo account={acc} size={28} />
                           <span className="min-w-0">
-                            <span className="block truncate text-sm font-bold text-slate-900">{acc.bankName}</span>
-                            <span className="block truncate text-xs text-slate-500 tabular-nums">{acc.accountNumber} · {acc.accountName}</span>
+                            <span className="block truncate text-sm font-bold text-slate-900">
+                              {acc.bankName}
+                              {/* short screens: one line per account (the number next to the bank) */}
+                              <span className={`font-normal text-slate-600 tabular-nums ${manyBanks ? 'inline' : 'hidden [@media(max-height:700px)]:inline'}`}> {acc.accountNumber}</span>
+                            </span>
+                            <span className={`block truncate text-xs text-slate-500 tabular-nums ${manyBanks ? 'hidden' : '[@media(max-height:700px)]:hidden'}`}>{acc.accountNumber} · {acc.accountName}</span>
                           </span>
                         </div>
                       );
@@ -1227,37 +1234,40 @@ export function PaymentModal({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center flex-1">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 xl:gap-6 items-stretch flex-1 min-h-0">
                 {/* Left: Large QR Code & Details */}
-                <div className="flex flex-col items-center text-center p-6 bg-slate-50 border-2 border-slate-200 rounded-3xl shadow-inner">
-                  <div className="mb-4 flex items-center gap-2" data-testid="pay-bank-selected">
+                <div className="flex flex-col items-center justify-center text-center p-4 bg-slate-50 border-2 border-slate-200 rounded-3xl shadow-inner min-h-0 lg:[container-type:size]">
+                  <div className="mb-2 flex items-center gap-2" data-testid="pay-bank-selected">
                     {selectedBank && <BankLogo account={selectedBank} size={32} />}
                     <span className="text-base font-bold text-slate-900">{selectedBank?.bankName || (bankAccounts.length > 1 ? 'ยังไม่ได้เลือกบัญชี' : 'QR PromptPay')}</span>
                   </div>
 
                   {/* XL QR: generated PromptPay QR for the amount (follows the numpad), else the uploaded image */}
                   {!selectedBank && bankAccounts.length > 1 ? (
-                    <div className="w-full max-w-72 aspect-square border-2 border-dashed border-slate-300 rounded-3xl bg-white p-4 flex flex-col items-center justify-center gap-2 text-slate-500">
-                      <QrCode className="w-20 h-20 text-slate-300" />
+                    <div className="w-full max-w-72 border-2 border-dashed border-slate-300 rounded-3xl bg-white px-4 py-5 flex flex-col items-center justify-center gap-2 text-slate-500" data-testid="pay-bank-pick-first">
+                      <QrCode className="w-12 h-12 text-slate-300" />
                       <span className="text-sm font-semibold">เลือกบัญชีที่รับเงินด้านบนก่อน แล้ว QR จะแสดงที่นี่</span>
                     </div>
                   ) : selectedPromptPay && selectedBank ? (
-                    <div className="w-full max-w-80 border-2 border-slate-200 rounded-3xl bg-white p-3 shadow-md">
+                    <div className="w-[clamp(140px,calc(90dvh-23rem),20rem)] lg:w-auto lg:max-w-full border-2 border-slate-200 rounded-3xl bg-white p-2.5 shadow-md">
                       <PromptPayQr
                         type={selectedPromptPay.type}
                         id={selectedPromptPay.id}
                         amount={qrPaymentAmount(total, qrReceived)}
                         accountName={selectedBank.accountName}
                         size={260}
+                        compact
+                        // wide screens: QR left, amount / name right; the QR takes the card's height (container query)
+                        className="lg:flex-row lg:gap-3 lg:text-left lg:[&>svg]:w-[clamp(110px,calc(100cqh-7rem),17rem)] lg:[&>svg]:shrink-0"
                       />
                     </div>
                   ) : (
-                  <div className="w-full max-w-72 aspect-square border-2 border-slate-200 rounded-3xl overflow-hidden bg-white p-4 shadow-md flex items-center justify-center mb-4">
+                  <div className="w-[clamp(140px,calc(90dvh-27rem),18rem)] lg:w-[clamp(110px,calc(100cqh-6.5rem),18rem)] aspect-square border-2 border-slate-200 rounded-3xl overflow-hidden bg-white p-3 shadow-md flex items-center justify-center mb-2">
                     {selectedBank?.qrImageUrl ? (
                       <img src={selectedBank.qrImageUrl} alt="QR PromptPay" className="w-full h-full object-contain" />
                     ) : (
                       <div className="flex flex-col items-center justify-center text-slate-400 gap-3">
-                        <QrCode className="w-32 h-32 text-slate-300" />
+                        <QrCode className="w-1/2 h-1/2 text-slate-300" />
                         <span className="text-sm text-slate-500 font-semibold">สแกนชำระผ่าน PromptPay</span>
                       </div>
                     )}
@@ -1273,22 +1283,22 @@ export function PaymentModal({
                 </div>
 
                 {/* Right: Net Amount & Confirm */}
-                <div className="flex flex-col justify-between h-full p-8 bg-white border-2 border-slate-200 rounded-3xl space-y-6">
+                <div className="flex flex-col justify-between gap-3 p-4 xl:p-6 bg-white border-2 border-slate-200 rounded-3xl min-h-0 lg:[container-type:size]">
                   <div 
-                    className="p-5 bg-sky-50 border-2 border-sky-300 rounded-3xl relative group cursor-pointer shadow-sm hover:bg-sky-100/60 transition-all"
+                    className="p-4 [@media(max-height:700px)]:p-3 lg:[@container(max-height:16rem)]:py-2 bg-sky-50 border-2 border-sky-300 rounded-3xl relative group cursor-pointer shadow-sm hover:bg-sky-100/60 transition-all"
                     onClick={() => setNumpadTarget('QR')}
                     title="กดเพื่อเปิด Numpad ตรวจสอบหรือใส่ยอดเงิน"
                   >
-                    <span className="text-sky-800 text-sm font-bold block mb-1">
-                      ยอดรวมสุทธิที่ต้องสแกนโอน (กดช่องนี้เพื่อเปิด Numpad)
+                    <span className="text-sky-800 text-sm font-bold block mb-1 pr-12">
+                      ยอดรวมสุทธิที่ต้องสแกนโอน <span className="[@media(max-height:700px)]:hidden">(กดช่องนี้เพื่อเปิด Numpad)</span>
                     </span>
-                    <div className="text-5xl font-extrabold text-sky-600 font-mono py-1">
+                    <div className="text-4xl xl:text-5xl lg:[@container(max-height:16rem)]:text-3xl font-extrabold text-sky-600 font-mono py-0.5">
                       {formatCurrency(qrReceived > 0 ? qrReceived : total)}
                     </div>
                     <Button 
                       size="icon" 
                       variant="outline" 
-                      className="absolute top-4 right-4 h-10 w-10 border-sky-300 bg-white text-sky-600 hover:bg-sky-100 shadow-sm"
+                      className="absolute top-3 right-3 h-10 w-10 border-sky-300 bg-white text-sky-600 hover:bg-sky-100 shadow-sm"
                       onClick={(e) => {
                         e.stopPropagation();
                         setNumpadTarget('QR');
@@ -1299,22 +1309,22 @@ export function PaymentModal({
                     </Button>
                   </div>
 
-                  <div className="p-5 bg-sky-50 border-2 border-sky-200 rounded-2xl text-sm text-sky-900 space-y-2">
-                    <p className="font-bold text-base flex items-center gap-2">
+                  <div className="px-4 py-2.5 bg-sky-50 border-2 border-sky-200 rounded-2xl text-sm text-sky-900 space-y-1 [@media(max-height:700px)]:hidden lg:[@container(max-height:23rem)]:hidden">
+                    <p className="font-bold flex items-center gap-2">
                       <CheckCircle2 className="w-5 h-5 text-sky-600" /> คำแนะนำการรับชำระ:
                     </p>
                     <p>1. ให้ลูกค้าสแกน QR Code และสแกนชำระตามยอดสุทธิที่ระบุ</p>
                     <p>2. ตรวจสอบสลิปการโอนเงินจากมือถือของลูกค้าก่อนกดปุ่มยืนยัน</p>
                   </div>
 
-                  <div className="flex flex-col gap-3 pt-2">
+                  <div className="flex flex-col gap-2">
                     <Button 
-                      className="h-16 bg-sky-500 hover:bg-sky-600 text-white font-bold text-xl rounded-2xl shadow-lg"
+                      className="h-14 [@media(max-height:700px)]:h-12 bg-sky-500 hover:bg-sky-600 text-white font-bold text-xl rounded-2xl shadow-lg"
                       onClick={handleConfirmPayment}
                     >
                       <CheckCircle2 className="w-6 h-6 mr-2" /> ลูกค้าชำระเงินเรียบร้อยแล้ว
                     </Button>
-                    <Button variant="outline" className="h-12 border-slate-300 text-slate-600 rounded-2xl font-semibold" onClick={goBackToMethods}>
+                    <Button variant="outline" className="h-11 [@media(max-height:700px)]:h-10 border-slate-300 text-slate-600 rounded-2xl font-semibold" onClick={goBackToMethods}>
                       ย้อนกลับ
                     </Button>
                   </div>
