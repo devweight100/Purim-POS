@@ -12,7 +12,7 @@ import { isLineFriendUrl, normalizePairingCode } from '@shared/customer-display'
 import { useDisplayLineQr } from '@/lib/customer-display/line-qr-store';
 import { useCartStore } from '@/lib/store/cart-store';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
-import { openLineLinkQr } from '@/lib/pos/line-link-qr';
+import { openLineLinkQr, openLineSignupQr } from '@/lib/pos/line-link-qr';
 
 const BUTTON_CLASS =
   'relative h-11 px-3 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-sky-50 hover:text-sky-800 hover:border-sky-300 font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-2xs transition-colors';
@@ -194,23 +194,23 @@ export function PosCustomerDisplayButton({ className = '', compact = false, icon
                 <button
                   type="button"
                   data-testid="customer-display-link-qr"
-                  disabled={!customerId}
                   onClick={() => {
-                    if (!customerId) return;
                     setOpen(false);
-                    openLineLinkQr({ customerId, customerName: customerName || 'ลูกค้า' });
+                    if (customerId) openLineLinkQr({ customerId, customerName: customerName || 'ลูกค้า' });
+                    // no member on the bill: the walk-in signs up on the phone; the new member goes on this bill
+                    else openLineSignupQr((c) => useCartStore.getState().setCustomer(c.id, c.name, c.priceLevel));
                   }}
                   className="flex h-10 min-w-0 items-center gap-1.5 rounded-xl border border-sky-300 bg-white px-3 text-sm font-bold text-sky-800 hover:bg-sky-50 disabled:opacity-50"
                 >
                   <MessageCircle className="h-4 w-4 shrink-0" aria-hidden />
-                  <span className="truncate">{customerId ? `ผูก LINE ให้ ${customerName || 'สมาชิก'}` : 'ผูก LINE ให้สมาชิก'}</span>
+                  <span className="truncate">{customerId ? `ผูก LINE ให้ ${customerName || 'สมาชิก'}` : 'สมัครสมาชิกด้วย LINE'}</span>
                 </button>
               </div>
               <p className="pt-1 text-xs text-slate-500">
                 {!friendUrl
                   ? 'ยังไม่ได้ใส่ลิงก์เพิ่มเพื่อน LINE OA (ตั้งค่า > ข้อมูลร้าน)'
                   : 'QR เพิ่มเพื่อนขึ้นเต็มจอ 2 นาที หรือจนกดซ่อน / เริ่มชำระเงิน'}
-                {!customerId && ' · เลือกสมาชิกในบิลก่อน จึงจะผูก LINE ได้'}
+                {!customerId && ' · ยังไม่เลือกสมาชิก: ลูกค้าสแกนแล้วกรอกชื่อ + เบอร์ สมัครเองได้ (เลือกสมาชิกในบิลก่อน ถ้าจะผูก LINE ให้สมาชิกเดิม)'}
               </p>
             </div>
           )}

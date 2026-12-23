@@ -56,3 +56,30 @@ Ordering, catalogue and phone link requests stay closed. Tunnel allow list uncha
 
 ## On the iPad customer display (2026-12-23)
 While this window is open on a till with a paired iPad, the same QR is shown full screen on the iPad ("ผูก LINE เรียบร้อย" once linked); see docs/customer-display-ipad.md "LINE QRs put up by the cashier" for the one-scan link + add-friend setting.
+
+## "สมัครสมาชิก" QR: a walk-in signs up on the phone (2026-12-23)
+Owner (asked whether a customer with no member record may sign up by phone through the QR): "เอาด้วย".
+
+- POS "จอลูกค้า" window, no member on the bill: the button reads "สมัครสมาชิกด้วย LINE" and opens the same QR window
+  in sign-up mode (`openLineSignupQr`). Any POS seller (`POS_SELL`): it grants no member price. The QR is mirrored on
+  the iPad (`lineQr.kind = 'signup'`, states waiting / done / pending).
+- `POST /api/online-shop/line-signup-qr` -> `{ token, nonce, expiresAt, url (LIFF …/signup?t=), path (/shop/signup?t=), lineReady }`.
+  The token (`shop-session.ts` `issueSignupToken`) is signed under its own label `line-signup:`, 15 min, with a random
+  nonce. `GET /api/online-shop/line-signup-qr/:nonce` -> `waiting` | `member` (+ the new customer) | `pending`; the
+  window polls it every 2 s and, on `member`, puts the new member on the bill (its level, 1).
+- Phone page `/shop/signup?t=` (works while the shop takes no orders, like /shop/join): name (pre-filled with the LINE
+  display name) + phone -> `POST /api/public/shop/signup`.
+- **Duplicate phone check** (`customersByPhone`): the typed phone is normalised (`normalizeThaiPhone`) and compared with
+  every member's phone with its non-digits stripped, also in 66… form (members typed "089-555-0777" or "+66…" match).
+  - New phone: a Customer `{ name, phone, profile.priceLevel: 1 }` is made, the LINE account linked at once, the
+    member told on LINE (if a token is set), audit `LINE_SIGNUP_QR` (details carry the nonce).
+  - Phone already on a member: **no member made, nothing linked** (anyone can type a number, and a link gives that
+    member's prices, credit and bills). A pending `LineLinkRequest` is made with the typed name in its note; staff
+    approve it in ออเดอร์ออนไลน์ > คำขอผูก LINE (the row shows the note and "เบอร์นี้มีสมาชิกอยู่แล้ว ตรวจว่าเป็นคน
+    เดียวกันก่อนอนุมัติ"), or pick the member on the bill and use the "ผูก LINE" QR. Audit `LINE_SIGNUP_REQUEST`.
+  - One QR makes one sign-up (the nonce is looked up in the audit log under an advisory lock); a LINE account already
+    on a member is told so. Own rate limit (20 per 10 min per account and per address).
+- No migration (Customer, ShopVisitor, LineLinkRequest and AuditLog as they are).
+- Tests: backend `link-token.spec.ts` (token), `store-flow.e2e-spec.ts` "สมัครสมาชิก QR" (new phone, used QR, known
+  phone typed as +66 -> pending, shop closed); shared `customer-display.spec.ts`; Playwright 78 (till -> iPad QR ->
+  phone page -> member on the bill, iPad "สมัครสมาชิกเรียบร้อย").

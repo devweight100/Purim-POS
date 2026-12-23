@@ -218,6 +218,17 @@ export class OnlineShopPublicController {
   join(@Request() req: any, @Body() body: any) {
     return this.shop.join(ctxOf(req), body);
   }
+
+  /** "สมัครสมาชิก" QR from the counter: a walk-in types name + phone (docs/line-link-qr.md) */
+  @Get('signup')
+  signupPreview(@Request() req: any, @Query('t') t: string) {
+    return this.shop.signupPreview(ctxOf(req), t);
+  }
+
+  @Post('signup')
+  signup(@Request() req: any, @Body() body: any) {
+    return this.shop.signup(ctxOf(req), body);
+  }
 }
 
 /** Back office: online orders and LINE link requests (POS_SELL), LINE settings (ADMIN). */
@@ -380,6 +391,19 @@ export class OnlineShopAdminController {
   @Post('customers/:id/line-qr')
   lineQr(@Param('id') id: string, @Request() req: any) {
     return this.shop.linkQr(id, req.user);
+  }
+
+  /** "สมัครสมาชิก" QR for a walk-in with no member record, and what became of it (docs/line-link-qr.md) */
+  @RequirePermissions('POS_SELL')
+  @Post('line-signup-qr')
+  signupQr(@Request() req: any) {
+    return this.shop.signupQr(req.user);
+  }
+
+  @RequirePermissions('POS_SELL')
+  @Get('line-signup-qr/:nonce')
+  signupStatus(@Param('nonce') nonce: string) {
+    return this.shop.signupStatus(nonce);
   }
 
   @RequirePermissions('POS_SELL')

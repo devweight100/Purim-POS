@@ -881,6 +881,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Verified: frontend tsc + eslint 0 errors + vitest 683 + next build; Playwright 12, 14, 32, 35, 41, 52, 68, 78, 90 46/46 on a fresh DB, and 90 with 12 accounts (3 rows; 4 per row from 7 accounts, one line each). A full suite run before the last transfer tweaks: 294 passed, 89 then failed with the 11 accounts other specs leave (fixed since), 60 (scan focus) failed as on earlier CI runs.
 - Spec renamed `90-dialogs-fit` on merge (89 is the claim spec).
 
+## 2026-12-23 "สมัครสมาชิก" QR: walk-ins sign up by phone through LINE (docs/line-link-qr.md)
+
+- POS "จอลูกค้า" with no member on the bill: "สมัครสมาชิกด้วย LINE" QR (also on the iPad); the customer types name + phone on /shop/signup; a new phone becomes a level-1 member linked to that LINE account and goes on the bill at once.
+- A phone already on a member is never linked on the typed number: it becomes a pending LINE link request for a manager (duplicate check ignores dashes / spaces / +66).
+- One QR = one sign-up (signed token with a nonce, 15 min); no migration; server update only.
+- Verified: backend tsc + jest 324 + store-flow e2e 216 (fresh DB); frontend tsc, eslint 0 errors, vitest 685, next build; Playwright 69 + 78 14/14.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

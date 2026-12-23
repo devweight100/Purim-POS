@@ -97,11 +97,14 @@ export interface DisplaySnapshot {
  * - link: the "ผูก LINE" QR of one member (docs/line-link-qr.md). One scan signs in with LINE (LIFF), links the
  *   account to the member and, with the LIFF app's "Add friend option" on, asks to add the shop's OA in the same go.
  *   state 'linked' = the till saw the new account: the screen says thank you instead of the QR.
+ * - signup: the "สมัครสมาชิก" QR for a walk-in with no member record: the customer types name + phone on the phone;
+ *   state 'done' = a member was made, 'pending' = the phone is on a member already, staff check it.
  */
 export type DisplayLineQr =
   | null
   | { kind: 'friend'; url: string }
-  | { kind: 'link'; url: string; maskedName: string; state: 'waiting' | 'linked' };
+  | { kind: 'link'; url: string; maskedName: string; state: 'waiting' | 'linked' }
+  | { kind: 'signup'; url: string; state: 'waiting' | 'done' | 'pending' };
 
 /**
  * Is this a "ผูก LINE" link from POST /online-shop/customers/:id/line-qr? The LIFF link
@@ -115,6 +118,17 @@ export function isLineLinkUrl(v: unknown): v is string {
     new RegExp('^https://liff\\.line\\.me/[A-Za-z0-9-]{4,80}/join' + token).test(v) ||
     new RegExp('^https://[A-Za-z0-9.-]+(?::[0-9]{2,5})?/shop/join' + token).test(v) ||
     new RegExp('^/shop/join' + token).test(v)
+  );
+}
+
+/** Is this a "สมัครสมาชิก" link from POST /online-shop/line-signup-qr? Same three forms as isLineLinkUrl, path /signup. */
+export function isLineSignupUrl(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length > 900) return false;
+  const token = '\\?t=[A-Za-z0-9_.%-]{20,700}$';
+  return (
+    new RegExp('^https://liff\\.line\\.me/[A-Za-z0-9-]{4,80}/signup' + token).test(v) ||
+    new RegExp('^https://[A-Za-z0-9.-]+(?::[0-9]{2,5})?/shop/signup' + token).test(v) ||
+    new RegExp('^/shop/signup' + token).test(v)
   );
 }
 
@@ -303,6 +317,10 @@ function parseLineQr(v: unknown): DisplayLineQr {
   if (r.kind === 'link') {
     if (!isLineLinkUrl(r.url)) return null;
     return { kind: 'link', url: r.url, maskedName: text(r.maskedName, 80) || 'สมาชิก', state: r.state === 'linked' ? 'linked' : 'waiting' };
+  }
+  if (r.kind === 'signup') {
+    if (!isLineSignupUrl(r.url)) return null;
+    return { kind: 'signup', url: r.url, state: r.state === 'done' || r.state === 'pending' ? r.state : 'waiting' };
   }
   return null;
 }

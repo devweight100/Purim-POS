@@ -88,6 +88,11 @@ export function LinkRequests({ onChanged }: { onChanged: () => void }) {
                 </p>
                 <span className="text-xs text-slate-500">{when(r.createdAt)}</span>
               </div>
+              {r.status === 'PENDING' && r.note && (
+                <p className="text-sm text-amber-800" data-testid="link-request-note">
+                  {r.note} · เบอร์นี้มีสมาชิกอยู่แล้ว ตรวจว่าเป็นคนเดียวกันก่อนอนุมัติ
+                </p>
+              )}
               {r.status !== 'PENDING' ? (
                 <p className="text-sm">
                   {r.status === 'APPROVED' ? `ผูกกับ ${r.customer?.name || '-'}${r.customer ? ` · ${levelText(r.customer)}` : ''}` : `ไม่อนุมัติ${r.note ? `: ${r.note}` : ''}`}

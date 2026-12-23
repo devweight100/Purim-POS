@@ -205,8 +205,8 @@ export const useShopSession = create<SessionState>()((set, get) => ({
       const config = await shopFetch<ShopConfig>('/config');
       set({ config });
       if (!config.open) {
-        // the shop takes no orders, but a "ผูก LINE" QR from the counter still links the member
-        if (!(config.joinOpen && /^\/shop\/join\/?$/.test(window.location.pathname))) {
+        // the shop takes no orders, but a "ผูก LINE" / "สมัครสมาชิก" QR from the counter still works
+        if (!(config.joinOpen && /^\/shop\/(join|signup)\/?$/.test(window.location.pathname))) {
           set({ status: 'closed' });
           return;
         }

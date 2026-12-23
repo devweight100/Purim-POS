@@ -7,6 +7,7 @@ import {
   isLineFriendUrl,
   normalizeLineFriendUrl,
   isLineLinkUrl,
+  isLineSignupUrl,
   DISPLAY_MAX_LINES,
 } from '../src/customer-display';
 import { buildPromptPayPayload } from '../src/promptpay';
@@ -132,6 +133,19 @@ describe('customer display snapshot validation', () => {
       null,
       42,
     ]) expect([bad, isLineLinkUrl(bad)]).toEqual([bad, false]);
+  });
+
+  it('"สมัครสมาชิก" QR: /signup links only, states waiting / done / pending', () => {
+    const tok = 'eyJrIjoic2lnbnVwIiwibiI6ImFiYyJ9.AbCdEfGhIjKlMnOpQrStUv_-12';
+    expect(isLineSignupUrl(`https://liff.line.me/1234567890-AbCdEf/signup?t=${tok}`)).toBe(true);
+    expect(isLineSignupUrl(`https://shop.example.com/shop/signup?t=${tok}`)).toBe(true);
+    expect(isLineSignupUrl(`/shop/signup?t=${tok}`)).toBe(true);
+    for (const bad of [`/shop/join?t=${tok}`, `//evil.example/shop/signup?t=${tok}`, `https://liff.line.me/1234567890-AbCdEf/signup?t=short`, null]) expect([bad, isLineSignupUrl(bad)]).toEqual([bad, false]);
+    const q = { kind: 'signup', url: `/shop/signup?t=${tok}`, state: 'waiting' };
+    expect(parseDisplaySnapshot({ ...base(), lineQr: q })?.lineQr).toEqual(q);
+    for (const st of ['done', 'pending']) expect(parseDisplaySnapshot({ ...base(), lineQr: { ...q, state: st } })?.lineQr).toEqual({ ...q, state: st });
+    expect(parseDisplaySnapshot({ ...base(), lineQr: { ...q, state: 'odd' } })?.lineQr).toEqual(q);
+    expect(parseDisplaySnapshot({ ...base(), lineQr: { ...q, url: `/shop/join?t=${tok}` } })?.lineQr).toBeNull();
   });
 
   it('featured product: optional, same-origin photo only, junk is just none', () => {

@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { getJwtSecret } from '../auth/jwt-secret';
 
 /**
@@ -103,6 +103,41 @@ export function readLinkToken(token: unknown, now = Date.now()): LinkToken | nul
   try {
     const t = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as LinkToken;
     if (t.k !== 'link' || typeof t.c !== 'string' || !t.c || typeof t.iat !== 'number' || typeof t.exp !== 'number' || t.exp * 1000 < now) return null;
+    return t;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * "สมัครสมาชิก" QR from the counter (docs/line-link-qr.md, owner 2026-12-23): a walk-in with no member record scans
+ * it, types name + phone, and becomes a member linked to that LINE account. Signed under its own label; `n` is a
+ * random nonce: one QR makes one sign-up (the sign-up is recorded with it), and the POS watches it.
+ */
+export interface SignupToken {
+  k: 'signup';
+  n: string;
+  u: string | null;
+  iat: number;
+  exp: number;
+}
+
+const signupSig = (body: string) => signValue(`line-signup:${body}`);
+
+export function issueSignupToken(userId: string | null, now = Date.now()): { token: string; nonce: string; expiresAt: string } {
+  const n = randomBytes(12).toString('base64url');
+  const exp = Math.floor(now / 1000) + LINK_TOKEN_MINUTES * 60;
+  const body = b64(JSON.stringify({ k: 'signup', n, u: userId, iat: now, exp } satisfies SignupToken));
+  return { token: `${body}.${signupSig(body)}`, nonce: n, expiresAt: new Date(exp * 1000).toISOString() };
+}
+
+export function readSignupToken(token: unknown, now = Date.now()): SignupToken | null {
+  if (typeof token !== 'string' || token.length > 600) return null;
+  const [body, sig, extra] = token.split('.');
+  if (!body || !sig || extra !== undefined || !safeEqual(sig, signupSig(body))) return null;
+  try {
+    const t = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SignupToken;
+    if (t.k !== 'signup' || typeof t.n !== 'string' || !/^[A-Za-z0-9_-]{8,32}$/.test(t.n) || typeof t.iat !== 'number' || typeof t.exp !== 'number' || t.exp * 1000 < now) return null;
     return t;
   } catch {
     return null;
