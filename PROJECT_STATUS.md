@@ -888,6 +888,18 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - One QR = one sign-up (signed token with a nonce, 15 min); no migration; server update only.
 - Verified: backend tsc + jest 324 + store-flow e2e 216 (fresh DB); frontend tsc, eslint 0 errors, vitest 685, next build; Playwright 69 + 78 14/14.
 
+## 2026-12-23 LINE shop: sharp photos, owner-chosen home page, "แสดงในหน้าเว็บขาย LINE" per product (docs/online-shop-photos-home-visibility.md)
+
+- Owner: shop photos are blurry (cards too big?); choose which categories / สินค้าใหม่ the home page shows; a per-product
+  option to show it in the shop or not.
+- Cause of the blur: cards showed only the 240 px thumbnail, stretched about 2x on phones. Cards now send `srcset` (thumb
+  240w + full 900w) with `sizes` from the cards per row; card size unchanged.
+- หน้าแรกร้านออนไลน์ gets "สินค้าที่แสดงในหน้าแรก": category rows auto (old) or the owner's list (up to 8, in order), and
+  สินค้าใหม่ล่าสุด at the bottom / top row / off (`online_shop_config.home_sections`, `shared/src/shop-home.ts`).
+- Product form checkbox "แสดงในหน้าเว็บขาย LINE" (`products.show_online`, default on): off hides the product from every
+  shop path and refuses shop orders with it; POS unchanged.
+- Migration `20270104000000_product_show_online_home_sections` (additive). Vitest, backend e2e, Playwright spec 91.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

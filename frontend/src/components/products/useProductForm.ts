@@ -135,6 +135,7 @@ export function useProductForm(data: ProductsData, setExpandedRows: Dispatch<Set
       // blank = none (null clears a stored one)
       manufacturerName: form.manufacturerName.replace(/\s+/g, " ").trim() || null,
       variantOptions: normalizeVariantOptions(form.variantOptions),
+      showOnline: form.showOnline,
       sku: form.sku.trim(), // typed code; blank = generated on create / kept on edit (Round B)
       unit: form.unit.trim(),
       size: form.size.trim(),

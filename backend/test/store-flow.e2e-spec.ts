@@ -3150,6 +3150,70 @@ d('store flow (e2e)', () => {
       });
     });
 
+    describe('show in LINE shop per product + owner-chosen home sections (owner 2026-12-23, docs/online-shop-photos-home-visibility.md)', () => {
+      const ip = { 'x-forwarded-for': '203.0.113.79' };
+      const P = (method: 'get' | 'post', path: string, token?: string, body?: any) => pub(method, path, token, body, ip);
+      const g: Record<string, any> = {};
+      beforeAll(async () => {
+        g.tag = 'ซ่อน' + String(Date.now()).slice(-5);
+        g.cat = (await api('post', '/categories', A, { name: `หมวด ${g.tag}` }).expect(201)).body.id;
+        g.cat2 = (await api('post', '/categories', A, { name: `หมวดสอง ${g.tag}` }).expect(201)).body.id;
+        const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+        const mk = async (name: string, extra: any = {}) =>
+          (await api('post', '/products', A, { name: `${name} ${g.tag}`, unit: 'ชิ้น', categoryId: g.cat, basePrice: 50, priceLevel1: 50, costPrice: 20, ...extra }).expect(201)).body;
+        g.shown = await mk('แสดงร้าน');
+        g.hidden = await mk('ขายหน้าร้านอย่างเดียว', { showOnline: false, images: [{ dataUrl: `data:image/png;base64,${PNG}`, thumbDataUrl: `data:image/png;base64,${PNG}`, name: 'h.png', isCover: true }] });
+        for (const p of [g.shown, g.hidden]) await api('post', '/inventory/adjust', A, { productId: p.id, type: 'SET', amount: 20, reason: 'e2e show online' }).expect(201);
+        g.guest = (await P('post', '/session', undefined, { dev: { id: 'showonline-guest' } }).expect(201)).body.token;
+      });
+      afterAll(async () => {
+        await api('put', '/online-shop/home/sections', A, { sections: null }).expect(200);
+      });
+
+      it('new products are shown by default; the flag is saved, read back and editable', async () => {
+        expect(g.shown.showOnline).toBe(true);
+        expect(g.hidden.showOnline).toBe(false);
+        expect((await api('get', `/products/${g.hidden.id}`, A).expect(200)).body.showOnline).toBe(false);
+      });
+
+      it('a hidden product is nowhere in the shop (list, search, category count, detail, photos, ♥, order) but staff still see it', async () => {
+        const list = (await P('get', `/products?categoryId=${g.cat}`).expect(200)).body;
+        expect(list.items.map((i: any) => i.id)).toEqual([g.shown.id]);
+        expect((await P('get', `/products?q=${encodeURIComponent(g.tag)}`).expect(200)).body.items.map((i: any) => i.id)).toEqual([g.shown.id]);
+        await P('get', `/products/${g.hidden.id}`).expect(404);
+        await P('get', `/products/${g.hidden.id}/images`).expect(404);
+        const img = (await api('get', `/products/${g.hidden.id}`, A).expect(200)).body.images[0].id;
+        await P('get', `/images/${img}`).expect(404);
+        const base = { contactName: 'คุณซ่อน', contactPhone: '081-333-4444', fulfillment: 'PICKUP' };
+        await P('post', '/orders', g.guest, { ...base, items: [{ productId: g.hidden.id, unitId: null, quantity: 1 }] }).expect(400);
+        // staff still sell it at the POS
+        expect((await api('get', `/products/lookup?q=${encodeURIComponent('ขายหน้าร้านอย่างเดียว ' + g.tag)}`, A).expect(200)).body.data.map((i: any) => i.id)).toContain(g.hidden.id);
+        // turned back on: in the shop again
+        await api('patch', `/products/${g.hidden.id}`, A, { showOnline: true }).expect(200);
+        expect((await P('get', `/products?categoryId=${g.cat}`).expect(200)).body.items.map((i: any) => i.id).sort()).toEqual([g.shown.id, g.hidden.id].sort());
+        await P('get', `/images/${img}`).expect(200);
+        await api('patch', `/products/${g.hidden.id}`, A, { showOnline: false }).expect(200);
+      });
+
+      it('home sections: MANAGE_SETTINGS only, default = auto, saved normalized + audit-logged, sent to the shop page', async () => {
+        await api('put', '/online-shop/home/sections', C, { sections: { newest: 'top' } }).expect(403);
+        const before = (await api('get', '/online-shop/home', A).expect(200)).body;
+        expect(before.homeSections).toEqual({ categories: 'auto', newest: 'bottom' });
+        expect((await P('get', '/config').expect(200)).body.homeSections).toEqual({ categories: 'auto', newest: 'bottom' });
+        await api('put', '/online-shop/home/sections', A, { sections: { categories: ['nope'] } }).expect(400);
+        const saved = (await api('put', '/online-shop/home/sections', A, { sections: { categories: [g.cat2, g.cat, g.cat2], newest: 'top', evil: 1 } }).expect(200)).body;
+        expect(saved.homeSections).toEqual({ categories: [g.cat2, g.cat], newest: 'top' });
+        expect((await P('get', '/config').expect(200)).body.homeSections).toEqual({ categories: [g.cat2, g.cat], newest: 'top' });
+        const db = new PrismaClient();
+        try {
+          const log = await db.auditLog.findFirst({ where: { action: 'ONLINE_SHOP_HOME_SECTIONS' }, orderBy: { createdAt: 'desc' } });
+          expect((log?.details as any)?.after).toEqual({ categories: [g.cat2, g.cat], newest: 'top' });
+        } finally {
+          await db.$disconnect();
+        }
+      });
+    });
+
     describe('claim lock + one POS bill per online order (owner 2026-11-16)', () => {
       const staff: Record<string, { token: string; id: string; name: string }> = {};
       const mkUser = async (key: string, role: 'CASHIER' | 'MANAGER', perms: string[]) => {

@@ -16,6 +16,8 @@ export interface ProductRecord {
   manufacturerName?: string | null;
   /** colour / pattern options; absent = unchanged on save */
   variantOptions?: string[];
+  /** shown in the LINE shop; absent = unchanged on save (docs/online-shop-photos-home-visibility.md) */
+  showOnline?: boolean;
   sku: string;
   unit?: string;
   categoryId?: string;
@@ -129,6 +131,8 @@ export interface ProductForm {
   manufacturerName: string;
   /** ตัวเลือกสี / ลาย (docs/product-variant-options.md) */
   variantOptions: string[];
+  /** แสดงในหน้าเว็บขาย LINE */
+  showOnline: boolean;
   sku: string;
   /** บาร์โค้ดหลักด้านบนสุดของฟอร์ม */
   mainBarcode: string;

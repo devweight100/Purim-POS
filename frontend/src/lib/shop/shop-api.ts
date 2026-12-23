@@ -4,7 +4,7 @@
  */
 import type { PriceLevel } from '@shared/online-shop';
 import type { ShopCardLayout } from '@shared/shop-card-layout';
-import type { BannerLink } from '@shared/shop-home';
+import type { BannerLink, ShopHomeSections } from '@shared/shop-home';
 
 export interface ShopConfig {
   open: boolean;
@@ -25,6 +25,8 @@ export interface ShopConfig {
   /** home page (docs/online-shop-home.md); missing on an old server */
   banners?: ShopBanner[];
   keywords?: string[];
+  /** which categories / สินค้าใหม่ the home page shows (docs/online-shop-photos-home-visibility.md); missing on an old server */
+  homeSections?: ShopHomeSections;
   /** the shop logo under the shop prefix; null = no logo set */
   logoUrl?: string | null;
 }

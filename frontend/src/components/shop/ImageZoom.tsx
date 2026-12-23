@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { shopFetch, type ShopProductImages } from '@/lib/shop/shop-api';
+import { fullPhotoUrl } from '@/lib/shop/shop-photo';
 
 /**
  * Full-screen photo viewer of the shop grid (docs/online-shop-catalog-redesign.md): opened by tapping a product photo.
@@ -22,7 +23,7 @@ interface Photo {
 }
 
 const MAX_SCALE = 4;
-const fullOf = (thumb: string) => `${thumb}${thumb.includes('?') ? '&' : '?'}size=full`;
+const fullOf = fullPhotoUrl;
 
 export function ImageZoom({ target, onClose }: { target: ZoomTarget; onClose: () => void }) {
   const [photos, setPhotos] = useState<Photo[]>([{ key: target.imageUrl, thumbUrl: target.imageUrl, url: fullOf(target.imageUrl) }]);

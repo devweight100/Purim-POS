@@ -235,6 +235,8 @@ model Product {
   /// service line (e.g. the online shop's "ค่าส่ง"): sold like a product but never touches stock
   isService        Boolean  @default(false) @map("is_service")
   isActive         Boolean  @default(true) @map("is_active")
+  /// shown in the LINE shop (owner 2026-12-23, docs/online-shop-photos-home-visibility.md); false = POS / back office only
+  showOnline       Boolean  @default(true) @map("show_online")
   /// colour / pattern options of this one product (same barcode, same stock), picked per bill line in the POS and
   /// the LINE shop; empty = none (docs/product-variant-options.md, shared/src/variant-picks.ts)
   variantOptions   String[] @default([]) @map("variant_options")
@@ -1372,6 +1374,8 @@ model OnlineShopConfig {
   cardLayout      Json?    @map("card_layout")
   /// popular search words shown under the shop's search box (shared/src/shop-home.ts); null = none
   popularKeywords Json?    @map("popular_keywords")
+  /// sections of the shop home page in order (shared/src/shop-home.ts normalizeHomeSections); null = default
+  homeSections    Json?    @map("home_sections")
   updatedAt       DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@map("online_shop_config")

@@ -62,6 +62,8 @@ export interface Product {
   manufacturerName?: string | null;
   /** colour / pattern options (same barcode / stock), picked per line; docs/product-variant-options.md */
   variantOptions?: string[];
+  /** shown in the LINE shop (default true; docs/online-shop-photos-home-visibility.md) */
+  showOnline?: boolean;
   sku: string;
   categoryId: string;
   category?: string;
@@ -852,6 +854,8 @@ export interface ApiProduct {
   manufacturerName?: string | null;
   /** colour / pattern options (docs/product-variant-options.md) */
   variantOptions?: string[];
+  /** shown in the LINE shop (default true; docs/online-shop-photos-home-visibility.md) */
+  showOnline?: boolean;
   sku: string;
   categoryId?: string | null;
   category?: string;

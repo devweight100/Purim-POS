@@ -11,6 +11,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { PageTitleIcon } from '@/components/layout/NavIcon';
 import { OnlineShopSettingsTabs } from '@/components/online-shop/OnlineShopSettingsTabs';
+import { HomeSectionsCard } from '@/components/online-shop/HomeSectionsCard';
+import type { ShopHomeSections } from '@shared/shop-home';
 import { apiFetch, getApiBaseUrl, getAuthToken } from '@/lib/api';
 import { askConfirm } from '@/lib/ask-dialog';
 
@@ -25,6 +27,8 @@ interface AdminBanner {
 interface HomeSettings {
   banners: AdminBanner[];
   keywords: string[];
+  /** which categories / สินค้าใหม่ the shop home shows (docs/online-shop-photos-home-visibility.md) */
+  homeSections?: ShopHomeSections;
 }
 interface Category {
   id: string;
@@ -144,7 +148,7 @@ export default function OnlineShopHomePage() {
   // Ctrl+S = บันทึกคำค้น (the banner window has its own save)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (editing) return;
+      if (editing || e.defaultPrevented) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S' || e.code === 'KeyS')) {
         e.preventDefault();
         void saveWords();
@@ -213,7 +217,7 @@ export default function OnlineShopHomePage() {
         <h1 className="page-title">
           <PageTitleIcon href="/online-shop-home" /> หน้าแรกร้านออนไลน์
         </h1>
-        <p className="page-subtitle">รูปแบนเนอร์ที่เลื่อนอยู่บนสุดของร้าน LINE และคำค้นยอดนิยมใต้ช่องค้นหา</p>
+        <p className="page-subtitle">รูปแบนเนอร์ที่เลื่อนอยู่บนสุดของร้าน LINE คำค้นยอดนิยมใต้ช่องค้นหา และสินค้าที่แสดงในหน้าแรก</p>
         <div className="mt-2"><OnlineShopSettingsTabs /></div>
       </div>
 
@@ -320,6 +324,9 @@ export default function OnlineShopHomePage() {
               </ol>
             )}
           </section>
+          <div className="min-w-0 xl:col-span-2">
+            <HomeSectionsCard initial={data.homeSections} cats={cats} />
+          </div>
         </div>
       )}
 

@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ONLINE_LIMITS } from '@shared/online-shop';
 import { CARD_FONT_PX, CARD_IMAGE_RATIO, normalizeShopCardLayout, type CardColumns, type ShopCardLayout } from '@shared/shop-card-layout';
+import { cardPhotoSizes, photoSrcSet } from '@/lib/shop/shop-photo';
 import { type ShopProduct } from '@/lib/shop/shop-api';
 import { useShopSession } from '@/lib/shop/shop-store';
 import { useShopFavorites } from '@/lib/shop/shop-favorites';
@@ -204,7 +205,7 @@ export function ProductCard({ product, layout: given, preview = false, row = fal
           <button type="button" onClick={open} className={`block h-full w-full ${shop.focus} focus-visible:-outline-offset-4`} aria-label={`ดู ${product.name}`} data-testid="shop-card-open">
             {product.imageUrl ? (
               // eslint-disable-next-line @next/next/no-img-element -- thumbnails served by our API, no optimizer through the tunnel
-              <img src={product.imageUrl} alt={product.name} loading="lazy" decoding="async" className={`h-full w-full ${layout.imageFit === 'cover' ? 'object-cover' : 'object-contain'} ${inStock ? '' : 'opacity-60'}`} />
+              <img src={product.imageUrl} srcSet={photoSrcSet(product.imageUrl)} sizes={cardPhotoSizes(layout.columns, !!row)} alt={product.name} loading="lazy" decoding="async" className={`h-full w-full ${layout.imageFit === 'cover' ? 'object-cover' : 'object-contain'} ${inStock ? '' : 'opacity-60'}`} />
             ) : (
               <NoPhoto className="h-full w-full bg-[#f4f7f1]" />
             )}

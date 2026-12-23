@@ -4,7 +4,7 @@ import { join } from 'path';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { decodeImageDataUrl } from '../products/product-catalog';
-import { BannerLink, normalizeBannerLink, normalizeShopKeywords, SHOP_HOME_LIMITS } from '../../../shared/src/shop-home';
+import { BannerLink, normalizeBannerLink, normalizeHomeSections, normalizeShopKeywords, SHOP_HOME_LIMITS, ShopHomeSections } from '../../../shared/src/shop-home';
 
 const LOGO_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
 
@@ -43,7 +43,7 @@ export class ShopHomeService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** What the shop home shows: active banners in order + popular search words + the shop logo's address. */
-  async publicHome(): Promise<{ banners: PublicBanner[]; keywords: string[]; logoUrl: string | null }> {
+  async publicHome(): Promise<{ banners: PublicBanner[]; keywords: string[]; homeSections: ShopHomeSections; logoUrl: string | null }> {
     const [rows, cfg, store] = await Promise.all([
       this.prisma.onlineShopBanner.findMany({
         where: { isActive: true },
@@ -51,13 +51,14 @@ export class ShopHomeService {
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         take: SHOP_HOME_LIMITS.maxBanners,
       }),
-      this.prisma.onlineShopConfig.findUnique({ where: { id: 1 }, select: { popularKeywords: true } }),
+      this.prisma.onlineShopConfig.findUnique({ where: { id: 1 }, select: { popularKeywords: true, homeSections: true } }),
       this.prisma.storeSettings.findFirst({ select: { logoUrl: true } }),
     ]);
     const logo = logoSource(store?.logoUrl);
     return {
       banners: rows.map((r) => this.view(r)),
       keywords: normalizeShopKeywords(cfg?.popularKeywords ?? null),
+      homeSections: normalizeHomeSections(cfg?.homeSections ?? null),
       // ?v= changes with the logo (ตั้งค่า > ข้อมูลร้าน), so phones may keep the picture
       logoUrl: logo ? `/api/public/shop/logo?v=${hashText(store!.logoUrl!)}` : null,
     };
@@ -99,7 +100,7 @@ export class ShopHomeService {
         select: { id: true, title: true, linkKind: true, linkValue: true, isActive: true, sortOrder: true, updatedAt: true },
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       }),
-      this.prisma.onlineShopConfig.findUnique({ where: { id: 1 }, select: { popularKeywords: true } }),
+      this.prisma.onlineShopConfig.findUnique({ where: { id: 1 }, select: { popularKeywords: true, homeSections: true } }),
     ]);
     const names = await this.linkNames(rows.map((r) => normalizeBannerLink(r.linkKind, r.linkValue)));
     return {
@@ -116,6 +117,7 @@ export class ShopHomeService {
         };
       }),
       keywords: normalizeShopKeywords(cfg?.popularKeywords ?? null),
+      homeSections: normalizeHomeSections(cfg?.homeSections ?? null),
       limits: SHOP_HOME_LIMITS,
     };
   }
@@ -154,6 +156,23 @@ export class ShopHomeService {
     return this.adminHome();
   }
 
+  /**
+   * Which categories / สินค้าใหม่ the home page shows (docs/online-shop-photos-home-visibility.md). A chosen category
+   * must be an active one; the shop page skips any that later become empty or inactive.
+   */
+  async saveHomeSections(body: any, user: any) {
+    const sections = normalizeHomeSections(body?.sections);
+    if (Array.isArray(sections.categories) && sections.categories.length) {
+      const found = await this.prisma.category.findMany({ where: { id: { in: sections.categories }, isActive: true }, select: { id: true } });
+      if (found.length !== sections.categories.length) throw new BadRequestException('มีหมวดหมู่ที่เลือกไม่พบหรือปิดใช้งานแล้ว');
+    }
+    const before = await this.prisma.onlineShopConfig.findUnique({ where: { id: 1 }, select: { homeSections: true } });
+    const json = sections as unknown as Prisma.InputJsonValue;
+    await this.prisma.onlineShopConfig.upsert({ where: { id: 1 }, create: { id: 1, homeSections: json }, update: { homeSections: json } });
+    await this.audit(user, 'ONLINE_SHOP_HOME_SECTIONS', '1', { before: normalizeHomeSections(before?.homeSections ?? null), after: sections });
+    return this.adminHome();
+  }
+
   /** A link must point at something the shop can show: an active category, a public product. */
   private async checkLink(link: BannerLink): Promise<void> {
     if (link.kind === 'category') {
@@ -161,8 +180,8 @@ export class ShopHomeService {
       if (!c?.isActive) throw new BadRequestException('ไม่พบหมวดหมู่ที่เลือก');
     }
     if (link.kind === 'product') {
-      const p = await this.prisma.product.findUnique({ where: { id: link.value }, select: { isActive: true, isService: true } });
-      if (!p?.isActive || p.isService) throw new BadRequestException('สินค้าที่เลือกไม่ได้ขายในร้านออนไลน์');
+      const p = await this.prisma.product.findUnique({ where: { id: link.value }, select: { isActive: true, isService: true, showOnline: true } });
+      if (!p?.isActive || p.isService || !p.showOnline) throw new BadRequestException('สินค้าที่เลือกไม่ได้ขายในร้านออนไลน์');
     }
   }
 
