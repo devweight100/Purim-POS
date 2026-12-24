@@ -15,8 +15,18 @@ import type { ProductsData } from "./useProducts";
 import type { ProductForm, ProductRecord, SetForm, UpdateForm } from "./types";
 import { normalizeVariantOptions } from "@shared/variant-picks";
 
-/** Add / edit dialog state and saving (server first; the dialog stays open with the typed form on failure). */
-export function useProductForm(data: ProductsData, setExpandedRows: Dispatch<SetStateAction<Set<string>>>) {
+/** What the products page refreshes after a save; another page (the PO grid) passes nothing. */
+export type ProductFormHost = Partial<Pick<ProductsData, "refreshProducts" | "setAllPackaging" | "setAllImages">>;
+
+/**
+ * Add / edit dialog state and saving (server first; the dialog stays open with the typed form on failure).
+ * `hooks.onSaved` gets the saved product (the PO grid offers to put a new one in the grid, docs/po-new-product.md).
+ */
+export function useProductForm(
+  data: ProductFormHost,
+  setExpandedRows?: Dispatch<SetStateAction<Set<string>>>,
+  hooks: { onSaved?: (saved: { id: string; name: string }, mode: "add" | "edit") => void } = {},
+) {
   const [dialogMode, setDialogMode] = useState<"add" | "edit" | null>(null);
   const [editingProduct, setEditingProduct] = useState<ProductRecord | null>(null);
   const [form, setFormState] = useState<ProductForm>(makeInitialForm);
@@ -28,8 +38,9 @@ export function useProductForm(data: ProductsData, setExpandedRows: Dispatch<Set
   const setForm: SetForm = useCallback((updater) => setFormState(updater), []);
   const updateForm: UpdateForm = useCallback((key, value) => setFormState(prev => ({ ...prev, [key]: value })), []);
 
-  const handleOpenAdd = () => {
-    setFormState(makeInitialForm());
+  /** Add form; `prefill` sets fields first (the PO grid: the typed name or barcode, the PO's supplier). */
+  const handleOpenAdd = (prefill?: Partial<ProductForm>) => {
+    setFormState({ ...makeInitialForm(), ...prefill });
     setStockSeen(null);
     setEditingProduct(null);
     setDialogMode("add");
@@ -222,15 +233,17 @@ export function useProductForm(data: ProductsData, setExpandedRows: Dispatch<Set
     const savedId = targetId;
 
     // show the saved row as the server lists it (its page / position may change with the sort)
-    await data.refreshProducts();
+    await data.refreshProducts?.();
     void useProductStore.getState().refreshIfLoaded();
 
-    data.setAllPackaging(prev => ({ ...prev, [savedId]: form.packagingUnits }));
-    if (form.packagingUnits.length > 0) setExpandedRows(prev => new Set([...prev, savedId]));
-    data.setAllImages(prev => ({ ...prev, [savedId]: form.images }));
+    data.setAllPackaging?.(prev => ({ ...prev, [savedId]: form.packagingUnits }));
+    if (form.packagingUnits.length > 0) setExpandedRows?.(prev => new Set([...prev, savedId]));
+    data.setAllImages?.(prev => ({ ...prev, [savedId]: form.images }));
 
-    toast.success(`${dialogMode === "edit" ? "แก้ไข" : "เพิ่ม"}สินค้าสำเร็จ`);
+    const mode = dialogMode === "edit" ? "edit" : "add";
+    toast.success(`${mode === "edit" ? "แก้ไข" : "เพิ่ม"}สินค้าสำเร็จ`);
     setDialogMode(null);
+    hooks.onSaved?.({ id: savedId, name: form.name.trim() }, mode);
   };
 
   return { dialogMode, editingProduct, form, setForm, updateForm, handleOpenAdd, handleOpenEdit, handleOpenDuplicate, handleSave, close, stockSeen, canEditStock };

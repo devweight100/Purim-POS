@@ -900,6 +900,14 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   shop path and refuses shop orders with it; POS unchanged.
 - Migration `20270104000000_product_show_online_home_sections` (additive). Vitest, backend e2e, Playwright spec 91.
 
+## 2026-12-24 PO entry: add a new product from the grid, then add it to the table (docs/po-new-product.md)
+
+- Owner: while keying PO lines, create a new product on that page with the normal product window; after saving, ask
+  whether to put it in the table.
+- The grid search has "เพิ่มสินค้าใหม่" (Alt+N), the header a "สินค้าใหม่" button. Same `ProductFormDialog`, prefilled with
+  the typed name / barcode and the PO's supplier. After saving: "เพิ่มสินค้านี้ลงในตารางเลยไหม?" (เพิ่มลงตาราง / ไม่เพิ่ม).
+- Frontend only (no server change, no migration). Playwright spec 92.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

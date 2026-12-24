@@ -64,6 +64,7 @@ export function ProductFormDialog({ state, products, categories, suppliers, relo
   return (
     <Dialog open={dialogMode !== null} onOpenChange={open => { if (!open) close(); }}>
       <DialogContent
+        data-testid="product-form-dialog"
         className="flex flex-col bg-white p-0 text-slate-900 sm:max-w-5xl max-h-[92dvh] overflow-hidden gap-0"
         onKeyDown={e => {
           // Ctrl+Enter saves from anywhere too (also from a textarea / button)
