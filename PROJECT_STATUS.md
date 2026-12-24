@@ -923,6 +923,16 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - No migration, no desktop change.
 - Verified: backend tsc, jest 328, e2e 221 passed (9 skipped) on a fresh DB; frontend tsc, eslint 0 errors, vitest 693, next build; Playwright full suite in two halves on fresh DBs: 305 passed, 4 skipped, 2 failed on the first run. `93` measured the picture while it was still resizing (test fixed: waits until it is at rest). `43` (online order -> POS) did not open the POS within 15 s while both halves shared the machine; cause not found, not touched by this round. Both then passed 3 of 3 runs on fresh DBs. Only tried on generated pictures, not yet on the owner's real ones.
 
+## 2026-12-24 POS slowness check; stock card loads on its tab, no count; product answers without photo data (docs/pos-slowness-2026-12-24.md)
+
+- Owner: the cashier has been slow since 12-23 (drawer, scan, print); does the stock card load everything; are photos the cause.
+- Finding: scanning is local and the desktop app did not change, so v1.5.35–37 do not explain it. Check the shop PCs.
+- Fixes:
+  - `productInclude` reads photo metadata only, plus url / thumbUrl, so no MB-size data URLs in GET /products/:id, barcode, create or save;
+  - stock card read only when its tab opens, tab shows no "(N)", the extra full count only with `allCount=1`;
+  - partial index `audit_logs_stock_created_at_idx` (migration `20270105000000_stock_movement_index`).
+- Verified: backend tsc, jest 328, e2e 224 passed (9 skipped) on a fresh DB; EXPLAIN uses the new index; frontend tsc, eslint 0 errors, vitest 702, next build; Playwright full suite 288 passed, 4 failed (07 and 28 were then fixed, 29 failed on a random weak PIN in setup, 60:136 is the known flaky one); rerun of 07, 28, 29, 39, 60, 92, 93 on fresh DBs all passed.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

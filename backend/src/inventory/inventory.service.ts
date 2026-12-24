@@ -309,11 +309,12 @@ export class InventoryService {
 
   /**
    * One page of stock movements (newest first) with the number that match the filters (`meta.total`) and the number
-   * of all movements (`meta.allCount`), so the stock-card tab's count and its list come from the same query.
+   * of all movements (`meta.allCount`: the same as total when unfiltered; when filtered only with `withAllCount`, else
+   * null - a second count over every stock row, no longer shown on the page, owner 2026-12-24).
    * Filters: `type` (IN_PO, OUT_POS, ... = action without STOCK_), `from` (ISO time, inclusive), `productId`,
    * `q` (product name / SKU / reference / reason / user, case-insensitive).
    */
-  async getMovementsPage(opts: { page: number; limit: number; q?: string; type?: string; from?: Date; productId?: string }) {
+  async getMovementsPage(opts: { page: number; limit: number; q?: string; type?: string; from?: Date; productId?: string; withAllCount?: boolean }) {
     const base: Prisma.Sql[] = [Prisma.sql`left(a.action, 6) = 'STOCK_'`];
     if (opts.productId) base.push(Prisma.sql`a.entity_id = ${opts.productId}`);
     const conds = [...base];
@@ -333,14 +334,15 @@ export class InventoryService {
         SELECT a.id, a.action, a.entity_id, a.details, a.created_at FROM audit_logs a WHERE ${where}
         ORDER BY a.created_at DESC, a.id DESC LIMIT ${opts.limit} OFFSET ${offset}`,
       this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM audit_logs a WHERE ${where}`,
-      filtered
+      // the second count of every movement only when asked (owner 2026-12-24: the tab no longer shows it)
+      filtered && opts.withAllCount
         ? this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM audit_logs a WHERE ${Prisma.join(base, ' AND ')}`
         : Promise.resolve(null),
     ]);
     const totalN = Number(total[0]?.n ?? 0);
     return {
       data: rows.map((r) => toMovement({ id: r.id, action: r.action, entityId: r.entity_id, details: r.details, createdAt: r.created_at })),
-      meta: { page: opts.page, limit: opts.limit, total: totalN, allCount: all ? Number(all[0]?.n ?? 0) : totalN },
+      meta: { page: opts.page, limit: opts.limit, total: totalN, allCount: all ? Number(all[0]?.n ?? 0) : filtered ? null : totalN },
     };
   }
 }

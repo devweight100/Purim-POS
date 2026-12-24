@@ -77,13 +77,12 @@ export default function InventoryPage() {
   const [inventoryPageSize, setInventoryPageSize] = useState(10);
 
   // Movements filtering & pagination
-  // Stock-card tab (ประวัติสต็อกการ์ด): one server page (GET /inventory/movements/page) + its totals, so the count on
-  // the tab (all movements) and the list (paged, filtered on the server) come from the same query. Before
+  // Stock-card tab (ประวัติสต็อกการ์ด): one server page (GET /inventory/movements/page) at a time, loaded only while
+  // the tab is open; the tab shows no count (owner 2026-12-24, docs/pos-slowness-2026-12-24.md). Before
   // 2026-11-22 the tab showed the length of a 100-row client list and the list stayed empty: the filters started
   // as 'ALL' but were compared with 'all', so the type filter matched nothing.
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [movementTotal, setMovementTotal] = useState(0);
-  const [movementAllCount, setMovementAllCount] = useState<number | null>(null);
   const [movementsLoading, setMovementsLoading] = useState(false);
   const [movementSearch, setMovementSearch] = useState('');
   const [movementTypeFilter, setMovementTypeFilter] = useState<string>('all');
@@ -261,6 +260,7 @@ export default function InventoryPage() {
   // Stock-card page from the server (same filters as before: search, type, today / 7 / 30 days)
   const debouncedMovementSearch = useDebouncedValue(movementSearch, 300);
   useEffect(() => {
+    if (activeTab !== 'movements') return; // nothing is read until the stock-card tab is opened
     let cancelled = false;
     const qs = new URLSearchParams({ page: String(movementPage), limit: String(movementPageSize) });
     if (debouncedMovementSearch.trim()) qs.set('q', debouncedMovementSearch.trim());
@@ -274,7 +274,6 @@ export default function InventoryPage() {
         if (cancelled) return;
         setMovements(res.data);
         setMovementTotal(res.meta.total);
-        setMovementAllCount(res.meta.allCount);
         setMovementsError(null);
       } catch (err) {
         if (cancelled) return;
@@ -289,7 +288,7 @@ export default function InventoryPage() {
     return () => {
       cancelled = true;
     };
-  }, [movementPage, movementPageSize, debouncedMovementSearch, movementTypeFilter, movementDateFilter, movementsLoadedAt, movementsReload]);
+  }, [activeTab, movementPage, movementPageSize, debouncedMovementSearch, movementTypeFilter, movementDateFilter, movementsLoadedAt, movementsReload]);
 
   const filteredMovements = { length: movementTotal };
   const totalMovementPages = Math.max(1, Math.ceil(movementTotal / movementPageSize));
@@ -478,7 +477,7 @@ export default function InventoryPage() {
             }`}
           >
             <History className="w-3.5 h-3.5" />
-            <span>ประวัติสต็อกการ์ด{movementAllCount !== null ? ` (${movementAllCount.toLocaleString()})` : ''}</span>
+            <span>ประวัติสต็อกการ์ด</span>
           </button>
 
           <button

@@ -224,7 +224,9 @@ export class ProductsService {
   private readonly productInclude = {
     barcodes: true,
     packagingUnits: { orderBy: { sortOrder: 'asc' as const } },
-    images: { orderBy: { sortOrder: 'asc' as const } },
+    // photo metadata only: the data URLs (up to ~1 MB each, a thumbnail too) were sent with every GET /products/:id,
+    // create and save; the pages show photos through /product-images/:id (url / thumbUrl added in mapProductWithStock)
+    images: { orderBy: { sortOrder: 'asc' as const }, select: { id: true, name: true, isCover: true, sortOrder: true } },
     wholesalePrices: { orderBy: { sortOrder: 'asc' as const } },
     category: true,
     stockBatches: true,
@@ -288,6 +290,9 @@ export class ProductsService {
 
     return {
       ...product,
+      ...(Array.isArray(product.images)
+        ? { images: product.images.map((i: { id: string }) => ({ ...i, url: productImageUrl(i.id), thumbUrl: productImageUrl(i.id, 'thumb') })) }
+        : {}),
       computedStock: stock,
       stock,
       supplierEntries,

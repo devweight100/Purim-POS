@@ -138,27 +138,35 @@ test('products: category and quantity are plain text (no chip), money with 2 dec
   await expect(row.getByTestId('product-price-2')).toHaveText('฿120.00');
 });
 
-test('stock-card tab: the count is the number of movements and the list shows them', async ({ page }) => {
+test('stock-card tab: no count on the tab, nothing loaded until it is opened, the list pages on the server', async ({ page }) => {
   await login(page);
+  // owner 2026-12-24: the tab shows no number and the stock card is read only once its tab is opened
+  const pageReads: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/inventory/movements/page')) pageReads.push(r.url()); });
   await page.goto('/inventory');
-  const tab = page.getByRole('button', { name: /ประวัติสต็อกการ์ด \(/ });
+  // the tab's name is exactly the title (the rows' card buttons are named "ประวัติสต็อกการ์ด <product>")
+  const tab = page.getByRole('button', { name: 'ประวัติสต็อกการ์ด', exact: true });
   await expect(tab).toBeVisible();
-  const total = Number((await tab.innerText()).match(/\(([\d,]+)\)/)![1].replace(/,/g, ''));
-  expect(total).toBeGreaterThanOrEqual(6);
+  // the stock overview has loaded (its rows are on screen) and the stock card was not read
+  await expect(page.locator('main table.tbl > tbody > tr').first()).toBeVisible();
+  expect(pageReads).toEqual([]);
   await tab.click();
   const rows = page.locator('main table.tbl > tbody > tr');
   await expect(page.getByTestId('movements-empty')).toHaveCount(0);
   await expect(rows.first()).toBeVisible();
+  expect(pageReads.length).toBeGreaterThan(0);
+  expect(pageReads.every((u) => /[?&]limit=\d+/.test(u))).toBe(true);
+  const totalText = await page.getByText(/จากทั้งหมด\s*[\d,]+\s*รายการ/).first().innerText();
+  const total = Number(totalText.match(/จากทั้งหมด\s*([\d,]+)/)![1].replace(/,/g, ''));
+  expect(total).toBeGreaterThanOrEqual(6);
   expect(await rows.count()).toBe(Math.min(total, 10));
-  await expect(page.getByText(new RegExp(`จากทั้งหมด\\s*${total.toLocaleString()}\\s*รายการ`)).first()).toBeVisible();
   // a filter narrows the server list; the search finds this run's products (6 movements)
   await page.getByPlaceholder(/ค้นหาชื่อสินค้า, SKU/).fill(TAG);
   await expect(page.getByText(/จากทั้งหมด\s*6\s*รายการ/).first()).toBeVisible();
   await expect(rows).toHaveCount(6);
   await page.locator('select').filter({ hasText: 'ประเภทความเคลื่อนไหวทั้งหมด' }).selectOption('ADJUST_SUB');
   await expect(rows).toHaveCount(3);
-  // the tab count stays the number of all movements
-  await expect(tab).toHaveText(new RegExp(`\\(${total.toLocaleString()}\\)`));
+  await expect(tab).toHaveText('ประวัติสต็อกการ์ด');
   expect(await horizontalOverflow(page)).toEqual([]);
 });
 

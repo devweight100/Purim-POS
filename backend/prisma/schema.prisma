@@ -1113,6 +1113,8 @@ model AuditLog {
   @@index([userId])
   @@index([createdAt])
   @@index([action, createdAt]) // P&L stock write-offs per period (audit_logs grows with every sale)
+  // + partial index audit_logs_stock_created_at_idx (created_at DESC, id DESC) WHERE left(action, 6) = 'STOCK_'
+  //   (migration 20270105000000_stock_movement_index; Prisma cannot declare a partial index)
   @@map("audit_logs")
 }
 

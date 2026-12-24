@@ -11,7 +11,7 @@ import { api, apiLogin, uiLogin } from './helpers';
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==';
 const THUMB = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC';
 
-interface FullProduct { id: string; images: { id: string; name: string | null; isCover: boolean; dataUrl: string; thumbDataUrl: string | null }[] }
+interface FullProduct { id: string; images: { id: string; name: string | null; isCover: boolean; url: string; thumbUrl: string; dataUrl?: string }[] }
 
 test('photos by URL in the POS and the products page; delta sync; saving keeps photos', async ({ page }) => {
   const token = await apiLogin(ADMIN);
@@ -69,10 +69,19 @@ test('photos by URL in the POS and the products page; delta sync; saving keeps p
 
   const saved = await api<FullProduct>('GET', `/products/${created.id}`, token);
   expect(saved.images).toHaveLength(2);
-  expect(saved.images[0]).toMatchObject({ id: imageId, name: 'red.png', isCover: true, dataUrl: `data:image/png;base64,${PNG}`, thumbDataUrl: `data:image/png;base64,${THUMB}` });
+  // the product answer has photo URLs, not the photo data (2026-12-24); the data is kept and served by URL
+  expect(saved.images[0]).toMatchObject({ id: imageId, name: 'red.png', isCover: true, url: `/api/product-images/${imageId}` });
+  expect(saved.images.every((i) => i.dataUrl === undefined)).toBe(true);
+  const bytes = async (url: string) => {
+    const r = await page.request.get(url);
+    expect(r.status()).toBe(200);
+    return { type: r.headers()['content-type'], b64: (await r.body()).toString('base64') };
+  };
+  expect(await bytes(saved.images[0].url)).toEqual({ type: 'image/png', b64: PNG });
+  expect(await bytes(saved.images[0].thumbUrl)).toEqual({ type: 'image/png', b64: THUMB });
   expect(saved.images[1].name).toBe('blue.png');
-  expect(saved.images[1].dataUrl).toMatch(/^data:image\/jpeg;base64,/);
-  expect(saved.images[1].thumbDataUrl).toMatch(/^data:image\/jpeg;base64,/);
+  expect((await bytes(saved.images[1].url)).type).toBe('image/jpeg');
+  expect((await bytes(saved.images[1].thumbUrl)).type).toBe('image/jpeg');
 
   // the photo endpoint needs no login and is cacheable
   const img = await page.request.get(`/api/product-images/${imageId}`, { headers: { authorization: '' } });

@@ -1026,6 +1026,11 @@ d('store flow (e2e)', () => {
   describe('POS catalogue: delta sync and photos by URL', () => {
     const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
     const THUMB = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    /** a photo's bytes (base64) as GET /product-images/:id serves them (`thumb`: ?size=thumb) */
+    const photoB64 = async (id: string, thumb = false) =>
+      ((await http.get(`/api/product-images/${id}${thumb ? '?size=thumb' : ''}`).buffer(true)
+        .parse((res: any, cb: any) => { const c: Buffer[] = []; res.on('data', (d: Buffer) => c.push(d)); res.on('end', () => cb(null, Buffer.concat(c))); })
+        .expect(200)).body as Buffer).toString('base64');
     const sync = async (since?: string, token = A) =>
       (await api('get', `/products/sync${since !== undefined ? `?since=${encodeURIComponent(since)}` : ''}`, token).expect(200)).body;
     /** the client side: full load, then deltas merged by id */
@@ -1178,7 +1183,9 @@ d('store flow (e2e)', () => {
       expect(now.id).not.toBe(old); // a photo URL is cached for good
       const after = (await api('get', `/products/${p.id}`, A).expect(200)).body;
       expect(after.images.map((i: any) => [i.id, i.name, i.isCover])).toEqual([[p.images[0].id, '1.png', false], [now.id, '2.png', true], [p.images[2].id, '3.png', false]]);
-      expect(after.images[1]).toMatchObject(edited);
+      expect(after.images[1].dataUrl).toBeUndefined();
+      expect(await photoB64(now.id)).toBe(THUMB);
+      expect(await photoB64(now.id, true)).toBe(THUMB);
       expect(Number(after.priceLevel1)).toBe(25);
       await http.get(`/api/product-images/${old}`).expect(404);
       expect(ids(await pull())).toContain(p.id); // the POS gets the new photo
@@ -1196,8 +1203,11 @@ d('store flow (e2e)', () => {
       const after = (await api('get', `/products/${sk.x}`, A).expect(200)).body.images;
       expect(after.map((i: any) => [i.name, i.isCover, i.sortOrder])).toEqual([['a.png', false, 0], ['b.png', true, 1]]);
       expect(after[0].id).toBe(before[0].id);
-      expect(after[0].dataUrl).toBe(`data:image/png;base64,${PNG}`);
-      expect(after[0].thumbDataUrl).toBe(`data:image/png;base64,${THUMB}`);
+      // the product answer carries photo metadata + urls only (2026-12-24: the data URLs made every product read MBs)
+      expect(after[0].dataUrl).toBeUndefined();
+      expect(after[0].url).toBe(`/api/product-images/${after[0].id}`);
+      expect(await photoB64(after[0].id)).toBe(PNG);
+      expect(await photoB64(after[0].id, true)).toBe(THUMB);
       expect(ids(await pull())).toContain(sk.x);
       // an unknown id (another product's photo) is not taken over
       const other = (await api('post', '/products', A, { name: 'SYNC other', basePrice: 1, images: [{ dataUrl: `data:image/png;base64,${PNG}` }] }).expect(201)).body;
@@ -1208,7 +1218,9 @@ d('store flow (e2e)', () => {
       await api('patch', `/products/${sk.x}`, A, { images: [{ dataUrl: `data:image/png;base64,${PNG}`, name: 'c.png' }] }).expect(200);
       const c = (await api('get', `/products/${sk.x}`, A)).body.images;
       expect(c.map((i: any) => i.name)).toEqual(['c.png']);
-      expect(c[0].thumbDataUrl).toBeNull();
+      // saved without a small copy: ?size=thumb serves the full photo
+      expect(c[0].thumbDataUrl).toBeUndefined();
+      expect(await photoB64(c[0].id, true)).toBe(PNG);
       expect(client.size).toBeGreaterThan(0);
     });
 
@@ -4380,9 +4392,11 @@ d('store flow (e2e)', () => {
       const p2 = (await api('get', '/inventory/movements/page?page=2&limit=3', A)).body;
       expect([...p1.data, ...p2.data].map((m: any) => m.id)).toEqual(all.data.slice(0, 6).map((m: any) => m.id));
 
-      // search (product name), type, product id: total = the filtered rows, allCount unchanged
+      // search (product name), type, product id: total = the filtered rows
       const mine = (await api('get', `/inventory/movements/page?q=${encodeURIComponent(tag)}&limit=50`, A)).body;
-      expect(mine.meta).toMatchObject({ total: 5, allCount: dbCount });
+      // filtered: the second count of every movement only when asked (owner 2026-12-24: the tab no longer shows it)
+      expect(mine.meta).toMatchObject({ total: 5, allCount: null });
+      expect((await api('get', `/inventory/movements/page?q=${encodeURIComponent(tag)}&limit=50&allCount=1`, A)).body.meta).toMatchObject({ total: 5, allCount: dbCount });
       // the opening count (SET from 0) is logged as ADJUST_ADD
       expect(mine.data.map((m: any) => m.type)).toEqual(['ADJUST_SUB', 'ADJUST_ADD', 'ADJUST_ADD', 'ADJUST_ADD', 'ADJUST_ADD']);
       const adds = (await api('get', `/inventory/movements/page?q=${encodeURIComponent(tag)}&type=ADJUST_ADD`, A)).body;
