@@ -156,7 +156,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
    - **ภาพรวม & รายงาน**: `/dashboard`, `/reports` (`/sales`, `/bestsellers`, `/inventory`, `/payments`, `/customers`, `/purchases`), `/m`
    - **สินค้า & คลังสินค้า**:
      - `/products` — server-paged product & price-level table, `ProductFormDialog` (collapsible sections, 5-step wholesale, per-supplier barcodes & costs), Product Excel import/export, Supplier/Cost/Barcode Excel import/export (`SupplierExcelDialog`)
-     - `/products/photos` — ปิดราคา / แต่งรูปหลายใบ (`components/photo-edit/`, `lib/photo-edit/`: blend, cover, crop, frames reused on many photos; also a dialog in the product form; docs/product-photo-edit.md)
+     - `/products/photos` — ปิดราคา / แต่งรูปหลายใบ (`components/photo-edit/`, `lib/photo-edit/`: blend, cover, crop, logo watermark, frames reused on many photos; also a dialog in the product form; docs/product-photo-edit.md)
      - `/barcode-labels` — **Thermal Barcode Label Studio** for `ES-9920` (`StickerCard.tsx`, `barcode-label-config.ts`: `BARCODE` vs `SKU`, retail + wholesale from `ราคา 2–5` / `ราคาส่งตามจำนวน` / both, font sizes, block ordering, live WYSIWYG preview, `@page` zero-margin print & PDF)
      - `/inventory` — stock levels, manual adjustments, paged stock-card movements
      - `/categories`

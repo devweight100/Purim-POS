@@ -44,17 +44,24 @@ test.beforeAll(async () => {
   await api('POST', '/products', token, { name: `${TAG} ไม่มีรูป`, basePrice: 50, priceLevel1: 50, unit: 'ชิ้น' });
 });
 
-/** Where the picture is, once it is at rest: after a window resize it shrinks / grows for a moment. */
+/**
+ * Where the picture is, once it is at rest. After a window resize it first stays as it was and only then shrinks / grows
+ * (the dialog is animated), so two equal measurements are not enough: no animation left and 15 equal frames in a row.
+ */
 async function pictureBox(page: Page) {
-  const box = async () => (await page.getByTestId('photo-canvas').boundingBox())!;
-  let last = await box();
-  await expect.poll(async () => {
-    const now = await box();
-    const still = JSON.stringify(now) === JSON.stringify(last);
-    last = now;
-    return still;
-  }, { intervals: [100] }).toBe(true);
-  return last;
+  await page.getByTestId('photo-canvas').evaluate((el) => new Promise<void>((done) => {
+    let last = '';
+    let still = 0;
+    const look = () => {
+      const now = JSON.stringify(el.getBoundingClientRect());
+      const moving = document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity);
+      still = now === last && !moving ? still + 1 : 0;
+      last = now;
+      if (still >= 15) done(); else requestAnimationFrame(look);
+    };
+    look();
+  }));
+  return (await page.getByTestId('photo-canvas').boundingBox())!;
 }
 
 async function drag(page: Page, x0: number, y0: number, x1: number, y1: number) {
@@ -75,6 +82,7 @@ async function openBatch(page: Page) {
   await page.goto('/products');
   await page.getByLabel(/^ค้นหาสินค้า/).fill(TAG);
   await expect(page.locator('[data-row-nav]').filter({ hasText: TAG })).toHaveCount(4);
+  await expect(page.locator('[data-row-nav]')).toHaveCount(4); // the search is done: "tick all" takes only these
   await page.getByRole('checkbox').first().click({ force: true });
   await page.getByTestId('bulk-photo-edit').click();
   await expect(page).toHaveURL(/\/products\/photos$/);
@@ -225,4 +233,66 @@ test('product form: "ปิดราคา / แต่งรูป" changes the 
   const files = await savedPhotos(products[2]);
   expect(files).toHaveLength(1);
   expect(near((await colorOf(files[0], 0.8, 0.85)).rgb, BG)).toBe(true);
+});
+
+test('logo watermark: the shop logo half see-through in a corner, on every photo; other frames of a photo stay', async ({ page }) => {
+  const solid = async (background: string) => `data:image/png;base64,${(await sharp({ create: { width: 20, height: 20, channels: 3, background } }).png().toBuffer()).toString('base64')}`;
+  const before = await api<{ logoUrl: string | null }>('GET', '/settings', token);
+  await api('PATCH', '/settings', token, { logoUrl: await solid('#00c800') });
+  try {
+    await openBatch(page);
+    const half = [100, 205, 110]; // BG and the green logo, half each
+    // photo 2 has a label of its own
+    await page.getByTestId('photo-next').click();
+    await page.getByTestId('photo-tool-cover').click();
+    await drag(page, 0.05, 0.05, 0.3, 0.2);
+    // photo 1: keyboard only
+    await page.getByTestId('photo-stage').focus();
+    await page.keyboard.press('PageUp');
+    await page.keyboard.press('4');
+    await expect(page.getByTestId('photo-tool-logo')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('photo-canvas')).toBeVisible(); // photo 1 is open again
+    await page.keyboard.press('Insert');
+    await expect.poll(() => canvasColor(page, 0.8, 0.8).then((c) => near(c, half))).toBe(true);
+    const panel = page.getByTestId('photo-logo-panel');
+    await expect(panel.getByRole('button', { name: 'ขวาล่าง' })).toHaveAttribute('aria-pressed', 'true');
+
+    for (const s of SIZES) {
+      await page.setViewportSize(s);
+      expect({ s, overflow: await horizontalOverflow(page) }).toEqual({ s, overflow: [] });
+      expect({ s, spacing: await spacingIssues(page, 'main') }).toEqual({ s, spacing: [] });
+    }
+
+    // another place moves the same logo; the sliders work with the arrow keys and Ctrl+Z undoes a held key at once
+    await panel.getByRole('button', { name: 'ซ้ายล่าง' }).click();
+    await expect(page.getByTestId('photo-frame')).toHaveCount(1);
+    expect(near(await canvasColor(page, 0.8, 0.8), BG)).toBe(true);
+    expect(near(await canvasColor(page, 0.2, 0.8), half)).toBe(true);
+    await panel.getByLabel('ความเข้มโลโก้').focus();
+    await page.keyboard.press('End');
+    await expect.poll(() => canvasColor(page, 0.2, 0.8).then((c) => near(c, [0, 200, 0]))).toBe(true);
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => canvasColor(page, 0.2, 0.8).then((c) => near(c, half))).toBe(true);
+
+    await page.getByTestId('photo-logo-on-all').click();
+    await expect(page.locator('[data-testid="photo-strip-item"][data-edited="true"]')).toHaveCount(3);
+    await page.getByTestId('photo-next').click();
+    await expect(page.getByTestId('photo-frame')).toHaveCount(2);
+    await expect.poll(() => canvasColor(page, 0.1, 0.1)).toEqual([255, 255, 255]);
+
+    // photo 3: another logo from the computer
+    await page.getByTestId('photo-next').click();
+    await page.getByTestId('photo-logo-file').setInputFiles([{ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from((await solid('#0000ff')).split(',')[1], 'base64') }]);
+    await expect.poll(() => canvasColor(page, 0.2, 0.8).then((c) => near(c, [100, 105, 238]))).toBe(true);
+
+    await page.getByTestId('photo-save').click();
+    await page.getByTestId('confirm-dialog').getByRole('button', { name: 'บันทึก' }).click();
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'บันทึกรูปแล้ว 3 รูป' })).toBeVisible();
+    for (const [i, id] of products.entries()) {
+      const { rgb } = await colorOf((await savedPhotos(id))[0], 0.2, 0.8);
+      expect(near(rgb, i < 2 ? half : [100, 105, 238]), `product ${i + 1}: ${rgb}`).toBe(true);
+    }
+  } finally {
+    await api('PATCH', '/settings', token, { logoUrl: before.logoUrl });
+  }
 });

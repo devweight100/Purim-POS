@@ -22,13 +22,28 @@ in the product page, a page for many photos, blend / cover / crop, frames reused
 | เกลี่ยสี (blend) | fills the frame with the colours around it (`lib/photo-edit/erase.ts`) | plain or shaded background |
 | ป้ายทับ (cover) | a label: rounded / rectangle / ellipse, any colour (or picked from the photo), optional text | price on the product or on a pattern |
 | ตัดขอบ (crop) | keeps the part inside the frame | price at the edge |
+| ลายน้ำ (logo watermark) | the shop logo over the photo, see-through | marking the shop's photos |
 
 - Blend is plain arithmetic in the browser, no AI and no internet: it cannot redraw a product detail hidden behind a price.
 - Frames are fractions (0..1) of the original picture: "คัดลอก / วาง" and "ใช้กับทุกรูป" work on pictures of any size.
   Both REPLACE the frames of the target picture; undo is per picture.
 - The picture list shows the finished pictures, so they can be looked over before saving.
-- Keyboard: `1` / `2` / `3` tool, `Insert` new frame, arrows move, `Shift`+arrows resize, `Delete`, `Ctrl+Z` / `Ctrl+Y`,
+- Keyboard: `1` - `4` tool, `Insert` new frame, arrows move, `Shift`+arrows resize, `Delete`, `Ctrl+Z` / `Ctrl+Y`,
   `Ctrl+C` / `Ctrl+V` frames, `Page Up` / `Page Down` picture, `Esc` lets go of the frame, `Ctrl+S` saves (page).
+
+## Logo watermark (tool 4)
+
+Owner 2026-12-24: "ทำให้ใส่โลโก้เป็นลายน้ำทับภาพได้". `components/photo-edit/LogoPanel.tsx`, `logoBox` / `logoPlace` /
+`fitLogo` / `withLogosOf` in `lib/photo-edit/ops.ts`.
+
+- Logo: `logoUrl` of the shop settings, else `/brand/purim-logo.png`. "ใช้โลโก้อื่น" opens another file for this visit only
+  (nothing is uploaded). A see-through PNG is best: a JPG logo brings its own background.
+- 9 places (one click puts the logo on, another moves it), size 10-90 % of the short side, strength 10-100 % (start:
+  lower right, 30 %, 50 %). It can also be drawn, dragged and resized like any frame; the logo is never stretched.
+- Places count from the part that is kept, so crop first, then place the logo.
+- "ใส่โลโก้ทุกรูป" replaces only the logos of the other pictures: their hidden prices and crop stay ("ใช้กับทุกรูป" and paste
+  replace everything).
+- The logo becomes part of the saved photo. Editing a saved photo again and adding the logo puts a second one on it.
 
 ## Saving
 

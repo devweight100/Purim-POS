@@ -2,13 +2,14 @@
 
 import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, ClipboardPaste, Copy, CopyCheck, Crop, Eraser, Eye, Pipette, Plus, Redo2, Sticker, Trash2, Undo2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardPaste, Copy, CopyCheck, Crop, Eraser, Eye, Pipette, Plus, Redo2, Stamp, Sticker, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { askConfirm } from "@/lib/ask-dialog";
-import { copyEdits, DEFAULT_COVER, dragBox, isEdited, newMarkId, type Box, type CoverShape, type CoverStyle, type Mark, type PhotoEdits, type PhotoTool } from "@/lib/photo-edit/ops";
-import { colorAt } from "@/lib/photo-edit/render";
+import { copyEdits, DEFAULT_COVER, dragBox, isEdited, LOGO_SIZE, logoBox, logoPlace, newMarkId, withLogosOf, type Box, type CoverShape, type CoverStyle, type LogoMark, type LogoPlace, type Mark, type PhotoEdits, type PhotoTool } from "@/lib/photo-edit/ops";
+import { colorAt, workSize } from "@/lib/photo-edit/render";
 import { CROP_ID, PhotoStage } from "./PhotoStage";
+import { LogoPanel, useLogo } from "./LogoPanel";
 import { PhotoStrip } from "./PhotoStrip";
 import { useLoadedImage } from "./useLoadedImage";
 import type { EditorPhoto, PhotoEditsState } from "./usePhotoEdits";
@@ -17,6 +18,7 @@ const TOOLS: { id: PhotoTool; label: string; icon: typeof Eraser; hint: string }
   { id: "erase", label: "เกลี่ยสี", icon: Eraser, hint: "ลากกรอบคลุมราคา ระบบจะเกลี่ยสีรอบๆ มาทับให้ เหมาะกับพื้นหลังเรียบ เว้นขอบรอบตัวเลขไว้เล็กน้อย" },
   { id: "cover", label: "ป้ายทับ", icon: Sticker, hint: "ลากป้ายสีทึบทับราคา ใส่ข้อความเช่นชื่อร้านได้ เหมาะกับราคาที่อยู่บนตัวสินค้าหรือพื้นหลังมีลาย" },
   { id: "crop", label: "ตัดขอบ", icon: Crop, hint: "ลากกรอบส่วนที่ต้องการเก็บไว้ ส่วนที่มืดจะถูกตัดออก เหมาะกับราคาที่อยู่ริมรูป" },
+  { id: "logo", label: "ลายน้ำ", icon: Stamp, hint: "กดเลือกตำแหน่งเพื่อวางโลโก้ แล้วลากย้ายหรือย่อขยายบนรูปได้" },
 ];
 const SHAPES: { id: CoverShape; label: string }[] = [
   { id: "round", label: "มุมมน" },
@@ -30,7 +32,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-STEP, 0], ArrowR
 
 /**
  * The photo editor (docs/product-photo-edit.md): picture list, picture, tools. Used by the product form's dialog and
- * the "many photos" page; saving belongs to them. Keyboard: 1 / 2 / 3 tool, Insert new frame, arrows move and
+ * the "many photos" page; saving belongs to them. Keyboard: 1 - 4 tool, Insert new frame, arrows move and
  * Shift+arrows resize it, Delete, Ctrl+Z / Ctrl+Y, Ctrl+C / Ctrl+V frames, PageUp / PageDown picture, Esc lets go.
  */
 export function PhotoWorkspace({ photos, state, stageRef }: {
@@ -42,6 +44,8 @@ export function PhotoWorkspace({ photos, state, stageRef }: {
   const [picked, setPicked] = useState(0);
   const [tool, setTool] = useState<PhotoTool>("erase");
   const [cover, setCover] = useState<CoverStyle>(DEFAULT_COVER);
+  const logo = useLogo();
+  const [opacity, setOpacity] = useState(0.5);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [original, setOriginal] = useState(false);
@@ -57,6 +61,9 @@ export function PhotoWorkspace({ photos, state, stageRef }: {
   const selected = edits.marks.find((m) => m.id === selectedId);
   const selectedBox: Box | null = tool === "crop" ? (selectedId === CROP_ID ? edits.crop : null) : selected?.box ?? null;
   const look: CoverStyle = selected?.kind === "cover" ? selected : cover;
+
+  // the logo the panel works on: the chosen one, else the last one of this picture
+  const logoMark = selected?.kind === "logo" ? selected : edits.marks.findLast((m): m is LogoMark => m.kind === "logo");
 
   const go = (i: number) => {
     setPicked(Math.max(0, Math.min(photos.length - 1, i)));
@@ -74,8 +81,35 @@ export function PhotoWorkspace({ photos, state, stageRef }: {
     // the crop frame has handles at once; frames of the other tools are chosen by a click
     setSelectedId(t === "crop" && edits.crop ? CROP_ID : null);
   };
+  const makeMark = (id: string, box: Box): Mark | null => {
+    if (tool === "cover") return { id, kind: "cover", box, ...cover };
+    if (tool === "logo") return logo.image && { id, kind: "logo", box, image: logo.image, opacity };
+    return { id, kind: "erase", box };
+  };
+  /** Move / resize the logo of this picture, or put the first one on it. */
+  const placeLogo = (change: Partial<LogoPlace>, group?: string) => {
+    const image = logoMark?.image ?? logo.image;
+    if (!image || !img || img === "error") return;
+    setOriginal(false);
+    const photoSize = workSize(img);
+    const place = logoMark ? logoPlace(logoMark.box, photoSize, edits.crop) : { ax: 1, ay: 1, size: LOGO_SIZE.start };
+    const box = logoBox({ ...place, ...change }, { w: image.naturalWidth, h: image.naturalHeight }, photoSize, edits.crop);
+    const mark: LogoMark = logoMark ? { ...logoMark, box } : { id: newMarkId(), kind: "logo", box, image, opacity };
+    commit({ ...edits, marks: [...edits.marks.filter((m) => m.id !== mark.id), mark] }, group);
+    setSelectedId(mark.id);
+  };
+  const restyleLogo = (change: Partial<Pick<LogoMark, "image" | "opacity">>, group?: string) => {
+    if (change.opacity !== undefined) setOpacity(change.opacity);
+    if (logoMark) commit({ ...edits, marks: edits.marks.map((m) => (m.id === logoMark.id ? { ...logoMark, ...change } : m)) }, group);
+  };
+  const logoOnAll = () => {
+    const others = photos.filter((p) => p.id !== photo.id);
+    others.forEach((p) => state.commit(p.id, withLogosOf(edits, state.of(p.id))));
+    toast.success(`ใส่โลโก้ให้อีก ${others.length.toLocaleString()} รูปแล้ว กรอบอื่นของแต่ละรูปยังอยู่เหมือนเดิม`);
+  };
   const addFrame = () => {
     if (!img || img === "error") return;
+    if (tool === "logo") { placeLogo({}); return; }
     setOriginal(false);
     if (tool === "crop") {
       commit({ ...edits, crop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } });
@@ -84,7 +118,8 @@ export function PhotoWorkspace({ photos, state, stageRef }: {
     }
     const box = { x: 0.35, y: 0.42, w: 0.3, h: 0.16 };
     const id = newMarkId();
-    const mark: Mark = tool === "erase" ? { id, kind: "erase", box } : { id, kind: "cover", box, ...cover };
+    const mark = makeMark(id, box);
+    if (!mark) return;
     commit({ ...edits, marks: [...edits.marks, mark] });
     setSelectedId(id);
   };
@@ -124,7 +159,8 @@ export function PhotoWorkspace({ photos, state, stageRef }: {
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || !root.current?.contains(e.target as Node)) return;
-    const typing = e.target instanceof HTMLInputElement;
+    const slider = e.target instanceof HTMLInputElement && e.target.type === "range";
+    const typing = e.target instanceof HTMLInputElement && !slider;
     const done = () => { e.preventDefault(); e.stopPropagation(); };
     if (e.key === "PageDown") { done(); go(index + 1); return; }
     if (e.key === "PageUp") { done(); go(index - 1); return; }
@@ -142,12 +178,12 @@ export function PhotoWorkspace({ photos, state, stageRef }: {
       else if (e.code === "KeyV") { done(); paste(); }
       return;
     }
-    const digit = /^(?:Digit|Numpad)([1-3])$/.exec(e.code);
+    const digit = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
     if (digit) { done(); chooseTool(TOOLS[Number(digit[1]) - 1].id); return; }
     if (e.key === "Insert") { done(); addFrame(); return; }
     if ((e.key === "Delete" || e.key === "Backspace") && selectedBox) { done(); removeSelected(); return; }
     const arrow = ARROWS[e.key];
-    if (arrow && selectedBox) { done(); setBox(dragBox(selectedBox, e.shiftKey ? "se" : "move", ...arrow)); }
+    if (arrow && selectedBox && !slider) { done(); setBox(dragBox(selectedBox, e.shiftKey ? "se" : "move", ...arrow)); }
   };
 
   if (!photo) return null;
@@ -178,7 +214,7 @@ export function PhotoWorkspace({ photos, state, stageRef }: {
                 img={img}
                 edits={edits}
                 tool={tool}
-                cover={cover}
+                makeMark={makeMark}
                 selectedId={selectedId}
                 picking={picking}
                 original={original}
@@ -206,7 +242,7 @@ export function PhotoWorkspace({ photos, state, stageRef }: {
       </div>
 
       <div className="flex shrink-0 flex-col gap-3 p-1 lg:w-[268px] lg:overflow-y-auto" data-testid="photo-tools">
-        <div className="grid grid-cols-3 gap-2" role="group" aria-label="เครื่องมือ">
+        <div className="grid grid-cols-4 gap-2" role="group" aria-label="เครื่องมือ">
           {TOOLS.map((t, i) => (
             <button
               key={t.id}
@@ -256,6 +292,19 @@ export function PhotoWorkspace({ photos, state, stageRef }: {
               aria-label="ข้อความบนป้าย"
             />
           </div>
+        )}
+
+        {tool === "logo" && (
+          <LogoPanel
+            logo={logo}
+            shown={logoMark?.image ?? logo.image}
+            place={logoMark && img && img !== "error" ? logoPlace(logoMark.box, workSize(img), edits.crop) : null}
+            opacity={logoMark?.opacity ?? opacity}
+            onPlace={placeLogo}
+            onOpacity={(v) => restyleLogo({ opacity: v }, "opacity")}
+            onImage={(image) => restyleLogo({ image })}
+            onAll={photos.length > 1 ? logoOnAll : undefined}
+          />
         )}
 
         <div className="grid grid-cols-2 gap-2">

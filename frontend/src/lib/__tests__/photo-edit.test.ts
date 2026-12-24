@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import { eraseRect } from '@/lib/photo-edit/erase';
 import {
-  boxFromDrag, commitEdit, copyEdits, dragBox, EMPTY_HISTORY, isEdited, MIN_SIDE, NO_EDITS, redoEdit, toPixels, undoEdit,
-  type PhotoEdits,
+  boxFromDrag, commitEdit, copyEdits, dragBox, EMPTY_HISTORY, fitLogo, isEdited, logoBox, logoPlace, MIN_SIDE, NO_EDITS, redoEdit, toPixels, undoEdit,
+  withLogosOf, type Mark, type PhotoEdits,
 } from '@/lib/photo-edit/ops';
 import { makeZip, uniqueNames } from '@/lib/photo-edit/zip';
 
@@ -81,6 +81,49 @@ describe('blend into the background', () => {
     expect(at(d, 59, 39)[1]).toBe(150);
     eraseRect(d, W, H, { x0: 0, y0: 0, x1: W, y1: H });
     expect(at(d, 30, 20)).toEqual([255, 255, 255, 255]);
+  });
+});
+
+describe('logo watermark', () => {
+  const photo = { w: 800, h: 400 };
+  const logo = { w: 200, h: 100 };
+  const image = {} as HTMLImageElement;
+
+  it('placed in a corner: keeps the logo shape, a margin, and stays inside the part that is kept', () => {
+    const b = logoBox({ ax: 1, ay: 1, size: 0.5 }, logo, photo, null);
+    expect(b.w * 800).toBeCloseTo(200); expect(b.h * 400).toBeCloseTo(100);
+    expect((b.x + b.w) * 800).toBeCloseTo(788); expect((b.y + b.h) * 400).toBeCloseTo(388);
+    const crop = { x: 0, y: 0, w: 0.5, h: 0.5 };
+    const c = logoBox({ ax: 1, ay: 1, size: 0.5 }, logo, photo, crop);
+    expect(c.x + c.w).toBeLessThan(0.5); expect(c.y + c.h).toBeLessThan(0.5);
+  });
+
+  it('place <-> frame, so a new size keeps the place', () => {
+    for (const p of [{ ax: 0, ay: 1, size: 0.3 }, { ax: 0.5, ay: 0.5, size: 0.9 }, { ax: 1, ay: 0.2, size: 0.1 }]) {
+      for (const crop of [null, { x: 0.2, y: 0.1, w: 0.6, h: 0.7 }]) {
+        const back = logoPlace(logoBox(p, logo, photo, crop), photo, crop);
+        expect(back.ax).toBeCloseTo(p.ax); expect(back.ay).toBeCloseTo(p.ay); expect(back.size).toBeCloseTo(p.size);
+      }
+    }
+  });
+
+  it('drawn without stretching, at the side where the frame is', () => {
+    expect(fitLogo({ x: 0.5, y: 0.5, w: 0.5, h: 0.5 }, { w: 100, h: 100 }, photo)).toEqual({ x: 600, y: 200, w: 200, h: 200 });
+    expect(fitLogo({ x: 0, y: 0, w: 1, h: 1 }, { w: 100, h: 100 }, photo)).toEqual({ x: 200, y: 0, w: 400, h: 400 });
+  });
+
+  it('on all pictures: replaces only the logos; hidden prices and the crop of each picture stay', () => {
+    const box = { x: 0.5, y: 0.5, w: 0.2, h: 0.2 };
+    const mine: Mark = { id: 'e', kind: 'erase', box };
+    const from: PhotoEdits = { marks: [mine, { id: 'l', kind: 'logo', box, image, opacity: 0.4 }], crop: null };
+    const other: Mark = { id: 'x', kind: 'erase', box: { x: 0, y: 0, w: 0.1, h: 0.1 } };
+    const crop = { x: 0.5, y: 0, w: 0.5, h: 1 };
+    const to = withLogosOf(from, { marks: [other, { id: 'old', kind: 'logo', box, image, opacity: 1 }], crop });
+    expect(to.crop).toEqual(crop);
+    expect(to.marks).toHaveLength(2);
+    expect(to.marks[0]).toEqual(other);
+    expect(to.marks[1]).toMatchObject({ kind: 'logo', opacity: 0.4, box: { x: 0.75, y: 0.5, w: 0.1, h: 0.2 } });
+    expect(to.marks[1].id).not.toBe('l');
   });
 });
 

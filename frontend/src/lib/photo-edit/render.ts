@@ -1,5 +1,5 @@
 import { eraseRect } from './erase';
-import { toPixels, type Box, type Mark, type PhotoEdits } from './ops';
+import { fitLogo, toPixels, type Box, type Mark, type PhotoEdits } from './ops';
 
 /** Same limits as a normal photo upload (components/products/product-helpers.ts compressImage). */
 const PHOTO_PX = 900;
@@ -29,7 +29,7 @@ const context = (canvas: HTMLCanvasElement) => {
   return ctx;
 };
 
-/** Draw the picture with its frames (not the crop) on `canvas`. Blends first, labels over them. */
+/** Draw the picture with its frames (not the crop) on `canvas`. Blends first, labels over them, logos on top. */
 export function drawEdits(canvas: HTMLCanvasElement, img: HTMLImageElement, marks: Mark[]): void {
   const { w, h } = workSize(img);
   if (canvas.width !== w) canvas.width = w;
@@ -46,6 +46,15 @@ export function drawEdits(canvas: HTMLCanvasElement, img: HTMLImageElement, mark
     ctx.putImageData(pixels, 0, 0);
   }
   for (const m of marks) if (m.kind === 'cover') drawCover(ctx, m, w, h);
+  for (const m of marks) {
+    if (m.kind !== 'logo') continue;
+    const r = fitLogo(m.box, { w: m.image.naturalWidth, h: m.image.naturalHeight }, { w, h });
+    ctx.save();
+    ctx.globalAlpha = m.opacity;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(m.image, r.x, r.y, r.w, r.h);
+    ctx.restore();
+  }
 }
 
 function drawCover(ctx: CanvasRenderingContext2D, m: Extract<Mark, { kind: 'cover' }>, w: number, h: number) {

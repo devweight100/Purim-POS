@@ -10,7 +10,10 @@ export interface CoverStyle { shape: CoverShape; color: string; text: string; te
 
 export type Mark =
   | { id: string; kind: 'erase'; box: Box }
-  | ({ id: string; kind: 'cover'; box: Box } & CoverStyle);
+  | ({ id: string; kind: 'cover'; box: Box } & CoverStyle)
+  | LogoMark;
+/** Logo watermark: the whole logo inside the frame, never stretched. `opacity` 0..1. */
+export interface LogoMark { id: string; kind: 'logo'; box: Box; image: HTMLImageElement; opacity: number }
 
 export interface PhotoEdits { marks: Mark[]; crop: Box | null }
 export type PhotoTool = Mark['kind'] | 'crop';
@@ -59,6 +62,67 @@ export const newMarkId = () => `m${++seq}`;
 
 /** The same frames for another picture (own ids). */
 export const copyEdits = (e: PhotoEdits): PhotoEdits => ({ crop: e.crop, marks: e.marks.map((m) => ({ ...m, id: newMarkId() })) });
+
+// ─── logo watermark ───
+/** free space between a placed logo and the picture's edge, and its size: fractions of the picture's short side */
+const LOGO_MARGIN = 0.03;
+export const LOGO_SIZE = { min: 0.1, max: 0.9, start: 0.3 };
+const WHOLE: Box = { x: 0, y: 0, w: 1, h: 1 };
+interface Size { w: number; h: number }
+/** Where a logo sits (0 = left / top, 0.5 = middle, 1 = right / bottom) and its longest side. */
+export interface LogoPlace { ax: number; ay: number; size: number }
+
+/** Frame of a logo in the part of the picture that is kept (`crop`), as wide and high as the logo itself. */
+export function logoBox({ ax, ay, size }: LogoPlace, logo: Size, photo: Size, crop: Box | null): Box {
+  const area = crop ?? WHOLE;
+  const [aw, ah] = [area.w * photo.w, area.h * photo.h];
+  const short = Math.min(aw, ah);
+  const k = (size * short) / Math.max(logo.w, logo.h);
+  const [w, h, m] = [logo.w * k, logo.h * k, LOGO_MARGIN * short];
+  return {
+    x: area.x + (m + ax * (aw - w - 2 * m)) / photo.w,
+    y: area.y + (m + ay * (ah - h - 2 * m)) / photo.h,
+    w: w / photo.w,
+    h: h / photo.h,
+  };
+}
+
+/** The other way round, for a frame that was drawn or dragged by hand. */
+export function logoPlace(box: Box, photo: Size, crop: Box | null): LogoPlace {
+  const area = crop ?? WHOLE;
+  const [aw, ah] = [area.w * photo.w, area.h * photo.h];
+  const short = Math.min(aw, ah);
+  const [w, h, m] = [box.w * photo.w, box.h * photo.h, LOGO_MARGIN * short];
+  const along = (start: number, room: number) => (room > 0 ? clamp((start - m) / room, 0, 1) : 0.5);
+  return {
+    ax: along((box.x - area.x) * photo.w, aw - w - 2 * m),
+    ay: along((box.y - area.y) * photo.h, ah - h - 2 * m),
+    size: clamp(Math.max(w, h) / short, LOGO_SIZE.min, LOGO_SIZE.max),
+  };
+}
+
+/** Pixels of the logo inside its frame: whole logo, kept at the side of the picture where the frame is. */
+export function fitLogo(box: Box, logo: Size, photo: Size): { x: number; y: number; w: number; h: number } {
+  const [bw, bh] = [box.w * photo.w, box.h * photo.h];
+  const k = Math.min(bw / logo.w, bh / logo.h);
+  const [w, h] = [logo.w * k, logo.h * k];
+  const side = (start: number, length: number) => (length < 1 ? start / (1 - length) : 0.5);
+  return { x: box.x * photo.w + (bw - w) * side(box.x, box.w), y: box.y * photo.h + (bh - h) * side(box.y, box.h), w, h };
+}
+
+/**
+ * The logos of picture `from` on another picture: same place in the part that is kept. They replace the logos there;
+ * its other frames (hidden prices) and its crop stay.
+ */
+export function withLogosOf(from: PhotoEdits, to: PhotoEdits): PhotoEdits {
+  const [a, b] = [from.crop ?? WHOLE, to.crop ?? WHOLE];
+  const logos = from.marks.flatMap((m) => (m.kind !== 'logo' ? [] : [{
+    ...m,
+    id: newMarkId(),
+    box: { x: b.x + ((m.box.x - a.x) / a.w) * b.w, y: b.y + ((m.box.y - a.y) / a.h) * b.h, w: (m.box.w / a.w) * b.w, h: (m.box.h / a.h) * b.h },
+  }]));
+  return { ...to, marks: [...to.marks.filter((m) => m.kind !== 'logo'), ...logos] };
+}
 
 // ─── undo / redo, per picture ───
 export interface EditHistory {

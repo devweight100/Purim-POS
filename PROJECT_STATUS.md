@@ -888,6 +888,12 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - One QR = one sign-up (signed token with a nonce, 15 min); no migration; server update only.
 - Verified: backend tsc + jest 324 + store-flow e2e 216 (fresh DB); frontend tsc, eslint 0 errors, vitest 685, next build; Playwright 69 + 78 14/14.
 
+## 2026-12-24 Product photo editor: logo watermark (docs/product-photo-edit.md)
+
+- Owner: "ทำให้ใส่โลโก้เป็นลายน้ำทับภาพได้". Fourth tool "ลายน้ำ" (key `4`) in the photo editor (many-photos page and product form):
+  shop logo from the settings or another file, 9 places, size, strength, and "ใส่โลโก้ทุกรูป" which keeps each photo's own frames.
+- Frontend only: no migration, no backend or `desktop/` change. Tests: Vitest `photo-edit.test.ts`, Playwright `93-photo-edit.spec.ts`.
+
 ## 2026-12-24 Product photo editor: hide / remove prices on photos (docs/product-photo-edit.md)
 
 - Owner: remove prices from many product photos, by covering or erasing.

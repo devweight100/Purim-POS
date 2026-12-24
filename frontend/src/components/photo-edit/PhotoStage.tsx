@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { boxFromDrag, dragBox, newMarkId, type Box, type CoverStyle, type Handle, type Mark, type PhotoEdits, type PhotoTool } from "@/lib/photo-edit/ops";
+import { boxFromDrag, dragBox, newMarkId, type Box, type Handle, type Mark, type PhotoEdits, type PhotoTool } from "@/lib/photo-edit/ops";
 import { drawEdits, workSize } from "@/lib/photo-edit/render";
 
 const HANDLES: { id: Handle; style: CSSProperties }[] = [
@@ -16,6 +16,7 @@ const HANDLES: { id: Handle; style: CSSProperties }[] = [
 ];
 
 const pct = (b: Box): CSSProperties => ({ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` });
+const NAMES: Record<Mark["kind"], string> = { erase: "กรอบเกลี่ยสี", cover: "ป้ายทับ", logo: "โลโก้" };
 /** key of the crop frame where a mark id is expected */
 export const CROP_ID = "crop";
 
@@ -27,12 +28,12 @@ type Drag =
  * The picture with its frames. Drag on the picture = a new frame of the chosen tool; drag a frame = move it; drag a
  * handle = resize. While dragging the change is only drawn here; it becomes one undo step on release.
  */
-export function PhotoStage({ img, edits, tool, cover, selectedId, picking, original, onSelect, onCommit, onPickColor }: {
+export function PhotoStage({ img, edits, tool, makeMark, selectedId, picking, original, onSelect, onCommit, onPickColor }: {
   img: HTMLImageElement;
   edits: PhotoEdits;
   tool: PhotoTool;
-  /** look of a new label */
-  cover: CoverStyle;
+  /** a new frame of the chosen tool; null = not possible yet (no logo) */
+  makeMark: (id: string, box: Box) => Mark | null;
   selectedId: string | null;
   /** the next click picks a colour from the picture */
   picking: boolean;
@@ -74,10 +75,10 @@ export function PhotoStage({ img, edits, tool, cover, selectedId, picking, origi
   const withBox = (id: string, box: Box): PhotoEdits =>
     id === CROP_ID ? { ...edits, crop: box } : { ...edits, marks: edits.marks.map((m) => (m.id === id ? { ...m, box } : m)) };
 
-  const withNew = (box: Box, id: string): PhotoEdits => {
+  const withNew = (box: Box, id: string): PhotoEdits | null => {
     if (tool === "crop") return { ...edits, crop: box };
-    const mark: Mark = tool === "erase" ? { id, kind: "erase", box } : { id, kind: "cover", box, ...cover };
-    return { ...edits, marks: [...edits.marks, mark] };
+    const mark = makeMark(id, box);
+    return mark && { ...edits, marks: [...edits.marks, mark] };
   };
 
   const newId = useRef("");
@@ -117,7 +118,7 @@ export function PhotoStage({ img, edits, tool, cover, selectedId, picking, origi
   };
 
   const frames: { id: string; box: Box; name: string; active: boolean }[] = original ? [] : [
-    ...shown.marks.map((m, i) => ({ id: m.id, box: m.box, name: `${m.kind === "erase" ? "กรอบเกลี่ยสี" : "ป้ายทับ"} ${i + 1}`, active: tool !== "crop" })),
+    ...shown.marks.map((m, i) => ({ id: m.id, box: m.box, name: `${NAMES[m.kind]} ${i + 1}`, active: tool !== "crop" })),
     ...(shown.crop ? [{ id: CROP_ID, box: shown.crop, name: "กรอบตัดขอบ", active: tool === "crop" }] : []),
   ];
 
