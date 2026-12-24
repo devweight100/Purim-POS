@@ -128,6 +128,15 @@ Next.js 16 differs from older versions: read `frontend/AGENTS.md` and `frontend/
 - Work on `main` (owner's instruction); keep commits small and pushed. No force-push, no history rewrite.
 - **Release** = a Git tag `vX.Y.Z` (e.g. `v1.5.16` — **no dot after the v**; `v.1.5.16` breaks the update) on `main`. GitHub Actions (`release.yml`) builds 5 assets in ~20–30 min: Server setup, Client setup, `client-version.json`, `Purim-POS-Server-Payload.zip`, `SHA256SUMS.txt`. The owner can also create it in GitHub → Releases → New release (tag `vX.Y.Z`, target `main`, title `Purim POS vX.Y.Z`).
 - Check existing tags first (`git ls-remote --tags origin`) and use the next patch number.
+- **How an agent makes the release** (worked for v1.5.37). Only when the owner asks for it, and with the code already on `main`:
+  1. Say what goes out: `git log --oneline vLAST..origin/main` (work of other agents may be waiting there too), and check the CI result of that commit.
+  2. Start it. **Cloud sessions cannot push tags** (`git push origin vX.Y.Z` → HTTP 403), so run the workflow instead; it creates the tag and the release itself. The version has **no `v`** here:
+     ```bash
+     gh api -X POST repos/devweight100/purim-pos/actions/workflows/release.yml/dispatches -f ref=main -f 'inputs[version]=X.Y.Z'
+     ```
+     Where tags can be pushed (the owner's PC), `git tag vX.Y.Z && git push origin vX.Y.Z` does the same. Use one of the two, not both. If both are refused, tell the owner at once and give the GitHub "New release" steps above; never say a release is made when it is not.
+  3. Find the run and wait for `completed success`: `gh api "repos/devweight100/purim-pos/actions/workflows/release.yml/runs?per_page=2" --jq '.workflow_runs[]|"\(.id) \(.head_sha) \(.status) \(.conclusion)"'` (`head_sha` must be the commit you meant).
+  4. Check that `gh api repos/devweight100/purim-pos/releases/tags/vX.Y.Z` has the 5 assets and is not a draft. Only then tell the owner to update: server PC, `/monitor` → "อัปเดตระบบ (GitHub)"; say whether the clients need a new install.
 - Optional Thai release notes: `docs/release-notes/vX.Y.Z.md` (used automatically by the workflow when present).
 - Installers are release assets only; never commit `.exe` files.
 - The server update runs migrations automatically (`backend/scripts/prepare-database.js`). Mention every new migration in the report.
