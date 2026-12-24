@@ -135,6 +135,11 @@ saved as `bill-<yyyymmdd>-<hhmm>-<n>.png` and no window opens. No `desktop/` cha
 - The group gets: "บิลรอส่งต่อให้ลูกค้า" with customer, phone, bill number and who sent it (`billForwardText`), then the
   customer's own text and pictures, which can be forwarded as they are.
 
+- List layout at 1093x614: the bottom bar has room for the new button on one line because the buttons have 8 px side
+  padding and "เปิดลิ้นชัก" reads "ลิ้นชัก" below 1280 px (e2e 64 checks it with the longest held-bills label).
+- `LineLinkQrDialog`: "ปิด" turns into "ส่งบิลต่อ" on the same button element. When the focused button was removed
+  instead, the dialog took the focus back one frame later and Enter did nothing (about 3 of 4 runs of e2e 69).
+
 **API** `POST /online-shop/bill-image/line` `{ target?: 'customer' | 'shop', customerId?, pictures: [{ image, preview }],
 orderId?, payment? }` (1-40 pictures; replaces `image` / `preview` / `qr` / `qrPreview`: a POS page left open during the
 update must be reloaded, the error says F5). For a closed bill sent to the shop the customer is the bill's own.

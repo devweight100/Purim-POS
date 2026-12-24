@@ -225,26 +225,28 @@ export function LineLinkQrDialog() {
         )}
 
         <div className="flex shrink-0 flex-wrap justify-end gap-btn pt-1">
-          {done ? (
-            <Button ref={mainRef} type="button" onClick={finish} data-testid="line-link-qr-continue">
-              {req?.onLinked && !isSignup ? req.continueLabel || 'ทำต่อ' : 'เสร็จ'}
+          {!done && req?.onShop && (
+            <Button type="button" className="mr-auto bg-[#06C755] text-white hover:bg-[#05b14c]" onClick={() => { const go = req.onShop; closeLineLinkQr(); go?.(); }} data-testid="line-link-qr-shop">
+              <Store className="h-4 w-4" aria-hidden />
+              ส่งไปไลน์ร้านแทน
             </Button>
-          ) : (
-            <>
-              {req?.onShop && (
-                <Button type="button" className="mr-auto bg-[#06C755] text-white hover:bg-[#05b14c]" onClick={() => { const go = req.onShop; closeLineLinkQr(); go?.(); }} data-testid="line-link-qr-shop">
-                  <Store className="h-4 w-4" aria-hidden />
-                  ส่งไปไลน์ร้านแทน
-                </Button>
-              )}
-              <Button ref={expired ? undefined : mainRef} type="button" variant="outline" onClick={() => closeLineLinkQr()}>
-                ปิด (Esc)
-              </Button>
-              <Button ref={expired ? mainRef : undefined} type="button" variant={expired ? 'default' : 'outline'} onClick={() => setRound((r) => r + 1)} data-testid="line-link-qr-renew">
-                <RefreshCw className="h-4 w-4" aria-hidden />
-                สร้าง QR ใหม่
-              </Button>
-            </>
+          )}
+          {/* ปิด becomes ส่งบิลต่อ / เสร็จ on the SAME button: a focused button that is removed makes the dialog take the focus
+              back one frame later, after the effect above, and Enter then does nothing */}
+          <Button
+            ref={done || !expired ? mainRef : undefined}
+            type="button"
+            variant={done ? 'default' : 'outline'}
+            onClick={done ? finish : () => closeLineLinkQr()}
+            data-testid={done ? 'line-link-qr-continue' : 'line-link-qr-close'}
+          >
+            {done ? (req?.onLinked && !isSignup ? req.continueLabel || 'ทำต่อ' : 'เสร็จ') : 'ปิด (Esc)'}
+          </Button>
+          {!done && (
+            <Button ref={expired ? mainRef : undefined} type="button" variant={expired ? 'default' : 'outline'} onClick={() => setRound((r) => r + 1)} data-testid="line-link-qr-renew">
+              <RefreshCw className="h-4 w-4" aria-hidden />
+              สร้าง QR ใหม่
+            </Button>
           )}
         </div>
       </DialogContent>
