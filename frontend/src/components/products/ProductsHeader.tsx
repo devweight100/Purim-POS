@@ -1,10 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
-import { Building2, Download, FileSpreadsheet, Plus, Upload } from "lucide-react";
+import { Building2, Download, Eraser, FileSpreadsheet, Plus, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { setPhotoEditProducts } from "@/lib/photo-edit/selection";
 import { buildExportWorkbook, buildTemplateWorkbook } from "@/lib/product-import";
 import { pickProductCost } from "./product-helpers";
 import { ProductExportDialog } from "./ProductExportDialog";
@@ -40,6 +42,7 @@ export function ProductsHeader({ categories, suppliers, onImportFile, onSupplier
   onSupplierImported: () => void;
   onAdd: () => void;
 }) {
+  const router = useRouter();
   const excelInputRef = useRef<HTMLInputElement>(null);
   // export: filter dialog -> manager PIN -> server rows -> file (Round B)
   const [exportOpen, setExportOpen] = useState(false);
@@ -106,6 +109,16 @@ export function ProductsHeader({ categories, suppliers, onImportFile, onSupplier
           title="จัดการผู้จำหน่าย ต้นทุน และบาร์โค้ดแต่ละผู้จำหน่ายด้วยไฟล์ Excel"
         >
           <Building2 className="w-4 h-4 mr-1.5 text-amber-700" /> ผู้จำหน่าย &amp; ต้นทุน (Excel)
+        </Button>
+
+        <Button
+          variant="outline"
+          data-testid="photo-edit-page-btn"
+          onClick={() => { setPhotoEditProducts([]); router.push("/products/photos"); }}
+          className="border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+          title="ลบหรือปิดราคาที่ติดมากับรูปสินค้า ทำได้หลายรูปพร้อมกัน"
+        >
+          <Eraser className="w-4 h-4 mr-1.5 text-slate-600" /> ปิดราคา / แต่งรูป
         </Button>
 
         <ProductExportDialog open={exportOpen} onOpenChange={setExportOpen} categories={categories} suppliers={suppliers} onRows={exportProductsExcel} />

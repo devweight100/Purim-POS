@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Power, PowerOff, Trash2 } from "lucide-react";
+import { Eraser, Power, PowerOff, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { setPhotoEditProducts } from "@/lib/photo-edit/selection";
 import { useProductStore } from "@/lib/store/product-store";
 import { DISABLE_EXPLAINED, stockWarning } from "@shared/product-delete";
 import { productActionsApi, type DeleteCheck } from "./useProductActions";
@@ -25,6 +27,7 @@ const withoutKeys = <T,>(prev: Record<string, T>, ids: string[]) => {
  * confirmation, then lists the others per product with what blocks them and offers to disable them all.
  */
 export function BulkActionBar({ data, sel }: { data: ProductsData; sel: ProductSelection }) {
+  const router = useRouter();
   const [busy, setBusy] = useState<null | "delete" | "active">(null);
   const { selectedProductIds, clearSelection } = sel;
 
@@ -142,6 +145,17 @@ export function BulkActionBar({ data, sel }: { data: ProductsData; sel: ProductS
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" className="border-slate-300 bg-white text-slate-700 hover:bg-slate-50" onClick={clearSelection}>
           ยกเลิกเลือก
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          onClick={() => { setPhotoEditProducts(Array.from(selectedProductIds)); router.push("/products/photos"); }}
+          disabled={busy !== null}
+          data-testid="bulk-photo-edit"
+        >
+          <Eraser className="mr-1.5 h-4 w-4" />
+          ปิดราคา / แต่งรูป
         </Button>
         {showEnable && (
           <Button type="button" variant="outline" className="border-slate-300 bg-white text-slate-700 hover:bg-slate-50" onClick={() => void setActive(Array.from(selectedProductIds), true)} disabled={busy !== null} data-testid="bulk-enable">

@@ -98,7 +98,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 |---|---|---|
 | `auth` | `/api/auth` | Login (throttled), forced default-password change, staff CRUD, PIN hashing, `tokenVersion` revocation |
 | `approvals` | `/api/approvals` | Manager PIN single-use signed approval tickets (below-cost/floor override, high discount, cash drawer limit, data export) |
-| `products` | `/api/products` | `products.service.ts`: `catalogRows` single-SQL JSON builder (`product-catalog.ts`), `sync` (`pg_current_snapshot` + `product_changes` xid delta sync), `page` (server-paged table + stock filters using `COALESCE(min_stock_alert, lowStockThreshold)`), `lookup` (`/m` stock search), `bulkUpsert` (Excel product import), `previewSupplierImport` / `importSuppliers` (`product-supplier-import.ts`), `replaceAndDelete` (`product-replace.ts`), `cost-visibility.ts` (strips cost fields unless `ADMIN` or `VIEW_COST`) |
+| `products` | `/api/products` | `products.service.ts`: `catalogRows` single-SQL JSON builder (`product-catalog.ts`), `sync` (`pg_current_snapshot` + `product_changes` xid delta sync), `page` (server-paged table + stock filters using `COALESCE(min_stock_alert, lowStockThreshold)`), `lookup` (`/m` stock search), `bulkUpsert` (Excel product import), `previewSupplierImport` / `importSuppliers` (`product-supplier-import.ts`), `photosOf` / `replacePhoto` (photo editor, docs/product-photo-edit.md), `replaceAndDelete` (`product-replace.ts`), `cost-visibility.ts` (strips cost fields unless `ADMIN` or `VIEW_COST`) |
 | `categories` | `/api/categories` | Product categories CRUD |
 | `inventory` | `/api/inventory` | `deductFIFO` (allows negative overdraft batch at product/last cost, never selling price), `adjustStock` (audited `STOCK_ADJUST_*`), `getMovementsPage`, `low-stock` |
 | `shifts` | `/api/shifts` | Open/close shift (max 1 open shift per user & per terminal), drawer `cash-movements` (`IN`/`OUT` integrated with `finance/ledger`), `getShiftSummary` & `getShiftHistory` (includes per-bank `transferAccounts` combining POS QR/transfer sales + shift debt collections, plus chronological `cashMovements`) |
@@ -156,6 +156,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
    - **ภาพรวม & รายงาน**: `/dashboard`, `/reports` (`/sales`, `/bestsellers`, `/inventory`, `/payments`, `/customers`, `/purchases`), `/m`
    - **สินค้า & คลังสินค้า**:
      - `/products` — server-paged product & price-level table, `ProductFormDialog` (collapsible sections, 5-step wholesale, per-supplier barcodes & costs), Product Excel import/export, Supplier/Cost/Barcode Excel import/export (`SupplierExcelDialog`)
+     - `/products/photos` — ปิดราคา / แต่งรูปหลายใบ (`components/photo-edit/`, `lib/photo-edit/`: blend, cover, crop, frames reused on many photos; also a dialog in the product form; docs/product-photo-edit.md)
      - `/barcode-labels` — **Thermal Barcode Label Studio** for `ES-9920` (`StickerCard.tsx`, `barcode-label-config.ts`: `BARCODE` vs `SKU`, retail + wholesale from `ราคา 2–5` / `ราคาส่งตามจำนวน` / both, font sizes, block ordering, live WYSIWYG preview, `@page` zero-margin print & PDF)
      - `/inventory` — stock levels, manual adjustments, paged stock-card movements
      - `/categories`

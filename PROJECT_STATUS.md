@@ -888,6 +888,15 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - One QR = one sign-up (signed token with a nonce, 15 min); no migration; server update only.
 - Verified: backend tsc + jest 324 + store-flow e2e 216 (fresh DB); frontend tsc, eslint 0 errors, vitest 685, next build; Playwright 69 + 78 14/14.
 
+## 2026-12-24 Product photo editor: hide / remove prices on photos (docs/product-photo-edit.md)
+
+- Owner: remove prices from many product photos, by covering or erasing.
+- New page `/products/photos` (header button and bulk bar on `/products`) and a dialog in the product form: blend into the background, cover with a label, crop; frames copied to other photos or used on all.
+- Server: `POST /products/photos`, `POST /products/photos/:imageId/replace` (new row in the old one's place, audit `PRODUCT_PHOTO_EDIT`). Pictures from the computer: download as JPEG / ZIP.
+- The original photo is not kept after saving (the save question says so; "เก็บรูปเดิม" downloads it first).
+- No migration, no desktop change.
+- Verified: backend tsc, jest 328, e2e 221 passed (9 skipped) on a fresh DB; frontend tsc, eslint 0 errors, vitest 693, next build; Playwright full suite in two halves on fresh DBs: 305 passed, 4 skipped, 2 failed on the first run. `93` measured the picture while it was still resizing (test fixed: waits until it is at rest). `43` (online order -> POS) did not open the POS within 15 s while both halves shared the machine; cause not found, not touched by this round. Both then passed 3 of 3 runs on fresh DBs. Only tried on generated pictures, not yet on the owner's real ones.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

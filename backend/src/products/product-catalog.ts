@@ -174,6 +174,9 @@ export function decodeImageDataUrl(dataUrl: string | null | undefined): { conten
   return { contentType: m[1] === 'image/jpg' ? 'image/jpeg' : m[1], body };
 }
 
+/** Largest photo data URL the photo editor may save (its JPEGs are at most ~900 px, far below this). */
+export const MAX_PHOTO_DATA_URL = 10_000_000;
+
 /** Largest thumbnail data URL accepted (the browser sends a ~240 px JPEG of a few kB). */
 export const MAX_THUMB_DATA_URL = 300_000;
 

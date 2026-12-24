@@ -16,7 +16,7 @@ const LONG = `ปูนซีเมนต์ปอร์ตแลนด์ผส
 
 const ROUTES = [
   '/dashboard', '/reports/sales', '/reports/bestsellers', '/reports/inventory', '/reports/payments', '/reports/customers',
-  '/reports/purchases', '/products', '/barcode-labels', '/inventory', '/categories', '/claim-inventory', '/online-orders',
+  '/reports/purchases', '/products', '/products/photos', '/barcode-labels', '/inventory', '/categories', '/claim-inventory', '/online-orders',
   '/quotations', '/customer-orders', '/online-shop-cards', '/orders', '/customers', '/debts', '/claims', '/shifts',
   '/purchase-orders', '/payables', '/supplier-returns', '/suppliers', '/finance', '/accounts', '/approvals', '/settings', '/users',
 ];

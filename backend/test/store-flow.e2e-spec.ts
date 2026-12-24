@@ -1157,6 +1157,36 @@ d('store flow (e2e)', () => {
       await http.get(`/api/product-images/${html.images[0].id}`).expect(404);
     });
 
+    it('photo editor: one photo is replaced by its edited copy in place; the other photos and the product stay', async () => {
+      const photo = (name: string, isCover: boolean) => ({ dataUrl: `data:image/png;base64,${PNG}`, name, isCover });
+      const p = (await api('post', '/products', A, { name: 'SYNC แต่งรูป', basePrice: 25, priceLevel1: 25, images: [photo('1.png', false), photo('2.png', true), photo('3.png', false)] }).expect(201)).body;
+      const bare = (await api('post', '/products', A, { name: 'SYNC ไม่มีรูป', basePrice: 1 }).expect(201)).body;
+      await pull();
+      // photo URLs of the ticked products, in the order asked; unknown ids left out
+      const list = (await api('post', '/products/photos', A, { ids: [bare.id, 'nope', p.id] }).expect(201)).body;
+      expect(list.map((r: any) => [r.id, r.images.map((i: any) => i.name)])).toEqual([[bare.id, []], [p.id, ['1.png', '2.png', '3.png']]]);
+      expect(list[1].images[1]).toMatchObject({ isCover: true, url: `/api/product-images/${p.images[1].id}` });
+      expect(list[1].images[1].dataUrl).toBeUndefined();
+      await api('post', '/products/photos', A, { ids: 'x' }).expect(400);
+
+      const old = p.images[1].id;
+      const edited = { dataUrl: `data:image/png;base64,${THUMB}`, thumbDataUrl: `data:image/png;base64,${THUMB}` };
+      await api('post', `/products/photos/${old}/replace`, A, { dataUrl: 'data:text/html;base64,PGgxPg==' }).expect(400);
+      await api('post', `/products/photos/${old}/replace`, A, {}).expect(400);
+      await api('post', `/products/photos/${old}/replace`, C, edited).expect(403);
+      const now = (await api('post', `/products/photos/${old}/replace`, A, edited).expect(201)).body;
+      expect(now.id).not.toBe(old); // a photo URL is cached for good
+      const after = (await api('get', `/products/${p.id}`, A).expect(200)).body;
+      expect(after.images.map((i: any) => [i.id, i.name, i.isCover])).toEqual([[p.images[0].id, '1.png', false], [now.id, '2.png', true], [p.images[2].id, '3.png', false]]);
+      expect(after.images[1]).toMatchObject(edited);
+      expect(Number(after.priceLevel1)).toBe(25);
+      await http.get(`/api/product-images/${old}`).expect(404);
+      expect(ids(await pull())).toContain(p.id); // the POS gets the new photo
+      // somebody else edited it first
+      await api('post', `/products/photos/${old}/replace`, A, edited).expect(404);
+      expect((await api('get', `/products/${p.id}`, A)).body.images).toHaveLength(3);
+    });
+
     it('saving the photo list by id keeps the photo data; new photos are added; an old-style list replaces', async () => {
       const before = (await api('get', `/products/${sk.x}`, A).expect(200)).body.images;
       expect(before).toHaveLength(1);

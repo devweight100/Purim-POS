@@ -3,8 +3,9 @@
 import { FormSection } from "./FormSection";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, Crown, ImagePlus, Info, Plus, Trash2, Upload } from "lucide-react";
+import { ChevronLeft, ChevronRight, Crown, Eraser, ImagePlus, Info, Plus, Trash2, Upload } from "lucide-react";
 import { MAX_PRODUCT_IMAGES, PRODUCT_IMAGES_VISIBLE, windowStartFor } from "@shared/product-images";
+import { PhotoEditDialog, type EditedPhotos } from "@/components/photo-edit/PhotoEditDialog";
 import { compressImage, generateId } from "../product-helpers";
 import { imageSrc, type ProductImageItem, type SetForm } from "../types";
 
@@ -24,6 +25,7 @@ export function ProductImagesSection({ images, setForm }: { images: ProductImage
   const imgInputRef = useRef<HTMLInputElement>(null);
   const [imgDragOver, setImgDragOver] = useState(false);
   const [start, setStart] = useState(0);
+  const [editing, setEditing] = useState(false);
 
   const full = images.length >= MAX_PRODUCT_IMAGES;
   const tileCount = tilesFor(images.length);
@@ -65,6 +67,15 @@ export function ProductImagesSection({ images, setForm }: { images: ProductImage
       return { ...prev, images: remaining };
     });
 
+  // an edited photo is a new upload in the same place (the server keeps the others by id)
+  const applyEdits = (edited: EditedPhotos) => {
+    setForm(prev => ({
+      ...prev,
+      images: prev.images.map(img => (edited[img.id] ? { id: img.id, name: img.name, isCover: img.isCover, ...edited[img.id] } : img)),
+    }));
+    setEditing(false);
+  };
+
   const arrow = "h-10 w-10 shrink-0 self-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm flex items-center justify-center hover:bg-slate-50 disabled:opacity-30 disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
   const tiles = Array.from({ length: PRODUCT_IMAGES_VISIBLE }, (_, k) => first + k);
 
@@ -76,15 +87,26 @@ export function ProductImagesSection({ images, setForm }: { images: ProductImage
             ? `รูปที่ ${first + 1}–${Math.min(first + PRODUCT_IMAGES_VISIBLE, images.length)} จาก ${images.length} · กดลูกศรเพื่อดูรูปอื่น`
             : `ใส่ได้สูงสุด ${MAX_PRODUCT_IMAGES} รูป (เช่น สินค้าหลายลาย)`}
         </p>
-        <button
-          type="button"
-          onClick={pickFiles}
-          disabled={full}
-          data-testid="product-images-add"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/5 px-3 text-sm font-semibold text-primary hover:bg-primary/10 disabled:opacity-40 disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          <Plus className="h-4 w-4" aria-hidden /> เพิ่มรูป
-        </button>
+        <div className="flex flex-wrap items-center gap-btn">
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            disabled={images.length === 0}
+            data-testid="product-images-edit"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <Eraser className="h-4 w-4" aria-hidden /> ปิดราคา / แต่งรูป
+          </button>
+          <button
+            type="button"
+            onClick={pickFiles}
+            disabled={full}
+            data-testid="product-images-add"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/5 px-3 text-sm font-semibold text-primary hover:bg-primary/10 disabled:opacity-40 disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <Plus className="h-4 w-4" aria-hidden /> เพิ่มรูป
+          </button>
+        </div>
       </div>
       {/* 3 frames at a time; ‹ › when there are more */}
       <div className="mb-3 flex items-stretch gap-btn">
@@ -168,6 +190,13 @@ export function ProductImagesSection({ images, setForm }: { images: ProductImage
         <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
         <p>ลากวางรูปที่นี่ได้เลย · รูปถูกบีบอัดและบันทึกลงฐานข้อมูลเมื่อกดบันทึกสินค้า</p>
       </div>
+      {editing && (
+        <PhotoEditDialog
+          photos={images.map((img, i) => ({ id: img.id, src: imageSrc(img) ?? "", thumb: img.thumbDataUrl || img.thumbUrl || imageSrc(img) || "", label: img.name || `รูปที่ ${i + 1}` }))}
+          onApply={applyEdits}
+          onClose={() => setEditing(false)}
+        />
+      )}
     </FormSection>
   );
 }

@@ -16,7 +16,8 @@ import { normalizeVariantOptions } from '../../../shared/src/variant-picks';
 import { LOOKUP_FILTERS, type LookupFilter, packChain, priceLevels, rankCandidates, searchTokens, stockLevel } from './product-lookup';
 import { addQty, assertQtyAllowed, decimalQtyAllowed, fromHund, hasMax2Decimals, MAX_QTY, qn, roundQty, toHund } from '../common/qty';
 import {
-  CHANGE_LOG_KEEP_MS, cleanThumb, cursorUsable, decodeCursor, decodeImageDataUrl, encodeCursor, toCatalogRow,
+  CHANGE_LOG_KEEP_MS, cleanThumb, cursorUsable, decodeCursor, decodeImageDataUrl, encodeCursor, MAX_PHOTO_DATA_URL,
+  productImageUrl, toCatalogRow,
   type CatalogProduct, type CatalogRow,
 } from './product-catalog';
 
@@ -946,6 +947,44 @@ export class ProductsService {
     // changed_at is written by the database clock (CURRENT_TIMESTAMP), so compare with it too
     void this.prisma.$executeRaw`DELETE FROM product_changes WHERE changed_at < CURRENT_TIMESTAMP - make_interval(days => ${keepDays}::int)`.catch(() => {
       this.lastChangeLogPrune = 0;
+    });
+  }
+
+  /** Products (in the order asked) with their photo URLs, for the photo editor; unknown ids are left out. */
+  async photosOf(ids: string[]) {
+    const rows = await this.prisma.product.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true, sku: true, images: { orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, isCover: true } } },
+    });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return Array.from(new Set(ids)).flatMap((id) => {
+      const p = byId.get(id);
+      return p ? [{ ...p, images: p.images.map((i) => ({ ...i, url: productImageUrl(i.id), thumbUrl: productImageUrl(i.id, 'thumb') })) }] : [];
+    });
+  }
+
+  /**
+   * Replace one photo by its edited copy. A photo row's data never changes (its URL is cached for good), so the copy
+   * is a new row with the old one's place, name and cover flag. Only that photo is touched: the product's other
+   * photos and fields stay as they are, whatever was saved meanwhile. 404 when the photo is already gone.
+   */
+  async replacePhoto(imageId: string, body: { dataUrl?: unknown; thumbDataUrl?: unknown }, actor?: ProductActor | null) {
+    const dataUrl = typeof body.dataUrl === 'string' && body.dataUrl.length <= MAX_PHOTO_DATA_URL ? body.dataUrl : null;
+    if (!dataUrl || !decodeImageDataUrl(dataUrl)) throw new BadRequestException('ไฟล์รูปไม่ถูกต้องหรือใหญ่เกินไป');
+    return businessTransaction(this.prisma, async (tx) => {
+      const old = await tx.productImage.findUnique({ where: { id: imageId }, select: { productId: true, name: true, isCover: true, sortOrder: true } });
+      // two editors on the same photo: only the first one still finds the row
+      if (!old || (await tx.productImage.deleteMany({ where: { id: imageId } })).count !== 1) {
+        throw new NotFoundException('รูปนี้ถูกลบหรือแก้ไขไปแล้ว กรุณาเปิดรูปใหม่อีกครั้ง');
+      }
+      const created = await tx.productImage.create({
+        data: { ...old, dataUrl, thumbDataUrl: cleanThumb(body.thumbDataUrl) },
+        select: { id: true, name: true, isCover: true, productId: true },
+      });
+      await tx.auditLog.create({
+        data: { userId: actor?.id ?? null, action: 'PRODUCT_PHOTO_EDIT', entity: 'Product', entityId: old.productId, details: { oldImageId: imageId, newImageId: created.id, userName: actor?.fullName || actor?.username || 'ระบบ' } },
+      });
+      return { ...created, url: productImageUrl(created.id), thumbUrl: productImageUrl(created.id, 'thumb') };
     });
   }
 

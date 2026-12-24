@@ -194,6 +194,10 @@ html[data-area='backoffice'] {
 .shop-root * {
   border-color: revert-layer;
 }
+/* Photo editor: its blue frames and chosen tool / picture must win over the rule above */
+.photo-editor * {
+  border-color: revert-layer;
+}
 /* Customer display iPad: its coloured borders (the logo's colours, owner 2026-12-20) must win over the rule above */
 .display-screen * {
   border-color: revert-layer;

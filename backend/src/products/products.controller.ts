@@ -222,6 +222,20 @@ export class ProductsController {
     return canViewCost(req?.user) ? r : { ...r, deleted: r.deleted.map((d) => ({ ...d, stockValue: undefined })) };
   }
 
+  /** Photos of the given products for the photo editor (docs/product-photo-edit.md): { ids } -> URLs, not data. */
+  @Post('photos')
+  @RequirePermissions('MANAGE_INVENTORY')
+  photosOf(@Body() body: { ids?: unknown }) {
+    return this.productsService.photosOf(idList(body?.ids));
+  }
+
+  /** Edited copy of one photo (price covered / cropped): takes the place, name and cover flag of the old one. */
+  @Post('photos/:imageId/replace')
+  @RequirePermissions('MANAGE_INVENTORY')
+  replacePhoto(@Param('imageId') imageId: string, @Body() body: { dataUrl?: unknown; thumbDataUrl?: unknown }, @Req() req?: any) {
+    return this.productsService.replacePhoto(imageId, body || {}, req?.user);
+  }
+
   /** ปิดการใช้งาน / เปิดใช้งาน: { ids, isActive }. */
   @Post('set-active')
   @RequirePermissions('MANAGE_INVENTORY')
