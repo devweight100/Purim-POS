@@ -457,6 +457,13 @@ export class OnlineShopAdminController {
     return this.home.saveKeywords(body, req.user);
   }
 
+  /** which categories / สินค้าใหม่ the home page shows (docs/online-shop-photos-home-visibility.md) */
+  @RequirePermissions('MANAGE_SETTINGS')
+  @Put('home/sections')
+  saveHomeSections(@Body() body: any, @Request() req: any) {
+    return this.home.saveHomeSections(body, req.user);
+  }
+
   @RequirePermissions('MANAGE_SETTINGS')
   @Post('home/banners')
   addBanner(@Body() body: any, @Request() req: any) {

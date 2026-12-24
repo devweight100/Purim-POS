@@ -130,7 +130,7 @@ export function ProductsHeader({ categories, suppliers, onImportFile, onSupplier
           onImported={onSupplierImported}
         />
 
-        <Button className="w-full bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer sm:w-auto" onClick={onAdd}>
+        <Button className="w-full bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer sm:w-auto" onClick={() => onAdd()}>
           <Plus className="w-4 h-4 mr-1.5" /> เพิ่มสินค้าใหม่
         </Button>
       </div>

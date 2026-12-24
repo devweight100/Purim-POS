@@ -21,7 +21,7 @@ the grid, ♥ and สั่งบ่อย, and `docs/online-shop-card-layout.md
 ## Pages
 | Address | What |
 |---|---|
-| `/shop` | **Home.** In order: notice, banner slider, search box with "ยอดนิยม:" words, link prompt for visitors who are not members, หมวดหมู่สินค้า (round picture + name + "N รายการ", sideways), สั่งบ่อย row (members who bought before), one row for each of the first 3 categories (newest 8, "ดูทั้งหมด"), then สินค้าใหม่ล่าสุด (2-column grid, 12 per page, loads more while scrolling plus a "ดูสินค้าเพิ่ม" button). |
+| `/shop` | **Home.** In order: notice, banner slider, search box with "ยอดนิยม:" words, link prompt for visitors who are not members, หมวดหมู่สินค้า (round picture + name + "N รายการ", sideways), สั่งบ่อย row (members who bought before), one row for each of the first 3 categories (newest 8, "ดูทั้งหมด"; since 2026-12-23 the owner may choose the categories and move or hide สินค้าใหม่, docs/online-shop-photos-home-visibility.md), then สินค้าใหม่ล่าสุด (2-column grid, 12 per page, loads more while scrolling plus a "ดูสินค้าเพิ่ม" button). |
 | `/shop/products` | **Product list.** Category chips (ทั้งหมด + every category, sideways; the chosen one scrolls into view), search box with ♥ โปรด and ↻ สั่งบ่อย toggles, "ทั้งหมด N รายการ" and a heading, the photo grid. State in the address: `?category=&view=&q=`. `?search=1` (the header's search button) puts the cursor in the search box. |
 | `/shop?product=<id>` | Opens that product's order sheet on the home page. Used by banners that lead to one product. |
 | `/shop?q=` / `?category=` / `?view=` | Old links from before the home page (bookmarks, LINE menus). They are replaced with `/shop/products?…`. |

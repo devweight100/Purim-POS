@@ -105,3 +105,7 @@ at 1366 / 1093 show the form top only (the native select was below the fold; 192
 - frontend: tsc OK, eslint 0 errors (94 warnings), vitest 402/402, `next build` OK.
 - Playwright full suite on a fresh DB: 157/157 (incl. new 46). After the last focus fix (PoItemsGrid, a cell is
   focused only once enabled) 23 + 46 + the screenshot run were re-run green.
+
+## New product from the grid (2026-12-24)
+The search popup and the header can create a product with the normal product window and put it in the row: see
+`docs/po-new-product.md`.

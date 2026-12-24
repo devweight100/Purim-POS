@@ -10,6 +10,7 @@ import { shop } from './shop-theme';
 import { ShopVariantPicker } from './ShopVariantPicker';
 import { ShopLineNoteField } from './ShopLineNoteField';
 import type { VariantPick } from '@shared/variant-picks';
+import { photoSrcSet } from '@/lib/shop/shop-photo';
 
 /**
  * The order sheet (docs/online-shop-home.md): opened by any product card, it rises from the bottom with the photo
@@ -102,7 +103,7 @@ function Sheet({ product }: { product: ShopProduct }) {
               aria-label={`ขยายรูป ${product.name}`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- thumbnails served by our API, no optimizer through the tunnel */}
-              <img src={product.imageUrl} alt="" className="h-full w-full object-contain" />
+              <img src={product.imageUrl} srcSet={photoSrcSet(product.imageUrl)} sizes="96px" alt="" className="h-full w-full object-contain" />
             </button>
           ) : (
             <NoPhoto className="h-24 w-24 shrink-0 rounded-2xl border border-slate-200" label={false} />

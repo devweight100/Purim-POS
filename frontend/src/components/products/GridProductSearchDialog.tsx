@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { Loader2, Search } from 'lucide-react';
+import { Loader2, PackagePlus, Search } from 'lucide-react';
 import { poUnitOptions } from '@shared/po-calc';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { searchProductPage } from '@/components/products/ProductSearchPicker';
@@ -35,7 +35,7 @@ const barcodeText = (p: GridSearchProduct) =>
  * Default (PO): every pack as a chip and the cost on the right. A sales grid passes `unitsOf` (the units it sells at
  * the customer's price level), `priceOf` (the selling price shown) and `blocked` (rows that cannot be sold).
  */
-export function GridProductSearchDialog<P extends GridSearchProduct>({ initialQuery, supplierId = null, supplierName, onPick, onClose, unitsOf, priceOf, blocked, hint }: {
+export function GridProductSearchDialog<P extends GridSearchProduct>({ initialQuery, supplierId = null, supplierName, onPick, onClose, unitsOf, priceOf, blocked, hint, onCreateNew }: {
   initialQuery: string;
   supplierId?: string | null;
   supplierName?: string | null;
@@ -48,6 +48,8 @@ export function GridProductSearchDialog<P extends GridSearchProduct>({ initialQu
   /** why a row cannot be picked (shown on the row), or null */
   blocked?: (p: P) => string | null;
   hint?: string;
+  /** PO grid: "เพิ่มสินค้าใหม่" (Alt+N) opens the product window with the typed text (docs/po-new-product.md) */
+  onCreateNew?: (query: string) => void;
 }) {
   const listId = useId();
   const [q, setQ] = useState(initialQuery);
@@ -109,6 +111,9 @@ export function GridProductSearchDialog<P extends GridSearchProduct>({ initialQu
     } else if (e.altKey && (e.key === 's' || e.key === 'S' || e.key === 'ห')) {
       e.preventDefault();
       toggleScope();
+    } else if (onCreateNew && e.altKey && (e.key === 'n' || e.key === 'N' || e.key === 'ื' || e.code === 'KeyN')) {
+      e.preventDefault();
+      onCreateNew(q);
     }
   };
 
@@ -165,6 +170,7 @@ export function GridProductSearchDialog<P extends GridSearchProduct>({ initialQu
           {q.trim() && !loading && rows.length === 0 && (
             <li className="px-3 py-6 text-center text-muted-foreground">
               ไม่พบสินค้า &quot;{q.trim()}&quot;{onlySupplier ? ' ของผู้จำหน่ายนี้ (Alt+S ค้นหาทั้งหมด)' : ''}
+              {onCreateNew && <span className="mt-1 block">ยังไม่มีในระบบ? กด &quot;เพิ่มสินค้าใหม่&quot; ด้านล่าง (Alt+N)</span>}
             </li>
           )}
           {rows.map((p, i) => {
@@ -222,6 +228,21 @@ export function GridProductSearchDialog<P extends GridSearchProduct>({ initialQu
             );
           })}
         </ul>
+        {onCreateNew && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 text-sub text-muted-foreground">ไม่เจอสินค้าที่ต้องการ? สร้างใหม่ได้เลย แล้วเลือกเพิ่มลงแถวนี้</span>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onCreateNew(q)}
+              data-testid="po-search-create"
+              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-primary bg-white px-3 text-sm font-medium text-primary hover:bg-primary/5"
+              title="เพิ่มสินค้าใหม่ (Alt+N)"
+            >
+              <PackagePlus className="h-4 w-4" /> เพิ่มสินค้าใหม่{q.trim() ? ` "${q.trim().slice(0, 30)}"` : ''} <span className="text-sub opacity-70">Alt+N</span>
+            </button>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

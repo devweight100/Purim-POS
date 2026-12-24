@@ -267,7 +267,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     await this.requireOpen();
     if (this.categoryCache && Date.now() - this.categoryCache.at < 60_000) return this.categoryCache.rows;
     const rows = await this.prisma.$queryRaw<{ id: string | null; name: string | null; count: number; image_id: string | null }[]>`
-      WITH ap AS (SELECT id, category_id, name FROM products WHERE is_active AND NOT is_service),
+      WITH ap AS (SELECT id, category_id, name FROM products WHERE is_active AND NOT is_service AND show_online),
       cnt AS (SELECT category_id, count(*)::int AS count FROM ap GROUP BY category_id),
       img AS (SELECT DISTINCT ON (ap.category_id) ap.category_id, i.id AS image_id
               FROM ap JOIN product_images i ON i.product_id = ap.id
@@ -299,7 +299,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     const withSku = normalizeShopCardLayout(c.cardLayout).showSku;
     const { page, limit, words, categoryId, view, sort } = parseShopCatalogQuery(query);
     const who = await this.levelOf(ctx.session);
-    const conds: Prisma.Sql[] = [Prisma.sql`p.is_active`, Prisma.sql`NOT p.is_service`];
+    const conds: Prisma.Sql[] = [Prisma.sql`p.is_active`, Prisma.sql`NOT p.is_service`, Prisma.sql`p.show_online`];
     for (const w of words) {
       const like = '%' + escLike(w) + '%';
       conds.push(Prisma.sql`(p.name ILIKE ${like} OR p.sku ILIKE ${like})`);
@@ -372,8 +372,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     await this.requireOpen();
     const customerId = this.requireMember(ctx, await this.levelOf(ctx.session));
     const id = typeof productId === 'string' ? productId.slice(0, 64) : '';
-    const product = id ? await this.prisma.product.findUnique({ where: { id }, select: { isActive: true, isService: true } }) : null;
-    if (!product?.isActive || product.isService) throw new NotFoundException('ไม่พบสินค้านี้ในร้านออนไลน์');
+    const product = id ? await this.prisma.product.findUnique({ where: { id }, select: { isActive: true, isService: true, showOnline: true } }) : null;
+    if (!product?.isActive || product.isService || !product.showOnline) throw new NotFoundException('ไม่พบสินค้านี้ในร้านออนไลน์');
     const count = await this.prisma.customerFavoriteProduct.count({ where: { customerId } });
     if (count >= SHOP_CATALOG_LIMITS.maxFavorites && !(await this.prisma.customerFavoriteProduct.findUnique({ where: { customerId_productId: { customerId, productId: id } } }))) {
       throw new BadRequestException(`เก็บสินค้าโปรดได้สูงสุด ${SHOP_CATALOG_LIMITS.maxFavorites} รายการ`);
@@ -407,7 +407,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       ? await this.prisma.$queryRaw<any[]>`
       SELECT p.id, p.name, p.sku, p.unit, p.category_id, p.base_price::text, p.price_level_1::text, p.price_level_2::text, p.price_level_3::text,
              p.price_level_4::text, p.price_level_5::text, p.is_bundle, NULL::int AS bought
-      FROM products p WHERE p.id = ${id} AND p.is_active AND NOT p.is_service`
+      FROM products p WHERE p.id = ${id} AND p.is_active AND NOT p.is_service AND p.show_online`
       : [];
     if (!rows.length) throw new NotFoundException('ไม่พบสินค้านี้ในร้านออนไลน์');
     const [item] = await this.decorate(rows, who.level, who.customerId, normalizeShopCardLayout(c.cardLayout).showSku);
@@ -419,8 +419,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     this.hit(ctx);
     await this.requireOpen();
     const id = typeof productId === 'string' ? productId.slice(0, 64) : '';
-    const product = id ? await this.prisma.product.findUnique({ where: { id }, select: { isActive: true, isService: true } }) : null;
-    if (!product?.isActive || product.isService) throw new NotFoundException('ไม่พบสินค้านี้ในร้านออนไลน์');
+    const product = id ? await this.prisma.product.findUnique({ where: { id }, select: { isActive: true, isService: true, showOnline: true } }) : null;
+    if (!product?.isActive || product.isService || !product.showOnline) throw new NotFoundException('ไม่พบสินค้านี้ในร้านออนไลน์');
     const rows = await this.prisma.productImage.findMany({
       where: { productId: id },
       select: { id: true },
@@ -498,8 +498,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   async image(ctx: PublicCtx, id: string, size?: string) {
     this.hitPicture(ctx);
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-    const owner = await this.prisma.productImage.findUnique({ where: { id }, select: { product: { select: { isActive: true, isService: true } } } });
-    if (!owner?.product.isActive || owner.product.isService) return null;
+    const owner = await this.prisma.productImage.findUnique({ where: { id }, select: { product: { select: { isActive: true, isService: true, showOnline: true } } } });
+    if (!owner?.product.isActive || owner.product.isService || !owner.product.showOnline) return null;
     // the grid shows the small thumbnail; the zoom viewer asks for the full photo
     return this.products.getImage(id, size === 'full' ? 'full' : 'thumb');
   }
@@ -507,7 +507,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   // ───────────────────────── customer orders ─────────────────────────
 
   /** Price every requested line on the server (client prices are never used). */
-  private async priceLines(db: Prisma.TransactionClient | PrismaService, raw: unknown, level: PriceLevel, opts: { requireStock: boolean; maxLines?: number }) {
+  private async priceLines(db: Prisma.TransactionClient | PrismaService, raw: unknown, level: PriceLevel, opts: { requireStock: boolean; maxLines?: number; staff?: boolean }) {
     if (!Array.isArray(raw) || raw.length === 0) throw new BadRequestException('ตะกร้าว่าง');
     const maxLines = opts.maxLines ?? ONLINE_LIMITS.maxLines;
     if (raw.length > maxLines) throw new BadRequestException(`สั่งได้ไม่เกิน ${maxLines} รายการต่อครั้ง`);
@@ -531,7 +531,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     const ids = [...new Set(wanted.map((w) => w.productId))];
     const rows = await db.$queryRaw<any[]>`
       SELECT p.id, p.name, p.unit, p.base_price::text, p.price_level_1::text, p.price_level_2::text, p.price_level_3::text,
-             p.price_level_4::text, p.price_level_5::text, p.is_bundle, p.is_active, p.is_service,
+             p.price_level_4::text, p.price_level_5::text, p.is_bundle, p.is_active, p.is_service, p.show_online,
              COALESCE(p.variant_options, ARRAY[]::text[]) AS variant_options
       FROM products p WHERE p.id = ANY(${ids}::text[])`;
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -540,7 +540,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     const merged = new Map<string, { productId: string; productName: string; unitId: string | null; unitName: string; factor: number; quantity: number; unitPrice: number; picks: unknown[]; options: string[]; notes: string[] }>();
     for (const w of wanted) {
       const p = byId.get(w.productId);
-      if (!p || !p.is_active || p.is_service) throw new BadRequestException('มีสินค้าที่ร้านไม่ได้ขายแล้ว กรุณาลบออกจากตะกร้า');
+      // a product the owner took off the LINE shop can no longer be ordered there; staff editing an order still can
+      if (!p || !p.is_active || p.is_service || (!opts.staff && !p.show_online)) throw new BadRequestException('มีสินค้าที่ร้านไม่ได้ขายแล้ว กรุณาลบออกจากตะกร้า');
       const units = shopUnits(
         { basePrice: p.base_price, priceLevel1: p.price_level_1, priceLevel2: p.price_level_2, priceLevel3: p.price_level_3, priceLevel4: p.price_level_4, priceLevel5: p.price_level_5, unit: p.unit },
         packs.filter((u) => u.productId === p.id).map((u) => ({ id: u.id, name: u.name, qtyPerPrev: u.qtyPerPrev, priceLevel1: u.priceLevel1, priceLevel2: u.priceLevel2, priceLevel3: u.priceLevel3, priceLevel4: u.priceLevel4, priceLevel5: u.priceLevel5 })),
@@ -908,7 +909,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
    * products (same rules as the shop). Stock is not checked (staff may sell to order).
    */
   async staffLines(db: Prisma.TransactionClient | PrismaService, raw: unknown, level: PriceLevel) {
-    const priced = await this.priceLines(db, raw, level, { requireStock: false, maxLines: STAFF_MAX_LINES });
+    const priced = await this.priceLines(db, raw, level, { requireStock: false, maxLines: STAFF_MAX_LINES, staff: true });
     const typed = new Map<string, number>();
     const discounts = new Map<string, { type: unknown; value: unknown }>();
     for (const it of Array.isArray(raw) ? raw : []) {
@@ -1651,7 +1652,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
    */
   async cardLayoutSample(query: any) {
     const { words } = parseShopCatalogQuery({ q: query?.q });
-    const conds: Prisma.Sql[] = [Prisma.sql`p.is_active`, Prisma.sql`NOT p.is_service`];
+    const conds: Prisma.Sql[] = [Prisma.sql`p.is_active`, Prisma.sql`NOT p.is_service`, Prisma.sql`p.show_online`];
     for (const w of words) {
       const like = '%' + escLike(w) + '%';
       conds.push(Prisma.sql`(p.name ILIKE ${like} OR p.sku ILIKE ${like})`);

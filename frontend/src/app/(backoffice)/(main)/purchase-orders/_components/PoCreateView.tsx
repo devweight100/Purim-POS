@@ -10,7 +10,9 @@ import { calculatePurchaseBill, normVatType, poUnitOptions, unitFactorOf, type P
 import { apiFetch } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { ChevronLeft, ChevronDown, Package, Save } from 'lucide-react';
+import { ChevronLeft, ChevronDown, Package, PackagePlus, Save } from 'lucide-react';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/lib/store/auth-store';
 import { toast } from 'sonner';
 import { addQty } from '@/lib/qty';
 import {
@@ -97,6 +99,9 @@ export function PoCreateView({
   const [docNameMode, setDocNameMode] = useState<DocNameMode>(() => (editingPo ? normDocNameMode(editingPo.docNameMode) : defaultSupplierDocNameMode()));
   const [isSupplierCatalogOpen, setIsSupplierCatalogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  // "สินค้าใหม่" in the header (docs/po-new-product.md): bumped to ask the grid to open the product window
+  const [newProductSignal, setNewProductSignal] = useState(0);
+  const canCreateProduct = hasPermission(useAuthStore((st) => st.user), 'MANAGE_INVENTORY');
   const gridWrap = useRef<HTMLDivElement>(null);
 
   // the grid's first code cell once it is shown, unless the user is already somewhere (never steals the focus)
@@ -211,7 +216,8 @@ export function PoCreateView({
     const onKey = (e: KeyboardEvent) => {
       if (createStep !== 'items' || !e.ctrlKey || e.altKey) return;
       if (e.key === 'Enter' || e.key === 's' || e.key === 'S' || e.code === 'KeyS') {
-        if (document.querySelector('[data-testid="po-search-dialog"]')) return;
+        // the search popup / the product window own the keyboard (Ctrl+Enter saves the product there)
+        if (document.querySelector('[data-testid="po-search-dialog"], [data-testid="product-form-dialog"]')) return;
         e.preventDefault();
         void saveRef.current?.();
       }
@@ -257,6 +263,11 @@ export function PoCreateView({
               <Button variant="outline" size="sm" onClick={() => setIsSupplierCatalogOpen(true)} title="ดูสินค้าจากผู้จำหน่ายทั้งหมด" aria-label="ดูสินค้าจากผู้จำหน่ายทั้งหมด">
                 <Package /> <span className="hidden xl:inline">สินค้าผู้จำหน่าย</span>
               </Button>
+              {canCreateProduct && (
+                <Button variant="outline" size="sm" onClick={() => setNewProductSignal((n) => n + 1)} title="เพิ่มสินค้าใหม่ในระบบ แล้วเลือกเพิ่มลงตาราง" aria-label="เพิ่มสินค้าใหม่" data-testid="po-new-product">
+                  <PackagePlus /> <span className="hidden xl:inline">สินค้าใหม่</span>
+                </Button>
+              )}
               <Button variant="ghost" size="sm" onClick={onCancel}>
                 {editingPo ? 'ยกเลิกการแก้ไข' : 'ยกเลิก'}
               </Button>
@@ -304,6 +315,7 @@ export function PoCreateView({
               defaultVat={vatOf(vatMode)}
               allowDecimalQty={allowDecimalQty}
               docNameMode={docNameMode}
+              newProductSignal={newProductSignal}
             />
           </div>
 

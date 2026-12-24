@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { bannerHref } from '@shared/shop-home';
+import { bannerHref, homeCategoryRows, normalizeHomeSections } from '@shared/shop-home';
 import { shopCatalogRequest } from '@shared/shop-catalog';
 import { shopFetch, type ShopBanner, type ShopCategory, type ShopProduct, type ShopProductPage } from '@/lib/shop/shop-api';
 import { useShopSession } from '@/lib/shop/shop-store';
@@ -14,8 +14,7 @@ import { LinkPrompt } from './ShopCatalog';
 import { btn, ShopIcons } from './ShopShell';
 import { shop } from './shop-theme';
 
-/** category rows on the home page, products per row, newest products per page (keeps the first open light) */
-const CATEGORY_ROWS = 3;
+/** products per row, newest products per page (keeps the first open light); which rows: the owner's home sections */
 const ROW_SIZE = 8;
 const NEW_PAGE = 12;
 
@@ -38,7 +37,8 @@ function Home() {
   useProductLink();
   useOldListLink();
 
-  const rows = (cats ?? []).filter((c) => c.count > 0).slice(0, CATEGORY_ROWS);
+  const sections = normalizeHomeSections(config?.homeSections ?? null);
+  const rows = homeCategoryRows(sections, cats ?? []);
   return (
     <div className="space-y-6" data-testid="shop-home">
       {config?.notice && <p className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-lg font-semibold text-amber-950">{config.notice}</p>}
@@ -65,11 +65,14 @@ function Home() {
         </p>
       )}
       {cats && cats.length > 0 && <CategoryStrip cats={cats} />}
+      {sections.newest === 'top' && (
+        <ProductRow key={`nt-${level}`} title="สินค้าใหม่ล่าสุด" href="/shop/products" request={shopCatalogRequest({ q: '', category: '', view: 'all' }, 1, ROW_SIZE, 'new')} testId="shop-newest-row" />
+      )}
       <FrequentRow key={`f-${level}`} />
       {rows.map((c) => (
         <ProductRow key={`${c.id}-${level}`} title={c.name} href={`/shop/products?category=${encodeURIComponent(c.id)}`} request={shopCatalogRequest({ q: '', category: c.id, view: 'all' }, 1, ROW_SIZE, 'new')} testId="shop-category-row" />
       ))}
-      <NewestGrid key={`n-${level}`} />
+      {sections.newest === 'bottom' && <NewestGrid key={`n-${level}`} />}
       {linkPrompt && <LinkPrompt pending={me?.linkRequest?.status === 'PENDING'} />}
     </div>
   );

@@ -11,6 +11,9 @@ import { formatQty } from '@/lib/qty';
 import { searchProductPage } from '@/components/products/ProductSearchPicker';
 import { PoLineName } from './PoLineName';
 import { GridProductSearchDialog } from '@/components/products/GridProductSearchDialog';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/lib/store/auth-store';
+import { PoNewProductDialog, type PoNewProductRequest } from './PoNewProductDialog';
 import {
   exactCodeUnit, rowError, rowUnits, stepCell, unitIndex, withTrailingBlank,
   type GridCol, type PoGridProduct, type PoGridRow,
@@ -30,6 +33,8 @@ interface Props {
   defaultVat: PoVatType;
   allowDecimalQty: boolean;
   docNameMode: DocNameMode;
+  /** bumped by the header's "สินค้าใหม่" button: opens the product window for the empty row at the bottom */
+  newProductSignal?: number;
 }
 
 const cellCls =
@@ -43,11 +48,14 @@ const errCls = ' border-rose-400 bg-rose-50/60';
  * pack barcode picks the product (a pack barcode also its unit), anything else opens the search popup with that
  * text, like Enter in the name cell. Enter never saves the PO.
  */
-export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, editingPoId, showVat, defaultVat, allowDecimalQty, docNameMode }: Props) {
+export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, editingPoId, showVat, defaultVat, allowDecimalQty, docNameMode, newProductSignal = 0 }: Props) {
   const cells = useRef(new Map<string, HTMLElement>());
   const pendingFocus = useRef<{ key: string; col: GridCol } | null>(null);
   const [search, setSearch] = useState<{ rowKey: string; col: GridCol; q: string } | null>(null);
   const [errors, setErrors] = useState<Record<string, GridCol | undefined>>({});
+  // "เพิ่มสินค้าใหม่" (docs/po-new-product.md): who may create products (same as the products page)
+  const canCreateProduct = hasPermission(useAuthStore((st) => st.user), 'MANAGE_INVENTORY');
+  const [newProduct, setNewProduct] = useState<PoNewProductRequest | null>(null);
   const busy = useRef(false);
   const priceCache = useRef(new Map<string, Promise<LastPrices>>());
   const rowsRef = useRef(rows);
@@ -221,6 +229,15 @@ export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, ed
   rows.forEach((r, i) => { if (r.product) { const k = `${r.product.id}|${r.unitFactor}`; if (!seen.has(k)) seen.set(k, i); } });
 
   const searchRow = search ? rows.find((r) => r.key === search.rowKey) : null;
+
+  // the header's "สินค้าใหม่": the empty row at the bottom
+  const lastSignal = useRef(newProductSignal);
+  useEffect(() => {
+    if (newProductSignal === lastSignal.current) return;
+    lastSignal.current = newProductSignal;
+    const blank = rowsRef.current[rowsRef.current.length - 1];
+    if (blank && canCreateProduct) setNewProduct({ rowKey: blank.key, query: '' });
+  }, [newProductSignal, canCreateProduct]);
 
   return (
     <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-slate-200 bg-white" data-testid="po-grid">
@@ -429,6 +446,30 @@ export function PoItemsGrid({ rows, setRows, lines, supplierId, supplierName, ed
             const { rowKey, col } = search;
             setSearch(null);
             focusLater(rowKey, col);
+          }}
+          onCreateNew={canCreateProduct ? (q) => {
+            const { rowKey } = search;
+            setSearch(null);
+            setNewProduct({ rowKey, query: q });
+          } : undefined}
+        />
+      )}
+      {canCreateProduct && (
+        <PoNewProductDialog
+          request={newProduct}
+          supplierId={supplierId}
+          onClose={(req) => {
+            setNewProduct(null);
+            // after the closing window has put the focus back where it was opened from (e.g. the header button)
+            setTimeout(() => focusLater(req.rowKey, 'code'), 250);
+          }}
+          onAdd={(req, p) => {
+            setNewProduct(null);
+            // the row may have been filled meanwhile: then the empty row at the bottom
+            const row = rowsRef.current.find((r) => r.key === req.rowKey && !r.product) || rowsRef.current[rowsRef.current.length - 1];
+            choose(row.key, p, null);
+            toast.success(`เพิ่ม "${p.name}" ลงตารางแล้ว`);
+            setTimeout(() => focusLater(row.key, 'qty'), 250);
           }}
         />
       )}

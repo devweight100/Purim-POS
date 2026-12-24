@@ -200,6 +200,11 @@ export class CreateProductDto {
   @IsOptional()
   isActive?: boolean;
 
+  /** shown in the LINE shop (default true; docs/online-shop-photos-home-visibility.md) */
+  @IsBoolean()
+  @IsOptional()
+  showOnline?: boolean;
+
   /**
    * Stock in the base unit, from the product form (docs/product-form-bank-logos.md): on create the opening stock
    * (an opening stock movement), on update the new count (an adjustment movement through InventoryService, reason

@@ -81,6 +81,21 @@ export function ProductDetailsSection({ form, updateForm, categories, onCreateCa
           <Input id="product-form-manufacturer" maxLength={NAME_LIMITS.manufacturerName} value={form.manufacturerName} onChange={e => updateForm("manufacturerName", e.target.value)} placeholder="เช่น ชื่อบนกล่อง / ชื่อจากโรงงาน" className="border-slate-300" />
           <p className="text-[11px] text-slate-500">ค้นหาด้วยชื่อนี้ได้ทุกหน้า · เลือกพิมพ์ชื่อนี้บนใบสั่งซื้อ / ใบคืนสินค้าถึงผู้ขายได้</p>
         </div>
+        {/* owner 2026-12-23: per product, shown in the LINE shop or not (docs/online-shop-photos-home-visibility.md) */}
+        <label className="sm:col-span-2 flex min-w-0 items-start gap-3 rounded-xl border border-slate-200 p-3 cursor-pointer hover:bg-slate-50" data-testid="product-show-online">
+          <input
+            type="checkbox"
+            checked={form.showOnline}
+            onChange={(e) => updateForm("showOnline", e.target.checked)}
+            className="mt-0.5 h-5 w-5 shrink-0 accent-sky-600"
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-slate-700">แสดงในหน้าเว็บขาย LINE</span>
+            <span className="block text-[11px] text-slate-500">
+              {form.showOnline ? "ลูกค้าเห็นและสั่งสินค้านี้ในร้านออนไลน์ได้" : "ซ่อนจากร้านออนไลน์ · ยังขายหน้าร้าน (POS) ได้ตามปกติ"}
+            </span>
+          </span>
+        </label>
         <div className="space-y-1.5 sm:col-span-2 pt-3 border-t border-slate-100">
           <label className="text-sm font-bold text-slate-700 block">ประเภทสินค้า</label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

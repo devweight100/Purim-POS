@@ -74,3 +74,59 @@ export function bannerHref(link: BannerLink): string | null {
       return null;
   }
 }
+
+/**
+ * What the shop home page shows under the category strip (owner 2026-12-23 "สามารถจัดเองได้ไหมว่า ในหน้าแรกจะให้โชว์
+ * สินค้าหมวดหมู่ไหน หรือสินค้าเข้าใหม่", docs/online-shop-photos-home-visibility.md):
+ * - `categories`: 'auto' = the first 3 categories that have products (the page before this setting); otherwise the
+ *   owner's categories in order, one sideways row each (newest 8 + "ดูทั้งหมด"); [] = no category rows.
+ * - `newest`: สินค้าใหม่ล่าสุด as the long grid at the bottom (default), as a sideways row at the top, or not shown.
+ * Saved as `online_shop_config.home_sections`; null = the default (the page looks exactly as before).
+ */
+export const HOME_NEWEST_PLACES = ['bottom', 'top', 'off'] as const;
+export type HomeNewestPlace = (typeof HOME_NEWEST_PLACES)[number];
+
+export const HOME_NEWEST_LABEL: Record<HomeNewestPlace, string> = {
+  bottom: 'ท้ายหน้า (ตารางยาว เลื่อนดูต่อได้)',
+  top: 'บนสุด (แถวเลื่อนข้าง 8 ชิ้นล่าสุด)',
+  off: 'ไม่แสดง',
+};
+
+export interface ShopHomeSections {
+  categories: 'auto' | string[];
+  newest: HomeNewestPlace;
+}
+
+export const HOME_SECTION_LIMITS = { maxCategoryRows: 8, autoCategoryRows: 3 } as const;
+
+export const DEFAULT_HOME_SECTIONS: ShopHomeSections = { categories: 'auto', newest: 'bottom' };
+
+/** Saved / sent sections, cleaned: unknown values = default, category ids trimmed, de-duplicated and capped. */
+export function normalizeHomeSections(raw: unknown): ShopHomeSections {
+  const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const newest = (HOME_NEWEST_PLACES as readonly string[]).includes(r.newest as string) ? (r.newest as HomeNewestPlace) : DEFAULT_HOME_SECTIONS.newest;
+  let categories: ShopHomeSections['categories'] = 'auto';
+  if (Array.isArray(r.categories)) {
+    const seen = new Set<string>();
+    categories = [];
+    for (const v of r.categories) {
+      const id = typeof v === 'string' ? v.trim().slice(0, 64) : '';
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      categories.push(id);
+      if (categories.length >= HOME_SECTION_LIMITS.maxCategoryRows) break;
+    }
+  }
+  return { categories, newest };
+}
+
+/**
+ * The category rows the home page draws, from the shop's categories (in their menu order, with product counts):
+ * 'auto' = the first 3 with products; a chosen list = those still in the shop with products, in the owner's order.
+ */
+export function homeCategoryRows<C extends { id: string; count: number }>(sections: ShopHomeSections, cats: C[]): C[] {
+  const withProducts = cats.filter((c) => c.count > 0);
+  if (sections.categories === 'auto') return withProducts.slice(0, HOME_SECTION_LIMITS.autoCategoryRows);
+  const byId = new Map(withProducts.map((c) => [c.id, c]));
+  return sections.categories.map((id) => byId.get(id)).filter((c): c is C => !!c);
+}
