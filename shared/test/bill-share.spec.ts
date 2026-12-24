@@ -1,5 +1,5 @@
 /** Bill picture payment details (shared/src/bill-share.ts). Runs under backend jest and frontend vitest. */
-import { billQrKind, billShareText, closedBillDue, isBillShareMethod } from '../src/bill-share';
+import { billForwardText, billImagePages, billQrKind, billShareText, closedBillDue, isBillShareMethod } from '../src/bill-share';
 
 const kbank = { bankName: 'ธนาคารกสิกรไทย', accountNumber: '123-4-56789-0', accountName: 'บจก. ปุริม' };
 
@@ -27,6 +27,23 @@ describe('bill-share', () => {
     expect(closedBillDue({ totalAmount: 240, debt: { remainingAmount: 0 } })).toEqual({ due: 0, paid: 240 });
   });
 
+  it('pictures: 12 lines each, numbered on', () => {
+    const n = (k: number) => Array.from({ length: k }, (_, i) => i + 1);
+    expect(billImagePages(n(1)).map((p) => p.lines.length)).toEqual([1]);
+    expect(billImagePages(n(12)).map((p) => p.lines.length)).toEqual([12]);
+    expect(billImagePages(n(13)).map((p) => [p.from, p.lines.length])).toEqual([[1, 12], [13, 1]]);
+    expect(billImagePages(n(30)).flatMap((p) => p.lines)).toEqual(n(30));
+    expect(billImagePages([])).toEqual([]);
+  });
+
+  it('shop group: whose bill; the text for a walk-in has no name', () => {
+    expect(billForwardText({ customerName: 'สมชาย', phone: '0812345678', orderNumber: 'IN1', sentBy: 'แคชเชียร์' })).toBe(
+      'บิลรอส่งต่อให้ลูกค้า\nลูกค้า: สมชาย 0812345678\nบิลเลขที่ IN1\nส่งจากหน้าขายโดย แคชเชียร์\nส่งต่อข้อความและรูปด้านล่างนี้ให้ลูกค้าได้เลย',
+    );
+    expect(billForwardText({})).toContain('ลูกค้า: ลูกค้าทั่วไป\nส่งต่อ');
+    expect(billShareText({ storeName: 'ร้านปุริม', method: 'PAID' })).toMatch(/^รายการสินค้าในบิล จากร้านปุริม\n/);
+  });
+
   it('LINE text', () => {
     const base = { customerName: 'สมชาย', storeName: 'ร้านปุริม' };
     expect(billShareText(base)).toBe('รายการสินค้าในบิลของคุณสมชาย จากร้านปุริม');
@@ -37,7 +54,7 @@ describe('bill-share', () => {
     expect(t).toContain('ยอดที่ต้องชำระ ฿99.00');
     expect(t).toContain('ธนาคารกสิกรไทย\nเลขที่บัญชี 123-4-56789-0\nชื่อบัญชี บจก. ปุริม');
     expect(t).toContain('ล็อกยอด ฿99.00');
-    expect(billShareText({ ...base, method: 'TRANSFER', amount: 99, bank: kbank, qr: 'image' })).toContain('สแกน QR ในรูปถัดไป แล้วใส่ยอดตามบิล');
+    expect(billShareText({ ...base, method: 'TRANSFER', amount: 99, bank: kbank, qr: 'image' })).toContain('สแกน QR ในรูปสุดท้าย แล้วใส่ยอดตามบิล');
     expect(billShareText({ ...base, method: 'TRANSFER', amount: 99, bank: kbank, qr: 'none' })).not.toContain('QR');
     const credit = billShareText({ ...base, orderNumber: 'IN2612-0002', closed: true, method: 'COD', amount: 200.5, paidSoFar: 159.5 });
     expect(credit).toContain('บิลเลขที่ IN2612-0002\nยอดค้างชำระ ฿200.50 (ชำระแล้ว ฿159.50)');

@@ -8,7 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Ban, CreditCard, User, Printer, FileText, Edit3, RotateCcw, History, ClipboardList, Image as ImageIcon, MessageCircle } from "lucide-react";
+import { Ban, CreditCard, User, Printer, FileText, Edit3, RotateCcw, History, ClipboardList, Image as ImageIcon, MessageCircle, Store } from "lucide-react";
 import { startOrderBillShare, type ShareableOrder } from "@/lib/pos/bill-image-actions";
 import { printOrderPickingSlip } from "@/lib/pos/picking";
 import { usePosLevels } from "@/lib/pos/pos-add";
@@ -260,6 +260,17 @@ export function OrderDetailDialog({
                     >
                       <MessageCircle className="w-3.5 h-3.5 mr-1" />
                       ส่ง LINE
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-testid="order-detail-bill-shop"
+                      onClick={() => startOrderBillShare('shop', currentOrder as ShareableOrder)}
+                      title="ส่งรูปบิลเข้ากลุ่ม LINE ของร้าน แล้วส่งต่อให้ลูกค้า"
+                      className="border-[#06C755] text-emerald-800 hover:bg-emerald-50"
+                    >
+                      <Store className="w-3.5 h-3.5 mr-1" />
+                      ไลน์ร้าน
                     </Button>
 
                     <Button

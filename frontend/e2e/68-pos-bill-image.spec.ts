@@ -18,12 +18,15 @@ import { buildPromptPayPayload } from '../../shared/src/promptpay';
  * - "ปุ่มส่ง LINE": the picture goes to the LINE accounts linked to the bill's member (mocked LINE API);
  * - "เด้งหน้าต่างให้เลือกวิธีชำระเงิน": cash on delivery / transfer (account + PromptPay QR with the amount locked, the
  *   account's own QR picture, or the number only); closed bills too: paid = stamped, credit = what is still owed.
+ * Owner 2026-12-25: at most 12 lines per picture, the total + QR ALWAYS their own last picture; "ไลน์ร้าน" sends any
+ * bill to the shop's LINE group.
  * Both POS layouts, the owner's 3 window sizes.
  */
 test.describe.configure({ mode: 'serial' });
 
 const TAG = Date.now().toString(36).slice(-5);
 const P = [1, 2, 3].map((i) => ({ name: `สินค้ารูปบิล ${i}-${TAG}`, barcode: `88593${TAG.replace(/\D/g, '').padEnd(5, '0').slice(0, 5)}${i}`, price: 25 * i }));
+const LONG: string[] = [];
 const M = { name: `สมาชิกรูปบิล ${TAG}`, phone: `08${String(Date.now()).slice(-8)}` };
 const LINE_USER = 'U' + '7a'.repeat(16);
 const pushes: { to: string; messages: { type: string; text?: string; originalContentUrl?: string; previewImageUrl?: string }[] }[] = [];
@@ -31,7 +34,9 @@ let lineMock: http.Server;
 let A = '';
 let memberId = '';
 const PP = { bankName: 'ธนาคารกสิกรไทย', accountName: `ร้านพร้อมเพย์ ${TAG}`, accountNumber: `701-${String(Date.now()).slice(-7)}`, promptpayType: 'MOBILE', promptpayId: '0899999999' };
+const GROUP = 'C' + '6b'.repeat(16);
 const PLAIN = { bankName: 'ธนาคารไทยพาณิชย์', accountName: `ร้านเลขบัญชี ${TAG}`, accountNumber: `702-${String(Date.now()).slice(-7)}` };
+let groupBefore: string | null = null;
 let before: { publicBaseUrl: string | null; hasMessagingToken: boolean } = { publicBaseUrl: null, hasMessagingToken: false };
 
 const db = () => {
@@ -39,6 +44,15 @@ const db = () => {
   const { PrismaClient } = req('@prisma/client');
   return new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
 };
+
+async function setGroup(staffGroupId: string | null) {
+  const prisma = db();
+  try {
+    await prisma.onlineShopConfig.update({ where: { id: 1 }, data: { staffGroupId } });
+  } finally {
+    await prisma.$disconnect();
+  }
+}
 
 test.beforeAll(async () => {
   A = await apiLogin(ADMIN);
@@ -51,6 +65,13 @@ test.beforeAll(async () => {
   await api('POST', '/bank-accounts', A, PP);
   await api('POST', '/bank-accounts', A, PLAIN);
   before = await api('GET', '/online-shop/config', A);
+  const prisma = db();
+  try {
+    await prisma.lineGroup.upsert({ where: { groupId: GROUP }, create: { groupId: GROUP, name: 'หน้าร้านทดสอบ' }, update: { leftAt: null } });
+    groupBefore = (await prisma.onlineShopConfig.findUnique({ where: { id: 1 }, select: { staffGroupId: true } }))?.staffGroupId ?? null;
+  } finally {
+    await prisma.$disconnect();
+  }
   await api('PUT', '/online-shop/config', A, { messagingToken: 'tok-' + 'e'.repeat(40), publicBaseUrl: 'https://shop.example.com' });
 
   lineMock = http.createServer((req, res) => {
@@ -73,6 +94,9 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await new Promise((r) => lineMock?.close(r));
+  await setGroup(groupBefore);
+  const prisma = db();
+  await prisma.lineGroup.deleteMany({ where: { groupId: GROUP } }).finally(() => prisma.$disconnect());
   await api('PUT', '/online-shop/config', A, { publicBaseUrl: before.publicBaseUrl || '', ...(before.hasMessagingToken ? {} : { messagingToken: '' }) }).catch(() => undefined);
 });
 
@@ -129,7 +153,7 @@ test('list layout: one hold-bill button, no refresh button; F5 still refreshes; 
     await page.waitForTimeout(200);
     expect(await horizontalOverflow(page), `${size.width}x${size.height}`).toEqual([]);
     expect(await spacingIssues(page, '[data-testid="pos-list-action-bar"]'), `${size.width}x${size.height}`).toEqual([]);
-    for (const id of ['pos-held-btn', 'pos-bill-image-copy', 'pos-bill-image-line']) await expect(page.getByTestId(id), `${id} ${size.width}`).toBeInViewport();
+    for (const id of ['pos-held-btn', 'pos-bill-image-copy', 'pos-bill-image-line', 'pos-bill-image-shop']) await expect(page.getByTestId(id), `${id} ${size.width}`).toBeInViewport();
   }
   await page.setViewportSize(SIZES[0]);
 
@@ -224,27 +248,55 @@ test('รูปบิล: payment dialog first; the bill (with how to pay, QR in
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toBeHidden();
 
-  // 2. cash on delivery (secure page: the browser clipboard): no QR in the picture
+  // 2. cash on delivery (secure page: the browser clipboard): picture 1 = the lines is copied at once, Enter copies
+  //    picture 2 = the total, Enter again closes
+  const pagesDlg = page.getByTestId('bill-pages-dialog');
+  const next = page.getByTestId('bill-pages-next');
   await copy.click();
   await choose(page, 'COD');
-  await expect(toast(page, 'คัดลอกรูปบิลแล้ว')).toBeVisible();
-  const cod = await readPng();
-  const meta = await sharp(cod).metadata();
+  await expect(pagesDlg).toBeVisible();
+  await expect(page.getByTestId('bill-page')).toHaveCount(2);
+  await expect(page.getByTestId('bill-page').nth(0)).toContainText('คัดลอกแล้ว');
+  await expect(page.getByTestId('bill-page').nth(1)).toContainText('ยังไม่ได้คัดลอก');
+  await expect(next).toBeFocused();
+  const lines = await readPng();
+  const meta = await sharp(lines).metadata();
   expect(meta.format).toBe('png');
   expect(meta.width).toBe(1120); // 560 css px at 2x, sharp on a phone
+  await page.keyboard.press('Enter');
+  await expect(next).toHaveText(/เสร็จ/);
+  await expect(next).toBeFocused();
+  const cod = await readPng();
+  expect(cod.equals(lines)).toBe(false);
   expect(await qrIn(cod)).toBeNull();
+  await page.keyboard.press('Enter');
+  await expect(pagesDlg).toBeHidden();
   await expect(page.locator('[data-bill-image]')).toHaveCount(0); // drawn off-screen and removed again
 
-  // 3. transfer to the PromptPay account: the QR inside the picture is the PromptPay QR with the amount locked
-  await expect(toast(page, 'คัดลอกรูปบิลแล้ว')).toHaveCount(0, { timeout: 15_000 }); // the first one has closed
+  // 3. transfer to the PromptPay account: the QR (amount locked) is in the last picture only
   await copy.click();
   await choose(page, 'TRANSFER', PP.accountName);
-  await expect(toast(page, 'คัดลอกรูปบิลแล้ว')).toBeVisible();
-  const transfer = await readPng();
-  expect(await qrIn(transfer)).toBe(buildPromptPayPayload('MOBILE', PP.promptpayId, 150));
-  if (process.env.E2E_SHOT_DIR) await sharp(transfer).toFile(path.join(process.env.E2E_SHOT_DIR, 'bill-image-transfer.png'));
+  await expect(next).toBeFocused();
+  expect(await qrIn(await readPng())).toBeNull();
+  await page.keyboard.press('Enter');
+  await expect(next).toHaveText(/เสร็จ/);
+  expect(await qrIn(await readPng())).toBe(buildPromptPayPayload('MOBILE', PP.promptpayId, 150));
+  // a click copies any picture again
+  await page.getByTestId('bill-page').nth(0).click();
+  await expect(next).toHaveText(/คัดลอกรูปที่ 2/);
+  expect(await qrIn(await readPng())).toBeNull();
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    await page.waitForTimeout(150);
+    expect(await horizontalOverflow(page), `pages ${size.width}`).toEqual([]);
+    expect(await spacingIssues(page, '[data-testid="bill-pages-dialog"]'), `pages ${size.width}`).toEqual([]);
+    await expect(next, `pages ${size.width}`).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize(SIZES[0]);
+  await page.keyboard.press('Escape');
+  await expect(pagesDlg).toBeHidden();
 
-  // 4. the desktop app (client PCs on http://<LAN IP>): its bridge copies the PNG; the last choice is remembered
+  // 4. the desktop app (client PCs on http://<LAN IP>): its bridge copies each PNG; the last choice is remembered
   await page.evaluate(() => {
     (window as unknown as { __copied: string[] }).__copied = [];
     (window as unknown as { electronAPI: { copyImage: (u: string) => Promise<boolean> } }).electronAPI = {
@@ -256,23 +308,69 @@ test('รูปบิล: payment dialog first; the bill (with how to pay, QR in
   await expect(dialog(page).getByTestId('bill-share-method-TRANSFER')).toHaveAttribute('aria-checked', 'true');
   await expect(dialog(page).getByTestId('bill-share-bank').filter({ hasText: PP.accountName })).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Enter');
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied.length)).toBe(1);
-  expect(await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied[0].slice(0, 22))).toBe('data:image/png;base64,');
+  await expect(next).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied.length)).toBe(2);
+  expect(await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied.map((u) => u.slice(0, 22)))).toEqual(Array(2).fill('data:image/png;base64,'));
+  await expect(next).toHaveText(/เสร็จ/);
+  await page.keyboard.press('Enter');
+  await expect(pagesDlg).toBeHidden();
 
-  // 5. no way to copy (older desktop app on http): the picture is saved as a file instead
+  // 5. no way to copy (older desktop app on http): every picture is saved as a file instead
   await page.evaluate(() => {
     delete (window as unknown as { electronAPI?: unknown }).electronAPI;
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
   });
-  const download = page.waitForEvent('download');
+  const files: string[] = [];
+  page.on('download', (d) => files.push(d.suggestedFilename()));
   await copy.click();
   await choose(page, 'COD');
-  const file = await download;
-  expect(file.suggestedFilename()).toMatch(/^bill-\d{8}-\d{4}\.png$/);
-  await expect(toast(page, 'บันทึกรูปบิลเป็นไฟล์แล้ว')).toBeVisible();
+  await expect.poll(() => files.length).toBe(2);
+  expect(files.sort().map((f) => f.replace(/\d{8}-\d{4}/, 'T'))).toEqual(['bill-T-1.png', 'bill-T-2.png']);
+  await expect(toast(page, 'บันทึกรูปบิลเป็นไฟล์แล้ว 2 รูป')).toBeVisible();
+  await expect(pagesDlg).toBeHidden();
 });
 
-test('ส่ง LINE: needs a member; a member without LINE gets the link QR before the dialog; transfer = text + bill + QR pictures, COD = text + bill', async ({ page }) => {
+test('more than 12 lines: 12 + the rest + the total; ไลน์ร้าน sends any bill (no member) to the shop group', async ({ page }) => {
+  for (let i = 1; i <= 13; i++) {
+    const barcode = `88594${TAG.replace(/\D/g, '').padEnd(5, '0').slice(0, 5)}${String(i).padStart(2, '0')}`;
+    LONG.push(barcode);
+    const p = await api<{ id: string }>('POST', '/products', A, { name: `สินค้าบิลยาว ${i}-${TAG}`, barcodes: [barcode], unit: 'ชิ้น', basePrice: 10, priceLevel1: 10, costPrice: 1 });
+    await api('POST', '/inventory/adjust', A, { productId: p.id, type: 'ADD', amount: 50, reason: 'e2e รูปบิล' });
+  }
+  await openPos(page, 'list_view');
+  for (const b of LONG) await scan(page, b);
+  await expect.poll(async () => (await cartItems(page)).length).toBe(13);
+  const shop = page.getByTestId('pos-bill-image-shop');
+  await expect(page.getByTestId('pos-bill-image-line')).toBeDisabled();
+  await expect(shop).toBeEnabled();
+
+  // no group chosen yet: the reason, no dialog, nothing sent
+  await setGroup(null);
+  pushes.length = 0;
+  await shop.click();
+  await expect(toast(page, 'ยังไม่ได้เลือกกลุ่ม LINE ของร้าน')).toBeVisible();
+  await expect(dialog(page)).toBeHidden();
+
+  await setGroup(GROUP);
+  await shop.click();
+  await expect(dialog(page)).toContainText('ส่งเข้ากลุ่ม หน้าร้านทดสอบ');
+  await choose(page, 'TRANSFER', PP.accountName);
+  await expect(toast(page, 'ส่งรูปบิลไปที่ ไลน์ร้าน (กลุ่ม หน้าร้านทดสอบ) แล้ว')).toBeVisible();
+  expect(pushes).toHaveLength(1);
+  expect(pushes[0].to).toBe(GROUP);
+  expect(pushes[0].messages.map((m) => m.type)).toEqual(['text', 'text', 'image', 'image', 'image']);
+  expect(pushes[0].messages[0].text).toContain('ลูกค้า: ลูกค้าทั่วไป');
+  const pics = await Promise.all(pushes[0].messages.slice(2).map((m) => lineImage(m.originalContentUrl!)));
+  const [first, second, total] = pics;
+  // 12 lines are much taller than 1 line; the QR is in the last one only
+  expect((await sharp(first).metadata()).height!).toBeGreaterThan((await sharp(second).metadata()).height! * 1.8);
+  expect([await qrIn(first), await qrIn(second), await qrIn(total)]).toEqual([null, null, buildPromptPayPayload('MOBILE', PP.promptpayId, 130)]);
+  if (process.env.E2E_SHOT_DIR) for (const [i, p] of pics.entries()) await sharp(p).toFile(path.join(process.env.E2E_SHOT_DIR, `bill-picture-${i + 1}.jpg`));
+  expect((await cartItems(page)).length).toBe(13); // nothing sold or held
+});
+
+test('ส่ง LINE: needs a member; a member without LINE gets the link QR before the dialog; always text + lines + total picture', async ({ page }) => {
   await openPos(page, 'list_view');
   const send = page.getByTestId('pos-bill-image-line');
   await ringUp(page);
@@ -311,18 +409,19 @@ test('ส่ง LINE: needs a member; a member without LINE gets the link QR bef
   expect(await qrIn(qrPic)).toBe(buildPromptPayPayload('MOBILE', PP.promptpayId, 150));
   if (process.env.E2E_SHOT_DIR) await sharp(qrPic).toFile(path.join(process.env.E2E_SHOT_DIR, 'bill-line-qr.jpg'));
 
-  // an account without QR: its number only, no QR picture
+  // an account without QR: its number only, the total picture has no QR
   await send.click();
   await choose(page, 'TRANSFER', PLAIN.accountName);
   await expect.poll(() => pushes.length).toBe(2);
-  expect(pushes[1].messages).toHaveLength(2);
+  expect(pushes[1].messages).toHaveLength(3);
+  expect(await qrIn(await lineImage(pushes[1].messages[2].originalContentUrl!))).toBeNull();
   expect(pushes[1].messages[0].text).toContain(`เลขที่บัญชี ${PLAIN.accountNumber}`);
 
   // cash on delivery
   await send.click();
   await choose(page, 'COD');
   await expect.poll(() => pushes.length).toBe(3);
-  expect(pushes[2].messages).toHaveLength(2);
+  expect(pushes[2].messages).toHaveLength(3);
   expect(pushes[2].messages[0].text).toContain('เงินสด เก็บเงินปลายทาง');
   // the cart is untouched: nothing was sold or held
   expect((await cartItems(page)).length).toBe(P.length);
@@ -348,19 +447,19 @@ test('closed bills: POS history and the back-office bills page; paid = at once (
   await openPos(page, 'list_view');
   await page.getByRole('button', { name: /ประวัติ/ }).first().click();
   const histRow = (orderNumber: string) => page.locator('tr', { hasText: orderNumber }).first();
-  // the two buttons sit next to A4 in each row (the tools menu keeps its 8 items); the 3 sizes
+  // the three buttons sit next to A4 in each row (the tools menu keeps its 8 items); the 3 sizes
   for (const size of SIZES) {
     await page.setViewportSize(size);
     await page.waitForTimeout(150);
     expect(await horizontalOverflow(page), `${size.width}x${size.height}`).toEqual([]);
-    for (const id of ['pos-history-bill-copy', 'pos-history-bill-line']) await expect(histRow(paid.orderNumber).getByTestId(id), `${id} ${size.width}`).toBeInViewport();
+    for (const id of ['pos-history-bill-copy', 'pos-history-bill-line', 'pos-history-bill-shop']) await expect(histRow(paid.orderNumber).getByTestId(id), `${id} ${size.width}`).toBeInViewport();
   }
   await page.setViewportSize(SIZES[0]);
   pushes.length = 0;
   await histRow(paid.orderNumber).getByTestId('pos-history-bill-line').click();
   await expect(toast(page, `ส่งรูปบิลไปที่ LINE ของ ${M.name} แล้ว`)).toBeVisible();
   await expect(dialog(page)).toBeHidden(); // paid: nothing to choose
-  expect(pushes[0].messages).toHaveLength(2);
+  expect(pushes[0].messages).toHaveLength(3);
   expect(pushes[0].messages[0].text).toContain(`บิลเลขที่ ${paid.orderNumber}`);
   expect(pushes[0].messages[0].text).toContain('บิลนี้ชำระเงินครบแล้ว');
 
@@ -370,6 +469,13 @@ test('closed bills: POS history and the back-office bills page; paid = at once (
   await choose(page, 'COD');
   await expect.poll(() => pushes.length).toBe(2);
   expect(pushes[1].messages[0].text).toContain(`ยอดค้างชำระ ฿200.00 (ชำระแล้ว ฿100.00)`);
+
+  // ไลน์ร้าน for a closed bill: paid = at once
+  await setGroup(GROUP);
+  await histRow(paid.orderNumber).getByTestId('pos-history-bill-shop').click();
+  await expect.poll(() => pushes.length).toBe(3);
+  expect(pushes[2].to).toBe(GROUP);
+  expect(pushes[2].messages[0].text).toContain(`ลูกค้า: ${M.name} ${M.phone}\nบิลเลขที่ ${paid.orderNumber}`);
 
   // back office: the bills page menu and the bill's own dialog
   const ctx = await browser.newContext();
@@ -381,11 +487,12 @@ test('closed bills: POS history and the back-office bills page; paid = at once (
   await office.getByRole('menu').getByTestId('orders-bill-line').click();
   await expect(dialog(office).getByTestId('bill-share-due')).toHaveText('฿200.00');
   await choose(office, 'TRANSFER', PLAIN.accountName);
-  await expect.poll(() => pushes.length).toBe(3);
-  expect(pushes[2].messages[0].text).toContain(`เลขที่บัญชี ${PLAIN.accountNumber}`);
+  await expect.poll(() => pushes.length).toBe(4);
+  expect(pushes[3].messages[0].text).toContain(`เลขที่บัญชี ${PLAIN.accountNumber}`);
   await row.locator('td').nth(1).click();
   await expect(office.getByTestId('order-detail-bill-copy')).toBeVisible();
   await expect(office.getByTestId('order-detail-bill-line')).toBeEnabled();
+  await expect(office.getByTestId('order-detail-bill-shop')).toBeEnabled();
   await ctx.close();
 });
 
@@ -399,10 +506,10 @@ test('touch layout: รูปบิล / ส่ง LINE under the customer butto
     await page.waitForTimeout(200);
     expect(await horizontalOverflow(page), `${size.width}x${size.height}`).toEqual([]);
     expect(await spacingIssues(page, '[data-testid="pos-bill-image-bar"]'), `${size.width}x${size.height}`).toEqual([]);
-    for (const id of ['pos-bill-image-copy', 'pos-bill-image-line', 'pos-held-btn']) await expect(page.getByTestId(id), `${id} ${size.width}`).toBeInViewport();
+    for (const id of ['pos-bill-image-copy', 'pos-bill-image-line', 'pos-bill-image-shop', 'pos-held-btn']) await expect(page.getByTestId(id), `${id} ${size.width}`).toBeInViewport();
   }
   await page.setViewportSize(SIZES[0]);
   await page.getByTestId('pos-bill-image-copy').click();
   await choose(page, 'COD');
-  await expect(toast(page, 'คัดลอกรูปบิลแล้ว')).toBeVisible();
+  await expect(page.getByTestId('bill-pages-next')).toBeFocused();
 });

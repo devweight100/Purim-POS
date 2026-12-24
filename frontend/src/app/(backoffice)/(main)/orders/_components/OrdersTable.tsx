@@ -25,7 +25,7 @@ import {
   ChevronsRight,
   History,
   Image as ImageIcon,
-  MessageCircle,
+  MessageCircle, Store,
 } from "lucide-react";
 import { startOrderBillShare, type ShareableOrder } from "@/lib/pos/bill-image-actions";
 import { LoadErrorState } from "@/components/common/LoadErrorState";
@@ -315,6 +315,14 @@ export function OrdersTable({
                                 >
                                   <MessageCircle className="w-4 h-4 mr-2 text-[#06C755]" />
                                   ส่งรูปบิลทาง LINE
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  data-testid="orders-bill-shop"
+                                  onClick={() => startOrderBillShare('shop', order as ShareableOrder)}
+                                  className="font-medium text-fg py-2 rounded-xl cursor-pointer"
+                                >
+                                  <Store className="w-4 h-4 mr-2 text-[#06C755]" />
+                                  ส่งรูปบิลไปไลน์ร้าน
                                 </DropdownMenuItem>
                               </>
                             )}

@@ -15,7 +15,7 @@ import { Product, CartItem, ProductUnit } from '@/lib/types';
 import { getProductAvailableUnits, getDefaultSelectedUnit } from '@/lib/product-unit-helpers';
 import { 
   Grid, Calculator, ChevronDown, Camera, Edit3, Trash2, 
-  Clock, User, ShoppingBag, ScanLine, StickyNote, Coins, Image as ImageIcon, MessageCircle,
+  Clock, User, ShoppingBag, ScanLine, StickyNote, Coins, Image as ImageIcon, MessageCircle, Store,
   ShieldCheck, ShieldAlert, Package, ArrowLeft, LogIn, LogOut, ClipboardList, CreditCard, X, Truck
 } from 'lucide-react';
 import { printCartPickingSlip } from '@/lib/pos/picking';
@@ -1088,6 +1088,17 @@ export function PosListLayout({
           >
             <MessageCircle className="hidden 2xl:block w-4 h-4" />
             <span>ส่ง LINE</span>
+          </button>
+          <button
+            type="button"
+            data-testid="pos-bill-image-shop"
+            onClick={() => void startCartBillShare('shop')}
+            disabled={cart.items.length === 0}
+            className="flex items-center gap-1.5 bg-white hover:bg-emerald-50 text-emerald-800 border-2 border-[#06C755] font-extrabold px-2.5 xl:px-3 py-2 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0 disabled:opacity-50"
+            title="ส่งรูปบิลเข้ากลุ่ม LINE ของร้าน แล้วส่งต่อให้ลูกค้า (ใช้ได้ทุกบิล ไม่ต้องเป็นสมาชิก)"
+          >
+            <Store className="hidden 2xl:block w-4 h-4" />
+            <span>ไลน์ร้าน</span>
           </button>
 
           <button 

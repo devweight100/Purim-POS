@@ -69,7 +69,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 | `public-exposure.ts` | Allowlist of paths permitted through Cloudflare Tunnel (`/shop`, `/api/public/shop/*`, `/api/public/line/webhook`); `classifyRequest` = lan / shop / staff |
 | `cf-access.ts` | Staff remote access: Cloudflare Access JWT rules (RS256 via injected verifier, iss/aud/exp/nbf, allowed e-mails), key cache, Thai 403 page |
 | `promptpay.ts` | EMVCo PromptPay QR payload + CRC16 generation with locked amount |
-| `bill-share.ts` | Bill picture payment choice (COD / TRANSFER / PAID), which QR goes with an account (`billQrKind`), what a closed bill still owes (`closedBillDue`), LINE text (`billShareText`); docs/pos-bill-image.md §5 |
+| `bill-share.ts` | Bill picture payment choice (COD / TRANSFER / PAID), which QR goes with an account (`billQrKind`), what a closed bill still owes (`closedBillDue`), LINE text (`billShareText`), 12 lines per picture (`billImagePages`), text for the shop group (`billForwardText`); docs/pos-bill-image.md §5-6 |
 | `receipt-options.ts` | Receipt & slip header/footer/visibility settings normalization |
 | `thai-banks.ts` | Thai bank codes, colours, and bank logo validation |
 | `option-sort.ts` | Picker order for data dropdowns (`compareOptions` / `sortOptions` / `sortByName`: date ↑, document number, then numbers → ก-ฮ → A-Z; docs/searchable-pickers.md) |
@@ -233,6 +233,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 - **Latest Git tag on `origin`**: `v1.5.26` (2026-12-13 quotations / back-office orders / picking check / POS ค่าส่ง / rainbow P icon) → **Next release tag**: `v1.5.27` (2026-12-14 full-page quotation / back-office order editor + line discount: `backend/`, `frontend/`, `shared/` only, no `desktop/` change; additive migration `20261228000000_order_doc_line_discount`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-14`)**:
+  - `2026-12-25`: bill pictures of 12 lines + always a total/QR picture (`billPictures`, `BillPagesDialog` copies one by one), "ไลน์ร้าน" sends any bill to the staff LINE group (`PosBillLineService` `target: 'shop'`; `docs/pos-bill-image.md` §6).
   - `2026-12-24`: PO new product: `PoNewProductDialog.tsx` (product window from the grid search `onCreateNew` / Alt+N or the header "สินค้าใหม่", then "เพิ่มลงตาราง?"), `useProductForm(host, setExpandedRows?, { onSaved })` (`docs/po-new-product.md`, e2e 92).
   - `2026-12-23`: LINE shop photos / home / visibility: `lib/shop/shop-photo.ts` (`srcset` thumb + full on cards and the sheet), `products.show_online` (every public shop query filters it; `priceLines` `staff`), `online_shop_config.home_sections` (`normalizeHomeSections` / `homeCategoryRows` in `shared/src/shop-home.ts`, `PUT /online-shop/home/sections`, `components/online-shop/HomeSectionsCard.tsx`) (`docs/online-shop-photos-home-visibility.md`, e2e 91).
   - `2026-12-23`: claim above the quota: POS `ItemClaimModal` allows it with a warning; checkout adds approval reason `CLAIM_OVER_QUOTA` (`claimOverQuotaReasons` in `orders/checkout-guards.ts`), checked at payment with the bill's member (`docs/claim-over-quota-pin.md`, e2e 89).

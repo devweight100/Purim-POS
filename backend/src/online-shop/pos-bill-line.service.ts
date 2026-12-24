@@ -1,8 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { LineService } from './line.service';
+import { LineService, type LineMessage } from './line.service';
 import { safeEqual, signValue } from './shop-session';
-import { billShareText, closedBillDue, isBillShareMethod, type BillQrKind, type BillShareMethod } from '../../../shared/src/bill-share';
+import { BILL_IMAGE_MAX_PICTURES, billForwardText, billShareText, closedBillDue, isBillShareMethod, type BillQrKind, type BillShareMethod } from '../../../shared/src/bill-share';
 
 /** how long a sent picture stays loadable for LINE (older ones are removed when the next one is sent) */
 export const BILL_IMAGE_KEEP_DAYS = 30;
@@ -29,6 +29,7 @@ export const imageType = (b: Buffer) => (b[0] === 0x89 ? 'image/png' : 'image/jp
  * member (ShopVisitor.customerId, linked from the online shop). The picture is drawn by the POS screen (it shows the
  * cart, which the server has not seen yet), stored here, and LINE loads it from the shop's public address through a
  * signed link (/api/public/shop/bill/<id>.jpg?s=...). Nothing is sold, stocked or numbered.
+ * "ไลน์ร้าน" sends the same to the shop's own LINE group instead, for any bill.
  */
 @Injectable()
 export class PosBillLineService {
@@ -50,60 +51,80 @@ export class PosBillLineService {
     return { linked: to.length, ready: !!c.messagingToken && /^https:\/\//.test(c.publicBaseUrl || '') };
   }
 
+  /** for the "ไลน์ร้าน" button: the LINE group of the shop (ตั้งค่า > ร้านออนไลน์), or why it cannot be used */
+  async shopStatus(): Promise<{ ready: boolean; groupName: string | null; reason: string | null }> {
+    const g = await this.shopGroup();
+    return 'reason' in g ? { ready: false, groupName: null, reason: g.reason } : { ready: true, groupName: g.name, reason: null };
+  }
+
+  private async shopGroup(): Promise<{ groupId: string; name: string | null } | { reason: string }> {
+    const c = await this.line.config();
+    if (!c.messagingToken) return { reason: 'ยังไม่ได้ตั้งค่า LINE Messaging API (ตั้งค่า > ร้านออนไลน์)' };
+    if (!/^https:\/\//.test(c.publicBaseUrl || '')) return { reason: 'ยังไม่ได้ตั้งค่าที่อยู่เว็บร้านออนไลน์ (https) LINE จึงโหลดรูปบิลไม่ได้ (ตั้งค่า > ร้านออนไลน์)' };
+    if (!c.staffGroupId) return { reason: 'ยังไม่ได้เลือกกลุ่ม LINE ของร้าน: เชิญบอทของร้านเข้ากลุ่ม แล้วเลือกกลุ่มที่ ตั้งค่า > ร้านออนไลน์' };
+    const g = await this.prisma.lineGroup.findUnique({ where: { groupId: c.staffGroupId }, select: { name: true, leftAt: true } });
+    if (g?.leftAt) return { reason: 'บอทของร้านออกจากกลุ่ม LINE แล้ว: เชิญเข้ากลุ่มใหม่ หรือเลือกกลุ่มอื่นที่ ตั้งค่า > ร้านออนไลน์' };
+    return { groupId: c.staffGroupId, name: g?.name ?? null };
+  }
+
   /**
-   * body { customerId, image, preview, orderId?, payment?: { method, bankAccountId?, amount? }, qr?, qrPreview? }
+   * body { target?: 'customer' | 'shop', customerId?, pictures: { image, preview }[], orderId?, payment?: { method, bankAccountId?, amount? } }
+   * - customer (default): every LINE account linked to the member;
+   * - shop: the shop's own LINE group, for any bill (walk-in, member without LINE); staff forward it to the customer;
+   * - pictures: the lines (12 each), then the total with how to pay and its QR;
    * - the current cart: the amount is the POS's (the server has not seen the cart);
-   * - a closed bill (orderId): the bill must be the member's; the amount is what is still owed on it (credit), or
-   *   nothing: then it is sent as paid, whatever was asked;
-   * - TRANSFER: the shop's bank account; its QR picture (drawn by the POS) is sent after the bill picture.
-   * The text is written here from the stored account and the amount, never by the POS.
+   * - a closed bill (orderId): the member must be the bill's; the amount is what is still owed on it (credit), or
+   *   nothing: then it is sent as paid, whatever was asked.
+   * The texts are written here from the stored account and the amount, never by the POS.
    */
   async send(
-    body: { customerId?: unknown; image?: unknown; preview?: unknown; orderId?: unknown; payment?: unknown; qr?: unknown; qrPreview?: unknown },
+    body: { target?: unknown; customerId?: unknown; pictures?: unknown; orderId?: unknown; payment?: unknown },
     user: { id?: string } | undefined,
   ) {
-    const customerId = typeof body?.customerId === 'string' ? body.customerId : '';
-    if (!ID.test(customerId)) throw new BadRequestException('เลือกลูกค้าสมาชิกก่อนส่ง LINE');
-    const customer = await this.prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, name: true } });
-    if (!customer) throw new NotFoundException('ไม่พบลูกค้า');
-    const image = imageFromDataUrl(body?.image, MAX_IMAGE);
-    const preview = imageFromDataUrl(body?.preview, MAX_PREVIEW);
-    if (!image || !preview) throw new BadRequestException('รูปบิลไม่ถูกต้อง กรุณาลองใหม่');
+    if (body?.target !== undefined && body.target !== 'customer' && body.target !== 'shop') throw new BadRequestException('ปลายทางไม่ถูกต้อง');
+    const toShop = body?.target === 'shop';
+    const asked = typeof body?.customerId === 'string' ? body.customerId : '';
+    if (asked ? !ID.test(asked) : !toShop) throw new BadRequestException('เลือกลูกค้าสมาชิกก่อนส่ง LINE');
+    const pics = Array.isArray(body?.pictures) ? body.pictures : [];
+    if (!pics.length) throw new BadRequestException('รูปบิลไม่ถูกต้อง กรุณารีเฟรชหน้าจอ (F5) แล้วลองใหม่');
+    if (pics.length > BILL_IMAGE_MAX_PICTURES) throw new BadRequestException('บิลนี้มีรายการมากเกินไป ส่งเป็นรูปไม่ได้');
+    const pictures = pics.map((p: { image?: unknown; preview?: unknown } | null) => ({ image: imageFromDataUrl(p?.image, MAX_IMAGE), preview: imageFromDataUrl(p?.preview, MAX_PREVIEW) }));
+    if (pictures.some((p) => !p.image || !p.preview)) throw new BadRequestException('รูปบิลไม่ถูกต้อง กรุณาลองใหม่');
 
-    const pay = await this.payment(body, customerId);
-    let qr: { image: Buffer; preview: Buffer } | null = null;
-    if (body?.qr !== undefined && body?.qr !== null) {
-      if (pay.method !== 'TRANSFER') throw new BadRequestException('ส่งรูป QR ได้เฉพาะการโอนเงิน');
-      const qi = imageFromDataUrl(body.qr, MAX_IMAGE);
-      const qp = imageFromDataUrl(body.qrPreview, MAX_PREVIEW);
-      if (!qi || !qp) throw new BadRequestException('รูป QR ไม่ถูกต้อง กรุณาลองใหม่');
-      qr = { image: qi, preview: qp };
-    }
+    const pay = await this.payment(body, asked || null, toShop);
+    const customerId = pay.orderNumber ? pay.customerId : asked || null;
+    const customer = customerId ? await this.prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, name: true, phone: true } }) : null;
+    if (customerId && !customer) throw new NotFoundException('ไม่พบลูกค้า');
 
     const c = await this.line.config();
-    if (!c.messagingToken) throw new BadRequestException('ยังไม่ได้ตั้งค่า LINE Messaging API (ตั้งค่า > ร้านออนไลน์)');
-    const base = /^https:\/\//.test(c.publicBaseUrl || '') ? c.publicBaseUrl!.replace(/\/+$/, '') : null;
-    if (!base) throw new BadRequestException('ยังไม่ได้ตั้งค่าที่อยู่เว็บร้านออนไลน์ (https) LINE จึงโหลดรูปบิลไม่ได้ (ตั้งค่า > ร้านออนไลน์)');
-    const to = await this.recipients(customerId);
-    if (!to.length) throw new BadRequestException(`${customer.name} ยังไม่ได้เชื่อม LINE กับร้าน (ให้ลูกค้าเปิดร้านออนไลน์ใน LINE แล้วผูกเบอร์สมาชิกก่อน)`);
+    let to: string[];
+    if (toShop) {
+      const g = await this.shopGroup();
+      if ('reason' in g) throw new BadRequestException(g.reason);
+      to = [g.groupId];
+    } else {
+      if (!c.messagingToken) throw new BadRequestException('ยังไม่ได้ตั้งค่า LINE Messaging API (ตั้งค่า > ร้านออนไลน์)');
+      if (!/^https:\/\//.test(c.publicBaseUrl || '')) throw new BadRequestException('ยังไม่ได้ตั้งค่าที่อยู่เว็บร้านออนไลน์ (https) LINE จึงโหลดรูปบิลไม่ได้ (ตั้งค่า > ร้านออนไลน์)');
+      to = await this.recipients(customerId!);
+      if (!to.length) throw new BadRequestException(`${customer!.name} ยังไม่ได้เชื่อม LINE กับร้าน (ให้ลูกค้าเปิดร้านออนไลน์ใน LINE แล้วผูกเบอร์สมาชิกก่อน)`);
+    }
+    const base = c.publicBaseUrl!.replace(/\/+$/, '');
 
     await this.prisma.posBillImage.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - BILL_IMAGE_KEEP_DAYS * 86400_000) } } });
-    const store = async (pic: { image: Buffer; preview: Buffer }) => {
+    const imageIds: string[] = [];
+    const images: LineMessage[] = [];
+    for (const p of pictures) {
       const row = await this.prisma.posBillImage.create({
-        data: { customerId, image: new Uint8Array(pic.image), preview: new Uint8Array(pic.preview), createdById: user?.id || null },
+        data: { customerId, image: new Uint8Array(p.image!), preview: new Uint8Array(p.preview!), createdById: user?.id || null },
         select: { id: true },
       });
       const sig = signValue(`bill|${row.id}`);
-      return {
-        id: row.id,
-        message: { type: 'image' as const, originalContentUrl: `${base}/api/public/shop/bill/${row.id}.jpg?s=${sig}`, previewImageUrl: `${base}/api/public/shop/bill/${row.id}-p.jpg?s=${sig}` },
-      };
-    };
-    const bill = await store({ image, preview });
-    const qrPic = qr ? await store(qr) : null;
+      imageIds.push(row.id);
+      images.push({ type: 'image', originalContentUrl: `${base}/api/public/shop/bill/${row.id}.jpg?s=${sig}`, previewImageUrl: `${base}/api/public/shop/bill/${row.id}-p.jpg?s=${sig}` });
+    }
     const storeName = (await this.prisma.storeSettings.findFirst({ select: { storeName: true } }))?.storeName || 'ร้าน';
     const text = billShareText({
-      customerName: customer.name,
+      customerName: customer?.name,
       storeName,
       orderNumber: pay.orderNumber,
       method: pay.method,
@@ -111,21 +132,25 @@ export class PosBillLineService {
       paidSoFar: pay.paidSoFar,
       closed: !!pay.orderNumber,
       bank: pay.bank,
-      qr: qrPic ? pay.qrKind : 'none',
+      qr: pay.qrKind,
     });
-    const messages = [{ type: 'text' as const, text }, bill.message, ...(qrPic ? [qrPic.message] : [])];
+    const messages: LineMessage[] = [{ type: 'text', text }, ...images];
+    if (toShop) {
+      const by = user?.id ? await this.prisma.user.findUnique({ where: { id: user.id }, select: { fullName: true, username: true } }) : null;
+      messages.unshift({ type: 'text', text: billForwardText({ customerName: customer?.name, phone: customer?.phone, orderNumber: pay.orderNumber, sentBy: by?.fullName || by?.username }) });
+    }
     const results: { ok: boolean; text: string }[] = [];
-    for (const lineUserId of to) results.push(await this.line.pushResult(lineUserId, messages));
+    for (const id of to) results.push(await this.line.pushAll(id, messages));
     const sent = results.filter((r) => r.ok).length;
     await this.prisma.auditLog.create({
       data: {
         userId: user?.id || null,
         action: 'LINE_SEND_BILL_IMAGE',
-        entity: 'Customer',
-        entityId: customerId,
+        entity: customerId ? 'Customer' : 'PosBillImage',
+        entityId: customerId ?? imageIds[0],
         details: {
-          imageId: bill.id,
-          qrImageId: qrPic?.id ?? null,
+          target: toShop ? 'shop' : 'customer',
+          imageIds,
           orderNumber: pay.orderNumber,
           method: pay.method,
           amount: pay.amount ?? null,
@@ -139,13 +164,14 @@ export class PosBillLineService {
   }
 
   /** the payment asked for (see send) */
-  private async payment(body: { orderId?: unknown; payment?: unknown }, customerId: string) {
+  private async payment(body: { orderId?: unknown; payment?: unknown }, customerId: string | null, toShop: boolean) {
     const p = (body?.payment && typeof body.payment === 'object' ? body.payment : null) as { method?: unknown; bankAccountId?: unknown; amount?: unknown } | null;
     if (p && !isBillShareMethod(p.method)) throw new BadRequestException('วิธีชำระเงินไม่ถูกต้อง');
     let method: BillShareMethod | null = p ? (p.method as BillShareMethod) : null;
     let amount: number | undefined;
     let paidSoFar: number | undefined;
     let orderNumber: string | null = null;
+    let orderCustomerId: string | null = null;
 
     if (body?.orderId !== undefined && body?.orderId !== null) {
       const orderId = typeof body.orderId === 'string' ? body.orderId : '';
@@ -155,9 +181,10 @@ export class PosBillLineService {
         select: { orderNumber: true, customerId: true, status: true, totalAmount: true, debt: { select: { remainingAmount: true } } },
       });
       if (!order) throw new NotFoundException('ไม่พบบิล');
-      if (order.customerId !== customerId) throw new BadRequestException('บิลนี้ไม่ใช่ของลูกค้าคนนี้');
+      if (toShop ? customerId && order.customerId !== customerId : order.customerId !== customerId) throw new BadRequestException('บิลนี้ไม่ใช่ของลูกค้าคนนี้');
       if (order.status !== 'COMPLETED') throw new BadRequestException('บิลนี้ถูกยกเลิก / คืนเงินแล้ว ส่ง LINE ไม่ได้');
       orderNumber = order.orderNumber;
+      orderCustomerId = order.customerId;
       const owed = closedBillDue(order);
       if (owed.due > 0) {
         if (method === 'PAID') throw new BadRequestException('บิลนี้ยังมียอดค้างชำระ เลือกวิธีชำระก่อนส่ง');
@@ -186,7 +213,7 @@ export class PosBillLineService {
       if (!bank) throw new BadRequestException('เลือกบัญชีที่จะให้ลูกค้าโอนเข้า');
     }
     const qrKind: BillQrKind = bank && bank.promptpayType && bank.promptpayId ? 'promptpay' : bank?.qrCodeUrl ? 'image' : 'none';
-    return { method, amount, paidSoFar, orderNumber, bank, bankAccountId, qrKind };
+    return { method, amount, paidSoFar, orderNumber, customerId: orderCustomerId, bank, bankAccountId, qrKind };
   }
 
   /** public: the picture for LINE (signed link only) */

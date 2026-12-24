@@ -105,6 +105,16 @@ export class LineService {
     }
   }
 
+  /** Push any number of messages in order, 5 per call (LINE's limit); stops at the first refusal. */
+  async pushAll(to: string, messages: LineMessage[]): Promise<{ ok: boolean; text: string; status?: number }> {
+    let last: { ok: boolean; text: string; status?: number } = { ok: false, text: 'ไม่มีข้อความให้ส่ง' };
+    for (let i = 0; i < messages.length; i += 5) {
+      last = await this.pushResult(to, messages.slice(i, i + 5));
+      if (!last.ok) return i ? { ...last, text: `ส่งไปได้แค่บางรูป (${i} จาก ${messages.length} ข้อความ) ${last.text}` } : last;
+    }
+    return last;
+  }
+
   /** This month's push quota: { limited, limit, used }; null when LINE cannot be asked. */
   async quota(): Promise<{ limited: boolean; limit: number | null; used: number } | null> {
     const c = await this.config();

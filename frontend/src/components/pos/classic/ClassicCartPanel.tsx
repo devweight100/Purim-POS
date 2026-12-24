@@ -4,7 +4,7 @@ import { VariantLineNote, VariantPickButton } from '../VariantLineParts';
 import { startCartBillShare } from '@/lib/pos/bill-image-actions';
 import { toast } from 'sonner';
 import {
-  ShoppingCart, Trash2, Minus, Plus, Tag, PauseCircle, CreditCard, Percent, Coins, Image as ImageIcon, MessageCircle,
+  ShoppingCart, Trash2, Minus, Plus, Tag, PauseCircle, CreditCard, Percent, Coins, Image as ImageIcon, MessageCircle, Store,
   ShieldAlert, ShieldCheck, Package, ClipboardList, ScanLine, Truck,
 } from 'lucide-react';
 import { openCartPickingCheck } from '@/lib/pos/picking-check-store';
@@ -146,13 +146,15 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
             size="sm"
             variant="outline"
             data-testid="pos-bill-image-copy"
+            aria-label="รูปบิล"
             className="h-8 border-slate-300 bg-white text-slate-700 hover:bg-slate-100 font-bold text-xs"
             disabled={cart.items.length === 0}
             onClick={() => void startCartBillShare('copy')}
             title="คัดลอกรูปบิล (รายการสินค้า ราคา ยอดรวม) ไปวางในแชทลูกค้า"
           >
-            <ImageIcon className="w-3.5 h-3.5 mr-1" />
-            รูปบิล
+            {/* icon only below 1280 px: three buttons beside the customer at 1093x614 */}
+            <ImageIcon className="w-3.5 h-3.5 xl:mr-1" />
+            <span className="hidden xl:inline">รูปบิล</span>
           </Button>
           <Button
             type="button"
@@ -163,8 +165,21 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
             onClick={() => void startCartBillShare('line')}
             title={cart.customerId ? `ส่งรูปบิลไปที่ LINE ของ ${cart.customerName || 'ลูกค้า'}` : 'ส่งรูปบิลทาง LINE: เลือกลูกค้าสมาชิกก่อน (Ctrl+M)'}
           >
-            <MessageCircle className="w-3.5 h-3.5 mr-1" />
+            <MessageCircle className="hidden xl:block w-3.5 h-3.5 mr-1" />
             ส่ง LINE
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-testid="pos-bill-image-shop"
+            className="h-8 border-[#06C755] bg-white text-emerald-800 hover:bg-emerald-50 font-bold text-xs"
+            disabled={cart.items.length === 0}
+            onClick={() => void startCartBillShare('shop')}
+            title="ส่งรูปบิลเข้ากลุ่ม LINE ของร้าน แล้วส่งต่อให้ลูกค้า (ใช้ได้ทุกบิล ไม่ต้องเป็นสมาชิก)"
+          >
+            <Store className="hidden xl:block w-3.5 h-3.5 mr-1" />
+            ไลน์ร้าน
           </Button>
         </div>
         </div>

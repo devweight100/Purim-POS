@@ -31,7 +31,8 @@ show at the counter (no phone typing, no approval, works while the online shop t
    - Rate limit 20 / 10 min per LINE account and per address (`joinLimiter`); bad / edited / expired token -> 400
      "QR นี้หมดอายุหรือไม่ถูกต้อง ขอให้ร้านเปิด QR ใหม่".
 4. The counter window asks `GET /api/online-shop/customers/:id/line` every 2 s and shows "ผูก LINE แล้ว" with the
-   account's LINE name. Countdown; expired -> "สร้าง QR ใหม่" (focused). Esc closes.
+   account's LINE name. Countdown; expired -> "สร้าง QR ใหม่" (focused). Esc closes. Opened from "ส่ง LINE" it also has
+   "ส่งไปไลน์ร้านแทน" (the bill goes to the shop's LINE group, docs/pos-bill-image.md §6).
 
 ## Shop closed for orders
 `GET /api/public/shop/config` adds `joinOpen` (LINE login set, or the test profile). The shop page signs in when the

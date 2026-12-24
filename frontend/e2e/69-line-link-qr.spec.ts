@@ -119,6 +119,7 @@ test('POS ส่ง LINE to a member without LINE: QR window, the customer links
   await expect(qrDialog(page)).toContainText('ยังไม่ได้ตั้งค่า LINE Login'); // test server: no LINE login
   await expect(page.getByTestId('bill-share-dialog')).toBeHidden();
   await fits(page, 'pos qr');
+  await expect(qrDialog(page).getByTestId('line-link-qr-shop')).toBeVisible(); // "ส่งไปไลน์ร้านแทน"
   // Esc closes, nothing sent
   await page.keyboard.press('Escape');
   await expect(qrDialog(page)).toBeHidden();

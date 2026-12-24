@@ -6058,7 +6058,7 @@ d('store flow (e2e)', () => {
       expect((await api('get', `/online-shop/bill-image/status?customerId=${other.id}`, C).expect(200)).body).toEqual({ linked: 0, ready: true });
 
       pushes.length = 0;
-      const r = (await send(C, { customerId: cust.id, image: jpeg(5000), preview: jpeg(500) }).expect(201)).body;
+      const r = (await send(C, { customerId: cust.id, pictures: [{ image: jpeg(5000), preview: jpeg(500) }] }).expect(201)).body;
       expect(r).toEqual({ sent: 2, recipients: 2, message: null });
       expect(pushes.map((p) => p.to).sort()).toEqual([U1, U2].sort()); // never the test profile
       const [text, image] = pushes[0].messages;
@@ -6083,26 +6083,26 @@ d('store flow (e2e)', () => {
       expect(log?.details).toMatchObject({ recipients: 2, sent: 2 });
 
       // a member without LINE, no member, not a picture: refused with the reason
-      expect((await send(C, { customerId: other.id, image: jpeg(100), preview: jpeg(50) }).expect(400)).body.message).toContain('ยังไม่ได้เชื่อม LINE');
-      expect((await send(C, { image: jpeg(100), preview: jpeg(50) }).expect(400)).body.message).toContain('เลือกลูกค้าสมาชิก');
-      await send(C, { customerId: cust.id, image: 'data:image/jpeg;base64,PHN2Zz4=', preview: jpeg(50) }).expect(400);
-      await send(C, { customerId: cust.id, image: 'data:image/svg+xml;base64,PHN2Zz4=', preview: jpeg(50) }).expect(400);
-      await send(C, { customerId: cust.id, image: jpeg(100), preview: jpeg(1024 * 1024 + 10) }).expect(400);
+      expect((await send(C, { customerId: other.id, pictures: [{ image: jpeg(100), preview: jpeg(50) }] }).expect(400)).body.message).toContain('ยังไม่ได้เชื่อม LINE');
+      expect((await send(C, { pictures: [{ image: jpeg(100), preview: jpeg(50) }] }).expect(400)).body.message).toContain('เลือกลูกค้าสมาชิก');
+      await send(C, { customerId: cust.id, pictures: [{ image: 'data:image/jpeg;base64,PHN2Zz4=', preview: jpeg(50) }] }).expect(400);
+      await send(C, { customerId: cust.id, pictures: [{ image: 'data:image/svg+xml;base64,PHN2Zz4=', preview: jpeg(50) }] }).expect(400);
+      await send(C, { customerId: cust.id, pictures: [{ image: jpeg(100), preview: jpeg(1024 * 1024 + 10) }] }).expect(400);
 
       // LINE refuses (monthly quota): nothing sent, the reason comes back
       lineFails = true;
-      const q = (await send(C, { customerId: cust.id, image: jpeg(100), preview: jpeg(50) }).expect(201)).body;
+      const q = (await send(C, { customerId: cust.id, pictures: [{ image: jpeg(100), preview: jpeg(50) }] }).expect(201)).body;
       expect(q).toMatchObject({ sent: 0, recipients: 2, message: expect.stringContaining('429') });
       lineFails = false;
 
       // pictures older than 30 days are removed when the next one is sent
       await db.posBillImage.updateMany({ data: { createdAt: new Date(Date.now() - 31 * 86400_000) } });
-      await send(C, { customerId: cust.id, image: jpeg(100), preview: jpeg(50) }).expect(201);
+      await send(C, { customerId: cust.id, pictures: [{ image: jpeg(100), preview: jpeg(50) }] }).expect(201);
       expect(await db.posBillImage.count()).toBe(1);
 
       // no public address: LINE could not load the picture, so the POS is told before anything is stored
       await db.onlineShopConfig.update({ where: { id: 1 }, data: { publicBaseUrl: null } });
-      expect((await send(C, { customerId: cust.id, image: jpeg(100), preview: jpeg(50) }).expect(400)).body.message).toContain('https');
+      expect((await send(C, { customerId: cust.id, pictures: [{ image: jpeg(100), preview: jpeg(50) }] }).expect(400)).body.message).toContain('https');
       expect((await api('get', `/online-shop/bill-image/status?customerId=${cust.id}`, C).expect(200)).body).toEqual({ linked: 2, ready: false });
       await db.onlineShopConfig.update({ where: { id: 1 }, data: { publicBaseUrl: 'https://shop.example.com' } });
     });
@@ -6114,7 +6114,7 @@ d('store flow (e2e)', () => {
       await db.shopVisitor.create({ data: { lineUserId: U3, customerId: cust.id } });
       const pp = (await api('post', '/bank-accounts', A, { bankName: 'ธนาคารกสิกรไทย', accountName: 'บจก. ปุริม พร้อมเพย์', accountNumber: '555-1-11111-1', promptpayType: 'MOBILE', promptpayId: '0899999999' }).expect(201)).body;
       const plain = (await api('post', '/bank-accounts', A, { bankName: 'ธนาคารไทยพาณิชย์', accountName: 'บจก. ปุริม', accountNumber: '555-2-22222-2' }).expect(201)).body;
-      const pic = { image: jpeg(300), preview: jpeg(30) };
+      const pic = { pictures: [{ image: jpeg(300), preview: jpeg(30) }] };
       const last = () => pushes[pushes.length - 1];
 
       // the cart, cash on delivery: the amount the POS shows
@@ -6123,8 +6123,8 @@ d('store flow (e2e)', () => {
       expect(last().messages).toHaveLength(2);
       expect(last().messages[0].text).toMatch(/^รายการสินค้าในบิลของคุณสมาชิกชำระบิล จาก.+\nยอดที่ต้องชำระ ฿1,234\.50\nวิธีชำระ: เงินสด เก็บเงินปลายทาง \(ชำระตอนรับสินค้า\)$/);
 
-      // transfer to a PromptPay account: the account from the server, then the bill and the QR pictures
-      await send(C, { customerId: cust.id, ...pic, payment: { method: 'TRANSFER', amount: 99, bankAccountId: pp.id }, qr: jpeg(400), qrPreview: jpeg(40) }).expect(201);
+      // transfer to a PromptPay account: the account from the server, then the lines and the total/QR pictures
+      await send(C, { customerId: cust.id, pictures: [...pic.pictures, { image: jpeg(400), preview: jpeg(40) }], payment: { method: 'TRANSFER', amount: 99, bankAccountId: pp.id } }).expect(201);
       const [t, bill, qr] = last().messages;
       expect(t.text).toContain('ธนาคารกสิกรไทย\nเลขที่บัญชี 555-1-11111-1\nชื่อบัญชี บจก. ปุริม พร้อมเพย์');
       expect(t.text).toContain('ล็อกยอด ฿99.00');
@@ -6142,14 +6142,15 @@ d('store flow (e2e)', () => {
       expect(last().messages[0].text).toContain('เลขที่บัญชี 555-2-22222-2');
       expect(last().messages[0].text).not.toContain('QR');
 
-      // refused: unknown method / account, no amount, PAID for an open cart, a QR without a transfer
+      // refused: unknown method / account, no amount, PAID for an open cart, no picture, too many
       await send(C, { customerId: cust.id, ...pic, payment: { method: 'CASH', amount: 10 } }).expect(400);
       expect((await send(C, { customerId: cust.id, ...pic, payment: { method: 'TRANSFER', amount: 10 } }).expect(400)).body.message).toContain('เลือกบัญชี');
       await send(C, { customerId: cust.id, ...pic, payment: { method: 'TRANSFER', amount: 10, bankAccountId: cust.id } }).expect(400);
       await send(C, { customerId: cust.id, ...pic, payment: { method: 'COD', amount: 0 } }).expect(400);
       await send(C, { customerId: cust.id, ...pic, payment: { method: 'COD', amount: 'x' } }).expect(400);
       await send(C, { customerId: cust.id, ...pic, payment: { method: 'PAID' } }).expect(400);
-      await send(C, { customerId: cust.id, ...pic, payment: { method: 'COD', amount: 10 }, qr: jpeg(10), qrPreview: jpeg(10) }).expect(400);
+      await send(C, { customerId: cust.id, ...pic, pictures: [], payment: { method: 'COD', amount: 10 } }).expect(400);
+      await send(C, { customerId: cust.id, pictures: Array(41).fill(pic.pictures[0]), payment: { method: 'COD', amount: 10 } }).expect(400);
 
       // closed bills
       const prod = (await api('post', '/products', A, { name: 'สินค้าบิลปิด', unit: 'ชิ้น', basePrice: 120, priceLevel1: 120, costPrice: 1 }).expect(201)).body;
@@ -6168,12 +6169,80 @@ d('store flow (e2e)', () => {
       // paid: sent as paid (no QR, no account)
       await send(C, { customerId: cust.id, ...pic, orderId: paid.id }).expect(201);
       expect(last().messages[0].text).toContain('บิลนี้ชำระเงินครบแล้ว');
-      await send(C, { customerId: cust.id, ...pic, orderId: paid.id, payment: { method: 'TRANSFER', bankAccountId: pp.id }, qr: jpeg(10), qrPreview: jpeg(10) }).expect(400);
+      await send(C, { customerId: cust.id, ...pic, orderId: paid.id, payment: { method: 'TRANSFER', bankAccountId: pp.id } }).expect(201);
+      expect(last().messages[0].text).toContain('บิลนี้ชำระเงินครบแล้ว');
       // someone else's bill, an unknown one, a voided one
       expect((await send(C, { customerId: cust.id, ...pic, orderId: others.id }).expect(400)).body.message).toContain('ไม่ใช่ของลูกค้า');
       await send(C, { customerId: cust.id, ...pic, orderId: randomUUID() }).expect(404);
       await api('post', `/orders/${paid.id}/void`, A, { reason: 'e2e' }).expect(201);
       expect((await send(C, { customerId: cust.id, ...pic, orderId: paid.id }).expect(400)).body.message).toContain('ยกเลิก');
+    });
+
+    it('ไลน์ร้าน: any bill goes to the shop\'s LINE group (walk-in, member without LINE), long bills in several pushes, never without a group', async () => {
+      const G = 'C' + 'ab'.repeat(16);
+      const pic = { pictures: [{ image: jpeg(300), preview: jpeg(30) }, { image: jpeg(310), preview: jpeg(31) }] };
+      const status = async () => (await api('get', '/online-shop/bill-image/shop-status', C).expect(200)).body;
+      const was = await db.onlineShopConfig.findUnique({ where: { id: 1 }, select: { staffGroupId: true } });
+      const member = (await api('post', '/customers', A, { name: 'สมาชิกยังไม่ผูก', phone: '0861116666' }).expect(201)).body;
+      try {
+        // no group chosen: the reason, nothing sent or stored
+        await db.onlineShopConfig.update({ where: { id: 1 }, data: { staffGroupId: null } });
+        expect(await status()).toMatchObject({ ready: false, reason: expect.stringContaining('กลุ่ม LINE') });
+        pushes.length = 0;
+        const stored = await db.posBillImage.count();
+        expect((await send(C, { target: 'shop', ...pic, payment: { method: 'COD', amount: 50 } }).expect(400)).body.message).toContain('กลุ่ม LINE');
+        expect(pushes).toHaveLength(0);
+        expect(await db.posBillImage.count()).toBe(stored);
+        // the bot has left the group
+        await db.lineGroup.create({ data: { groupId: G, name: 'กลุ่มหน้าร้าน', leftAt: new Date() } });
+        await db.onlineShopConfig.update({ where: { id: 1 }, data: { staffGroupId: G } });
+        expect(await status()).toMatchObject({ ready: false, reason: expect.stringContaining('ออกจากกลุ่ม') });
+        await db.lineGroup.update({ where: { groupId: G }, data: { leftAt: null } });
+        expect(await status()).toEqual({ ready: true, groupName: 'กลุ่มหน้าร้าน', reason: null });
+
+        // walk-in cart
+        expect((await send(C, { target: 'shop', ...pic, payment: { method: 'COD', amount: 50 } }).expect(201)).body).toEqual({ sent: 1, recipients: 1, message: null });
+        expect(pushes[0].to).toBe(G);
+        expect(pushes[0].messages.map((m) => m.type)).toEqual(['text', 'text', 'image', 'image']);
+        expect(pushes[0].messages[0].text).toContain('ลูกค้า: ลูกค้าทั่วไป');
+        expect(pushes[0].messages[1].text).toMatch(/^รายการสินค้าในบิล จาก.+\nยอดที่ต้องชำระ ฿50\.00/);
+        await request(app.getHttpServer()).get(pushes[0].messages[2].originalContentUrl.replace('https://shop.example.com', '')).set('cf-ray', 'x').expect(200);
+        const log = await db.auditLog.findFirst({ where: { action: 'LINE_SEND_BILL_IMAGE' }, orderBy: { createdAt: 'desc' } });
+        expect(log).toMatchObject({ entity: 'PosBillImage', details: { target: 'shop', sent: 1 } });
+
+        // a member without LINE: name and phone for the staff
+        await send(C, { target: 'shop', customerId: member.id, ...pic, payment: { method: 'COD', amount: 50 } }).expect(201);
+        expect(pushes[1].messages[0].text).toContain('ลูกค้า: สมาชิกยังไม่ผูก 0861116666');
+
+        // 6 pictures + 2 texts = 5 + 3 messages, in order
+        pushes.length = 0;
+        const six = Array.from({ length: 6 }, (_, i) => ({ image: jpeg(100 + i), preview: jpeg(10) }));
+        await send(C, { target: 'shop', pictures: six, payment: { method: 'COD', amount: 50 } }).expect(201);
+        expect(pushes.map((p) => p.messages.length)).toEqual([5, 3]);
+        const lastPic = await request(app.getHttpServer()).get(pushes[1].messages[2].originalContentUrl.replace('https://shop.example.com', '')).buffer(true).expect(200);
+        expect(lastPic.body.length).toBe(109);
+
+        // a closed walk-in bill: the customer comes from the bill; another member's id is refused
+        const prod = (await api('post', '/products', A, { name: 'สินค้าไลน์ร้าน', unit: 'ชิ้น', basePrice: 10, priceLevel1: 10, costPrice: 1 }).expect(201)).body;
+        await api('post', '/inventory/adjust', A, { productId: prod.id, type: 'ADD', amount: 20, reason: 'e2e' }).expect(201);
+        const sh = (await api('post', '/shifts/open', A, { startingCash: 0, terminalId: 'e2e-term-lineshop' }).expect(201)).body.shift;
+        const sell = async (customerId?: string) => (await api('post', '/orders/checkout', A, { clientOrderId: randomUUID(), shiftId: sh.id, customerId, items: [{ productId: prod.id, quantity: 1, unitPrice: 10 }], payments: [{ method: 'CASH', amount: 10 }] }).expect(201)).body;
+        const walkIn = await sell();
+        const owned = await sell(member.id);
+        pushes.length = 0;
+        await send(C, { target: 'shop', ...pic, orderId: walkIn.id }).expect(201);
+        expect(pushes[0].messages[0].text).toContain(`ลูกค้า: ลูกค้าทั่วไป\nบิลเลขที่ ${walkIn.orderNumber}`);
+        expect(pushes[0].messages[1].text).toContain('บิลนี้ชำระเงินครบแล้ว');
+        await send(C, { target: 'shop', ...pic, orderId: owned.id }).expect(201);
+        expect(pushes[1].messages[0].text).toContain('ลูกค้า: สมาชิกยังไม่ผูก');
+        await send(C, { target: 'shop', customerId: member.id, ...pic, orderId: walkIn.id }).expect(400);
+        // the customer way still needs a member; no other target
+        await send(C, { ...pic, orderId: walkIn.id }).expect(400);
+        await send(C, { target: G, ...pic }).expect(400);
+      } finally {
+        await db.onlineShopConfig.update({ where: { id: 1 }, data: { staffGroupId: was?.staffGroupId ?? null } });
+        await db.lineGroup.deleteMany({ where: { groupId: G } });
+      }
     });
   });
 

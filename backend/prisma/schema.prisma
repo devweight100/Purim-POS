@@ -1465,7 +1465,8 @@ model CustomerFavoriteProduct {
 /// address (signed link), so it is kept 30 days, then removed when the next one is sent.
 model PosBillImage {
   id          String   @id @default(uuid())
-  customerId  String   @map("customer_id")
+  /// null = a walk-in bill sent to the shop's LINE group
+  customerId  String?  @map("customer_id")
   /// JPEG, about 1120 px wide
   image       Bytes
   /// small JPEG for the LINE chat list (LINE allows at most 1 MB)

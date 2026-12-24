@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import qrcode from 'qrcode-generator';
-import { CheckCircle2, MessageCircle, RefreshCw } from 'lucide-react';
+import { CheckCircle2, MessageCircle, RefreshCw, Store } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
@@ -231,6 +231,12 @@ export function LineLinkQrDialog() {
             </Button>
           ) : (
             <>
+              {req?.onShop && (
+                <Button type="button" className="mr-auto bg-[#06C755] text-white hover:bg-[#05b14c]" onClick={() => { const go = req.onShop; closeLineLinkQr(); go?.(); }} data-testid="line-link-qr-shop">
+                  <Store className="h-4 w-4" aria-hidden />
+                  ส่งไปไลน์ร้านแทน
+                </Button>
+              )}
               <Button ref={expired ? undefined : mainRef} type="button" variant="outline" onClick={() => closeLineLinkQr()}>
                 ปิด (Esc)
               </Button>

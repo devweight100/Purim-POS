@@ -8,16 +8,16 @@ import { capturePrintable } from '@/lib/pdf-print-service';
 import type { DeliveryNoteData } from '@/lib/delivery-note';
 import type { StoreSettings } from '@/lib/store-settings-storage';
 import type { BankAccount } from '@/lib/bank-account-storage';
-import type { BillQrKind } from '@shared/bill-share';
+import { billImagePages, type BillQrKind } from '@shared/bill-share';
 import type { PromptPayIdType } from '@shared/promptpay';
 import { BankLogo } from '@/components/common/BankLogo';
 import { PromptPayQr } from '@/components/common/PromptPayQr';
 import { slipMoney } from './slip-parts';
 
 /**
- * The bill as a picture for the customer (docs/pos-bill-image.md): the shop, the customer, every line with its price
- * and the total, readable on a phone, and how to pay it (cash on delivery / transfer with the account and its QR /
- * paid). Drawn from the same numbers as บิลส่งของ (billToDeliveryNote, shared cart rules) or the closed bill.
+ * The bill as pictures for the customer (docs/pos-bill-image.md), readable on a phone: the lines with their prices, at
+ * most 12 per picture, then one picture with the total and how to pay it (cash on delivery / transfer with the account
+ * and its QR / paid). Drawn from the same numbers as บิลส่งของ (billToDeliveryNote, shared cart rules) or the closed bill.
  * Not a receipt: no receipt number, no VAT wording.
  */
 export const BILL_IMAGE_WIDTH = 560;
@@ -49,7 +49,7 @@ function PaymentQr({ p, size }: { p: Extract<BillImagePayment, { method: 'TRANSF
 }
 
 /** the payment box under the total */
-function PaymentBox({ p, qrInline }: { p: BillImagePayment; qrInline: boolean }) {
+function PaymentBox({ p }: { p: BillImagePayment }) {
   if (p.method === 'PAID') {
     return (
       <div data-bill-image-pay="PAID" className="mt-3 flex items-center justify-center gap-2 rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-2.5 leading-normal text-emerald-700">
@@ -93,63 +93,83 @@ function PaymentBox({ p, qrInline }: { p: BillImagePayment; qrInline: boolean })
         </div>
       </div>
       {owed}
-      {qrInline && p.qr !== 'none' && (
+      {p.qr !== 'none' && (
         <div className="flex justify-center rounded-lg bg-white py-3" data-bill-image-qr="">
-          <PaymentQr p={p} size={220} />
+          <PaymentQr p={p} size={300} />
         </div>
       )}
     </div>
   );
 }
 
-export const BillImageCard = React.forwardRef<
-  HTMLDivElement,
-  { data: DeliveryNoteData; settings: StoreSettings; payment?: BillImagePayment | null; /** the QR inside the picture (copy); LINE sends it as its own picture */ qrInline?: boolean }
->(({ data: d, settings, payment, qrInline = false }, ref) => {
-  const logo = settings.logoUrl || '/brand/purim-logo.png';
+type CardProps = { data: DeliveryNoteData; settings: StoreSettings; /** picture number of all the pictures of this bill */ page: number; pages: number };
+
+/** shop, bill, customer: on every picture, so a picture alone still says whose bill it is */
+function CardHead({ data: d, settings, page, pages, title }: CardProps & { title: string }) {
+  return (
+    <>
+      <div className="flex items-center gap-3 border-b-2 border-slate-200 pb-4">
+        {/* eslint-disable-next-line @next/next/no-img-element -- drawn into a canvas, next/image adds nothing */}
+        <img src={settings.logoUrl || '/brand/purim-logo.png'} alt="" className="h-14 w-14 shrink-0 rounded-xl object-contain" />
+        <div className="min-w-0 flex-1">
+          <div className="text-[20px] font-bold break-words">{settings.storeName || 'ร้าน'}</div>
+          {settings.storePhone && <div className="text-[13px] text-slate-600">โทร {settings.storePhone}</div>}
+        </div>
+        <div className="shrink-0 text-right">
+          <div className="text-[17px] font-bold text-indigo-700">{title}</div>
+          {d.source === 'order' && d.reference && <div className="text-[13px] font-bold text-slate-700" data-bill-image-ref="">บิล {d.reference}</div>}
+          <div className="text-[12px] text-slate-500">{formatDocDate(d.printedAt, { time: true })}</div>
+        </div>
+      </div>
+      <div className="mt-3 flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-2.5 leading-normal">
+        <span className="shrink-0 text-slate-500">ลูกค้า</span>
+        <span className="min-w-0 flex-1 font-bold break-words">{d.customerName || 'ลูกค้าทั่วไป'}</span>
+        <span className="shrink-0 text-[13px] font-bold text-slate-600">รูปที่ {page}/{pages}</span>
+      </div>
+    </>
+  );
+}
+
+const CARD = 'bg-white p-6 text-[15px] leading-snug text-slate-900';
+
+/** Up to 12 lines of the bill (billImagePages). The total is never here: it has its own picture. */
+export const BillLinesCard = React.forwardRef<HTMLDivElement, CardProps & { from: number; lines: DeliveryNoteData['lines'] }>(({ from, lines, ...card }, ref) => (
+  <div ref={ref} data-bill-image="lines" style={{ width: BILL_IMAGE_WIDTH }} className={CARD}>
+    <CardHead {...card} title="รายการสินค้า" />
+    <div className="mt-3">
+      {lines.map((l, i) => (
+        <div key={i} className="flex gap-3 border-b border-slate-100 py-2.5" data-bill-image-line="">
+          <div className="w-7 shrink-0 text-right text-slate-400">{from + i}.</div>
+          <div className="min-w-0 flex-1">
+            <div className="font-bold break-words">{l.name}</div>
+            <div className="text-[13px] text-slate-600">
+              {formatQty(l.quantity, { grouping: true })} {l.unitName} × ฿{slipMoney(l.unitPrice)}
+              {l.discount > 0 && <span className="text-rose-600"> · ส่วนลด {l.discountNote ? `${l.discountNote} ` : ''}-฿{slipMoney(l.discount)}</span>}
+            </div>
+            {l.note && <div className="text-[12px] text-slate-500 break-words">หมายเหตุ: {l.note}</div>}
+          </div>
+          <div className="shrink-0 text-right font-bold tabular-nums">฿{slipMoney(l.lineTotal)}</div>
+        </div>
+      ))}
+    </div>
+    <div className="mt-3 text-center text-[13px] text-slate-500">
+      รายการที่ {lines.length > 1 ? `${from}-${from + lines.length - 1}` : from} จาก {card.data.lines.length.toLocaleString('th-TH')} · {card.page + 1 < card.pages ? 'มีต่อรูปถัดไป' : 'ยอดรวมอยู่รูปถัดไป'}
+    </div>
+  </div>
+));
+BillLinesCard.displayName = 'BillLinesCard';
+
+/** The last picture: totals, how to pay and the QR. */
+export const BillTotalCard = React.forwardRef<HTMLDivElement, CardProps & { payment?: BillImagePayment | null }>(({ payment, ...card }, ref) => {
+  const d = card.data;
   const discounts = [
     d.billDiscount > 0 && { label: 'ส่วนลดท้ายบิล', value: d.billDiscount },
     d.pointsDiscount > 0 && { label: 'ส่วนลดจากแต้ม', value: d.pointsDiscount },
     d.claimDiscount > 0 && { label: 'ส่วนลดสินค้าเคลม', value: d.claimDiscount },
   ].filter(Boolean) as { label: string; value: number }[];
   return (
-    <div ref={ref} data-bill-image="" style={{ width: BILL_IMAGE_WIDTH }} className="bg-white p-6 text-[15px] leading-snug text-slate-900">
-      <div className="flex items-center gap-3 border-b-2 border-slate-200 pb-4">
-        {/* eslint-disable-next-line @next/next/no-img-element -- drawn into a canvas, next/image adds nothing */}
-        <img src={logo} alt="" className="h-14 w-14 shrink-0 rounded-xl object-contain" />
-        <div className="min-w-0 flex-1">
-          <div className="text-[20px] font-bold break-words">{settings.storeName || 'ร้าน'}</div>
-          {settings.storePhone && <div className="text-[13px] text-slate-600">โทร {settings.storePhone}</div>}
-        </div>
-        <div className="shrink-0 text-right">
-          <div className="text-[17px] font-bold text-indigo-700">รายการสินค้า</div>
-          {d.source === 'order' && d.reference && <div className="text-[13px] font-bold text-slate-700" data-bill-image-ref="">บิล {d.reference}</div>}
-          <div className="text-[12px] text-slate-500">{formatDocDate(d.printedAt, { time: true })}</div>
-        </div>
-      </div>
-
-      <div className="mt-3 flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-2.5 leading-normal">
-        <span className="shrink-0 text-slate-500">ลูกค้า</span>
-        <span className="min-w-0 font-bold break-words">{d.customerName || 'ลูกค้าทั่วไป'}</span>
-      </div>
-
-      <div className="mt-3">
-        {d.lines.map((l, i) => (
-          <div key={i} className="flex gap-3 border-b border-slate-100 py-2.5" data-bill-image-line="">
-            <div className="w-6 shrink-0 text-right text-slate-400">{i + 1}.</div>
-            <div className="min-w-0 flex-1">
-              <div className="font-bold break-words">{l.name}</div>
-              <div className="text-[13px] text-slate-600">
-                {formatQty(l.quantity, { grouping: true })} {l.unitName} × ฿{slipMoney(l.unitPrice)}
-                {l.discount > 0 && <span className="text-rose-600"> · ส่วนลด {l.discountNote ? `${l.discountNote} ` : ''}-฿{slipMoney(l.discount)}</span>}
-              </div>
-              {l.note && <div className="text-[12px] text-slate-500 break-words">หมายเหตุ: {l.note}</div>}
-            </div>
-            <div className="shrink-0 text-right font-bold tabular-nums">฿{slipMoney(l.lineTotal)}</div>
-          </div>
-        ))}
-      </div>
-
+    <div ref={ref} data-bill-image="total" style={{ width: BILL_IMAGE_WIDTH }} className={CARD}>
+      <CardHead {...card} title="สรุปยอด" />
       <div className="mt-3 space-y-1">
         <div className="flex justify-between text-slate-600">
           <span>รวมค่าสินค้า {d.lines.length.toLocaleString('th-TH')} รายการ</span>
@@ -172,7 +192,7 @@ export const BillImageCard = React.forwardRef<
         <span className="text-[17px] font-bold">ยอดรวมทั้งสิ้น</span>
         <span className="text-[28px] leading-[1.5] font-bold text-indigo-700 tabular-nums" data-bill-image-total="">฿{slipMoney(d.total)}</span>
       </div>
-      {payment && <PaymentBox p={payment} qrInline={qrInline} />}
+      {payment && <PaymentBox p={payment} />}
       {d.note && <div className="mt-3 text-[13px] text-slate-600 whitespace-pre-wrap break-words">หมายเหตุ: {d.note}</div>}
       <div className="mt-3 text-center text-[12px] text-slate-400">
         {payment?.method === 'PAID' ? 'รูปนี้ไม่ใช่ใบเสร็จรับเงิน' : 'รายการนี้ยังไม่ใช่ใบเสร็จรับเงิน'}
@@ -180,40 +200,7 @@ export const BillImageCard = React.forwardRef<
     </div>
   );
 });
-BillImageCard.displayName = 'BillImageCard';
-
-/** The QR of a transfer as its own picture (sent to LINE after the bill: easy to save and scan in a bank app). */
-export const BillQrCard = React.forwardRef<
-  HTMLDivElement,
-  { settings: StoreSettings; payment: Extract<BillImagePayment, { method: 'TRANSFER' }>; customerName?: string | null }
->(({ settings, payment: p, customerName }, ref) => (
-  <div ref={ref} data-bill-qr="" style={{ width: BILL_IMAGE_WIDTH }} className="bg-white p-6 text-[15px] leading-snug text-slate-900">
-    <div className="flex items-center gap-3 border-b-2 border-slate-200 pb-3">
-      {/* eslint-disable-next-line @next/next/no-img-element -- drawn into a canvas, next/image adds nothing */}
-      <img src={settings.logoUrl || '/brand/purim-logo.png'} alt="" className="h-12 w-12 shrink-0 rounded-xl object-contain" />
-      <div className="min-w-0 flex-1">
-        <div className="text-[19px] font-bold break-words">{settings.storeName || 'ร้าน'}</div>
-        <div className="text-[13px] text-slate-600">สแกนเพื่อชำระเงิน{customerName ? ` · คุณ${customerName}` : ''}</div>
-      </div>
-    </div>
-    <div className="mt-4 flex justify-center">
-      <PaymentQr p={p} size={340} />
-    </div>
-    <div className="mt-4 flex items-center gap-3 rounded-xl bg-slate-50 px-3 py-2.5">
-      <BankLogo account={p.bank} size={40} />
-      <div className="min-w-0 flex-1">
-        <div className="font-bold break-words">{p.bank.bankName}</div>
-        <div className="text-[17px] font-bold tabular-nums">{p.bank.accountNumber}</div>
-        <div className="text-[13px] text-slate-600 break-words">ชื่อบัญชี {p.bank.accountName}</div>
-      </div>
-    </div>
-    <div className="mt-3 flex items-center justify-between rounded-xl bg-sky-50 px-4 py-2 leading-normal">
-      <span className="font-bold">{amountLabel(p)}</span>
-      <span className="text-[26px] leading-[1.5] font-bold text-sky-800 tabular-nums">฿{slipMoney(p.amount)}</span>
-    </div>
-  </div>
-));
-BillQrCard.displayName = 'BillQrCard';
+BillTotalCard.displayName = 'BillTotalCard';
 
 const waitImages = (el: HTMLElement) =>
   Promise.all(Array.from(el.querySelectorAll('img')).map((img) =>
@@ -240,17 +227,22 @@ async function renderToCanvas(card: (ref: (n: HTMLDivElement | null) => void) =>
   }
 }
 
-export function renderBillCanvas(
-  data: DeliveryNoteData,
-  settings: StoreSettings,
-  payment?: BillImagePayment | null,
-  opts: { qrInline?: boolean } = {},
-): Promise<HTMLCanvasElement> {
-  return renderToCanvas((ref) => <BillImageCard ref={ref} data={data} settings={settings} payment={payment} qrInline={opts.qrInline} />);
-}
+export interface BillPicture { label: string; canvas: () => Promise<HTMLCanvasElement> }
 
-export function renderQrCanvas(settings: StoreSettings, payment: Extract<BillImagePayment, { method: 'TRANSFER' }>, customerName?: string | null) {
-  return renderToCanvas((ref) => <BillQrCard ref={ref} settings={settings} payment={payment} customerName={customerName} />);
+/** The pictures of a bill, in order: its lines, 12 per picture, then ALWAYS one with the total, how to pay and the QR. */
+export function billPictures(data: DeliveryNoteData, settings: StoreSettings, payment?: BillImagePayment | null): BillPicture[] {
+  const parts = billImagePages(data.lines);
+  const pages = parts.length + 1;
+  return [
+    ...parts.map((part, i) => ({
+      label: part.lines.length > 1 ? `รายการที่ ${part.from}-${part.from + part.lines.length - 1}` : `รายการที่ ${part.from}`,
+      canvas: () => renderToCanvas((ref) => <BillLinesCard ref={ref} data={data} settings={settings} page={i + 1} pages={pages} {...part} />),
+    })),
+    {
+      label: payment?.method === 'TRANSFER' && payment.qr !== 'none' ? 'ยอดรวม + QR' : 'ยอดรวม',
+      canvas: () => renderToCanvas((ref) => <BillTotalCard ref={ref} data={data} settings={settings} page={pages} pages={pages} payment={payment} />),
+    },
+  ];
 }
 
 export function canvasBlob(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg', quality?: number): Promise<Blob> {

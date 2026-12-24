@@ -923,6 +923,14 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - No migration, no desktop change.
 - Verified: backend tsc, jest 328, e2e 221 passed (9 skipped) on a fresh DB; frontend tsc, eslint 0 errors, vitest 693, next build; Playwright full suite in two halves on fresh DBs: 305 passed, 4 skipped, 2 failed on the first run. `93` measured the picture while it was still resizing (test fixed: waits until it is at rest). `43` (online order -> POS) did not open the POS within 15 s while both halves shared the machine; cause not found, not touched by this round. Both then passed 3 of 3 runs on fresh DBs. Only tried on generated pictures, not yet on the owner's real ones.
 
+## 2026-12-25 Bill pictures: 12 lines each, total + QR always apart; "ไลน์ร้าน" for any bill (docs/pos-bill-image.md §6)
+
+- Pictures (copy and LINE): at most 12 lines each, then always one with the total, payment and QR (`billImagePages`, `billPictures`). Copying goes picture by picture in `BillPagesDialog` (Enter = next); save-all as files.
+- "ไลน์ร้าน" sends any bill (walk-in, member without LINE, closed) to the staff LINE group of ตั้งค่า > ร้านออนไลน์; staff forward it. Also in the "ผูก LINE" QR window. `GET /online-shop/bill-image/shop-status`; `POST /online-shop/bill-image/line` now takes `target` and `pictures[]` (5 messages per LINE call, `LineService.pushAll`).
+- Additive migration `20270105000000_pos_bill_image_no_member` (`pos_bill_images.customer_id` nullable). No `desktop/` change.
+- Verified: backend jest 330, backend e2e 225 (fresh DB; `full-backup` skipped locally, runs in CI), vitest 704, tsc / eslint 0 errors, next build, Playwright 68 + 69 + screenshots at the 3 sizes; the full Playwright suite in CI.
+- Not tested against the real LINE service or the shop's server.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

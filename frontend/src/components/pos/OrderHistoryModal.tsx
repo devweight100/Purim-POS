@@ -30,7 +30,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Clock, Search, Calendar, ChevronDown, FileText, RotateCcw, Ban, AlertTriangle, TrendingUp, Package, CreditCard, Edit3, ClipboardList, Image as ImageIcon, MessageCircle } from 'lucide-react';
+import { Clock, Search, Calendar, ChevronDown, FileText, RotateCcw, Ban, AlertTriangle, TrendingUp, Package, CreditCard, Edit3, ClipboardList, Image as ImageIcon, MessageCircle, Store } from 'lucide-react';
 import { printOrderPickingSlip } from '@/lib/pos/picking';
 import { startOrderBillShare, type ShareableOrder } from '@/lib/pos/bill-image-actions';
 import { toast } from 'sonner';
@@ -663,11 +663,21 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
                                   data-testid="pos-history-bill-line"
                                   disabled={!order.customerId && !order.customer?.id}
                                   onClick={() => startOrderBillShare('line', order as ShareableOrder)}
-                                  title={order.customerId || order.customer?.id ? 'ส่งรูปบิลไปที่ LINE ของลูกค้าสมาชิกเจ้าของบิล' : 'บิลนี้ไม่ได้ระบุลูกค้าสมาชิก จึงส่ง LINE ไม่ได้'}
+                                  title={order.customerId || order.customer?.id ? 'ส่งรูปบิลไปที่ LINE ของลูกค้าสมาชิกเจ้าของบิล' : 'บิลนี้ไม่ได้ระบุลูกค้าสมาชิก จึงส่ง LINE ลูกค้าไม่ได้ (กดไลน์ร้านแทน)'}
                                   aria-label="ส่งรูปบิลทาง LINE"
                                   className="h-8 w-8 bg-[#06C755] hover:bg-[#05b14c] text-white rounded-lg inline-flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
                                   <MessageCircle className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="pos-history-bill-shop"
+                                  onClick={() => startOrderBillShare('shop', order as ShareableOrder)}
+                                  title="ส่งรูปบิลเข้ากลุ่ม LINE ของร้าน แล้วส่งต่อให้ลูกค้า"
+                                  aria-label="ส่งรูปบิลไปไลน์ร้าน"
+                                  className="h-8 w-8 bg-white hover:bg-emerald-50 text-emerald-700 border border-[#06C755] rounded-lg inline-flex items-center justify-center cursor-pointer"
+                                >
+                                  <Store className="w-4 h-4" />
                                 </button>
                               </>
                             )}

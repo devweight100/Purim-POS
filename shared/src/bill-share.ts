@@ -40,6 +40,29 @@ export function billQrKind(bank: BillShareBank | null | undefined, amount: numbe
   return 'none';
 }
 
+/** Pictures of one bill: at most this many lines each, then ALWAYS one more picture with the total and the QR (owner 2026-12-25). */
+export const BILL_IMAGE_LINES = 12;
+/** at most this many pictures per send (39 x 12 = 468 lines) */
+export const BILL_IMAGE_MAX_PICTURES = 40;
+
+/** The lines of each picture before the total picture; `from` = number of its first line. */
+export function billImagePages<T>(lines: T[]): { from: number; lines: T[] }[] {
+  const out: { from: number; lines: T[] }[] = [];
+  for (let i = 0; i < lines.length; i += BILL_IMAGE_LINES) out.push({ from: i + 1, lines: lines.slice(i, i + BILL_IMAGE_LINES) });
+  return out;
+}
+
+/** First message to the shop's own LINE group: whose bill it is. The next messages can be forwarded as they are. */
+export function billForwardText(i: { customerName?: string | null; phone?: string | null; orderNumber?: string | null; sentBy?: string | null }): string {
+  return [
+    'บิลรอส่งต่อให้ลูกค้า',
+    `ลูกค้า: ${i.customerName || 'ลูกค้าทั่วไป'}${i.phone ? ` ${i.phone}` : ''}`,
+    ...(i.orderNumber ? [`บิลเลขที่ ${i.orderNumber}`] : []),
+    ...(i.sentBy ? [`ส่งจากหน้าขายโดย ${i.sentBy}`] : []),
+    'ส่งต่อข้อความและรูปด้านล่างนี้ให้ลูกค้าได้เลย',
+  ].join('\n');
+}
+
 const baht = (n: number) => '฿' + round2n(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** What is owed on a closed bill: a credit bill's remaining debt, else nothing (paid). */
@@ -50,7 +73,8 @@ export function closedBillDue(order: { totalAmount: unknown; debt?: { remainingA
 }
 
 export interface BillShareTextInput {
-  customerName: string;
+  /** empty = a walk-in bill */
+  customerName?: string | null;
   storeName: string;
   orderNumber?: string | null;
   method?: BillShareMethod | null;
@@ -61,13 +85,13 @@ export interface BillShareTextInput {
   /** a closed bill (credit): the amount is "ยอดค้างชำระ" */
   closed?: boolean;
   bank?: BillShareBank | null;
-  /** a QR picture is sent after the bill picture */
+  /** the QR in the last picture (total and how to pay) */
   qr?: BillQrKind;
 }
 
 /** The LINE text sent before the pictures. */
 export function billShareText(i: BillShareTextInput): string {
-  const lines = [`รายการสินค้าในบิลของคุณ${i.customerName} จาก${i.storeName}`];
+  const lines = [`รายการสินค้าในบิล${i.customerName ? `ของคุณ${i.customerName}` : ''} จาก${i.storeName}`];
   if (i.orderNumber) lines.push(`บิลเลขที่ ${i.orderNumber}`);
   if (i.method === 'PAID') {
     lines.push('บิลนี้ชำระเงินครบแล้ว ขอบคุณที่ใช้บริการ');
@@ -84,8 +108,8 @@ export function billShareText(i: BillShareTextInput): string {
   if (i.bank) {
     lines.push(i.bank.bankName, `เลขที่บัญชี ${i.bank.accountNumber}`, `ชื่อบัญชี ${i.bank.accountName}`);
   }
-  if (i.qr === 'promptpay') lines.push(`สแกน QR พร้อมเพย์ในรูปถัดไปได้เลย (ล็อกยอด ${baht(amount)} ไว้แล้ว)`);
-  else if (i.qr === 'image') lines.push('สแกน QR ในรูปถัดไป แล้วใส่ยอดตามบิล');
+  if (i.qr === 'promptpay') lines.push(`สแกน QR พร้อมเพย์ในรูปสุดท้ายได้เลย (ล็อกยอด ${baht(amount)} ไว้แล้ว)`);
+  else if (i.qr === 'image') lines.push('สแกน QR ในรูปสุดท้าย แล้วใส่ยอดตามบิล');
   lines.push('โอนแล้วส่งสลิปในแชทนี้ได้เลย');
   return lines.join('\n');
 }

@@ -4,6 +4,9 @@
 > แล้วอยากให้มีปุ่มที่สามารถคัดลอกบิลเป็นรูปภาพได้ทันทีไม่ต้องมาไล่แคปจอส่งให้ลูกค้า
 > แล้วทำปุ่มส่ง line ให้ด้วย เอาไว้ส่งรูปรายการสินค้าในบิลไปให้ลูกค้าสมาชิกเจ้าของบิล"
 
+> **2026-12-25: section 6 changes the pictures and adds "ไลน์ร้าน".** Where sections 3-5 say one picture, or a separate
+> QR picture, section 6 is what the code does now.
+
 ## 1. One hold-bill button (list layout)
 - `PosListLayout` had "พักบิล" (hold; empty cart = open held bills) and a separate "ดูบิลพัก". Now one purple button
   (`data-testid="pos-held-btn"`), the same rule as F10 / Ctrl+P and the touch layout:
@@ -107,7 +110,44 @@ LINE; "รูปบิล" (copy) opens the same dialog and puts the QR inside t
 - Not recorded as a payment: choosing "โอนเงิน" only tells the customer; the money is still received in the POS /
   ลูกหนี้ as before.
 
+## 6. 12 lines per picture, the total + QR always apart, "ไลน์ร้าน" for any bill (owner 2026-12-25)
+> "แก้ไขรูปที่คัดลอกบิลให้เป็นรูปละ ไม่เกิน 12 รายการ แล้ว qr code และยอดรวมแยกออกมาอีกรูปนึงเสมอ"
+> "ต้องการให้สามารถส่งรูปบิลให้ line ร้านได้สำหรับทุกบิล เพราะหลายครั้งลูกค้ายังไม่ผูกสมาชิก ให้กดส่งไปที่ไลน์ของร้านแทนแล้วให้คนส่งต่อไปให้ลูกค้าอีกที"
+
+**Pictures** (`billPictures` in `BillImageCard.tsx`, rule `billImagePages` / `BILL_IMAGE_LINES` in `shared/src/bill-share.ts`),
+the same for copy and LINE:
+- the lines, at most 12 per picture, numbered on ("รายการที่ 13-14 จาก 14");
+- then ALWAYS one more picture "สรุปยอด": goods total, discounts, delivery fee, grand total, how to pay, the QR (300 px),
+  bill note. So a one-line bill is 2 pictures. No total is shown on the line pictures;
+- every picture has the shop, bill number, customer and "รูปที่ n/m".
+
+**Copy**: a clipboard holds one picture (browsers and the desktop app). Picture 1 is copied at once and
+`BillPagesDialog` opens with all pictures: paste in the chat, come back, Enter = copy the next one, Enter after the last
+= close; click = copy any picture; "บันทึกทุกรูปเป็นไฟล์" saves them all. Where nothing can be copied every picture is
+saved as `bill-<yyyymmdd>-<hhmm>-<n>.png` and no window opens. No `desktop/` change.
+
+**"ไลน์ร้าน"** next to every "ส่ง LINE" (both POS layouts, POS history, back-office bills menu + bill dialog) and
+"ส่งไปไลน์ร้านแทน" in the "ผูก LINE" QR window. Enabled for every bill: walk-in, member without LINE, closed.
+- "The shop's LINE" is the staff group chosen in ตั้งค่า > ร้านออนไลน์ (`OnlineShopConfig.staffGroupId`, the one that gets
+  new-order alerts). A LINE official account cannot send to itself.
+- `GET /online-shop/bill-image/shop-status` (POS_SELL) -> `{ ready, groupName, reason }`, asked before the payment
+  dialog; the reason says what to set (token, https address, no group chosen, bot has left the group).
+- The group gets: "บิลรอส่งต่อให้ลูกค้า" with customer, phone, bill number and who sent it (`billForwardText`), then the
+  customer's own text and pictures, which can be forwarded as they are.
+
+**API** `POST /online-shop/bill-image/line` `{ target?: 'customer' | 'shop', customerId?, pictures: [{ image, preview }],
+orderId?, payment? }` (1-40 pictures; replaces `image` / `preview` / `qr` / `qrPreview`: a POS page left open during the
+update must be reloaded, the error says F5). For a closed bill sent to the shop the customer is the bill's own.
+- LINE takes 5 messages per call: `LineService.pushAll` sends in order and stops at the first refusal; a send that
+  stopped half-way is an error that says how many messages went out.
+- LINE's quota counts people, not messages: each call to a group counts every member of the group. A bill of up to 36
+  lines (3 + 1 pictures) to a customer, or up to 24 lines to the group, is one call.
+- Migration `20270105000000_pos_bill_image_no_member`: `pos_bill_images.customer_id` may be null (walk-in).
+
 ## Tests
+- Section 6: shared spec (12 / 13 / 30 lines, group text); backend e2e "ไลน์ร้าน" (no group / bot left / walk-in / member
+  without LINE / 6 pictures = 5 + 3 messages / closed bills / refusals); e2e 68 (copy window by keyboard, QR only in the
+  last picture, 13 lines = 3 pictures to the group, history button), e2e 69 (way out of the QR window).
 - e2e `68-pos-bill-image.spec.ts`: one hold-bill button (hold, then open the held bills), no refresh button, F5 still
   refreshes; bar fits 1366 / 1920 / 1093 with spacing; copy = PNG 1120 px on the clipboard, through a fake desktop
   bridge, and as a download when neither works; LINE disabled without a member, "not linked" message, linked member

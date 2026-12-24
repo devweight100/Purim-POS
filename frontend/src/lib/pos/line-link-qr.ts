@@ -14,6 +14,8 @@ export interface LineLinkQrRequest {
   /** shown as the main button once linked ("ส่งบิลต่อ"); without it the button only closes */
   onLinked?: () => void;
   continueLabel?: string;
+  /** "ส่งไปไลน์ร้านแทน": the customer cannot link now, the bill goes to the shop's LINE group */
+  onShop?: () => void;
 }
 
 export interface LineLinkQrAnswer {

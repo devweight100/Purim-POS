@@ -249,7 +249,14 @@ export class OnlineShopAdminController {
     return this.bills.status(String(customerId || ''));
   }
 
-  /** POS "ส่ง LINE": body { customerId, image, preview, orderId?, payment?, qr?, qrPreview? } (pictures drawn by the POS; see PosBillLineService.send) */
+  /** POS "ไลน์ร้าน": can bills go to the shop's LINE group */
+  @RequirePermissions('POS_SELL')
+  @Get('bill-image/shop-status')
+  billImageShopStatus() {
+    return this.bills.shopStatus();
+  }
+
+  /** POS "ส่ง LINE" / "ไลน์ร้าน": body { target?, customerId?, pictures, orderId?, payment? } (pictures drawn by the POS; see PosBillLineService.send) */
   @RequirePermissions('POS_SELL')
   @Post('bill-image/line')
   billImageLine(@Body() body: any, @Request() req: any) {

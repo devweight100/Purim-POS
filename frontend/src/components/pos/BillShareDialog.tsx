@@ -9,6 +9,7 @@ import { fetchBankAccountsFromBackend, loadBankAccounts, type BankAccount } from
 import { closeBillShare, runBillShare, useBillShare } from '@/lib/pos/bill-image-actions';
 import { billQrKind, type BillQrKind } from '@shared/bill-share';
 import type { BillImagePayment } from './BillImageCard';
+import { BillPagesDialog } from './BillPagesDialog';
 import { slipMoney } from './slip-parts';
 
 type Method = 'COD' | 'TRANSFER';
@@ -33,11 +34,20 @@ const QR_TAG: Record<BillQrKind, { text: string; cls: string }> = {
 };
 
 /**
- * The payment dialog of "รูปบิล" / "ส่ง LINE" (docs/pos-bill-image.md): cash on delivery or transfer to one of the
+ * The payment dialog of "รูปบิล" / "ส่ง LINE" / "ไลน์ร้าน" (docs/pos-bill-image.md): cash on delivery or transfer to one of the
  * shop's accounts. Keys: 1 = เก็บเงินปลายทาง, 2 = โอนเงิน, ↑/↓ = account, Enter = copy / send, Esc = close.
  * The last choice is remembered on this computer.
  */
 export function BillShareDialog() {
+  return (
+    <>
+      <BillPaymentDialog />
+      <BillPagesDialog />
+    </>
+  );
+}
+
+function BillPaymentDialog() {
   const ctx = useBillShare((s) => s.ctx);
   const [accounts, setAccounts] = useState<BankAccount[]>(() => loadBankAccounts());
   const [method, setMethod] = useState<Method>('TRANSFER');
@@ -122,7 +132,8 @@ export function BillShareDialog() {
     }
   };
 
-  const isLine = ctx?.action === 'line';
+  const isShop = ctx?.action === 'shop';
+  const isLine = ctx?.action === 'line' || isShop;
   return (
     <Dialog open={!!ctx} onOpenChange={(o) => !o && closeBillShare()}>
       <DialogContent
@@ -134,11 +145,12 @@ export function BillShareDialog() {
         <DialogHeader className="shrink-0">
           <DialogTitle className="flex items-center gap-2">
             {isLine ? <MessageCircle className="h-5 w-5 text-[#06C755]" /> : <Copy className="h-5 w-5 text-indigo-600" />}
-            {isLine ? 'ส่งรูปบิลทาง LINE' : 'คัดลอกรูปบิล'}
+            {isShop ? 'ส่งรูปบิลไปไลน์ร้าน' : isLine ? 'ส่งรูปบิลทาง LINE' : 'คัดลอกรูปบิล'}
           </DialogTitle>
           <DialogDescription>
             เลือกวิธีชำระเงินที่จะแจ้งลูกค้า{ctx?.customerId && ctx.customerName ? ` · ${ctx.customerName}` : ''}
             {closed && ctx?.data.reference ? ` · บิล ${ctx.data.reference}` : ''}
+            {isShop ? ` · ส่งเข้ากลุ่ม ${ctx.groupName || 'LINE ของร้าน'} แล้วส่งต่อให้ลูกค้า` : ''}
           </DialogDescription>
         </DialogHeader>
 
@@ -229,7 +241,7 @@ export function BillShareDialog() {
             className={isLine ? 'bg-[#06C755] hover:bg-[#05b14c] text-white' : 'bg-indigo-600 hover:bg-indigo-700 text-white'}
           >
             {isLine ? <MessageCircle className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            {isLine ? 'ส่ง LINE' : 'คัดลอกรูปบิล'} (Enter)
+            {isShop ? 'ส่งไลน์ร้าน' : isLine ? 'ส่ง LINE' : 'คัดลอกรูปบิล'} (Enter)
           </Button>
         </div>
       </DialogContent>
