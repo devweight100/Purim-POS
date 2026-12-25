@@ -42,6 +42,7 @@ import {
   adjustSingleProductStock,
 } from '@/lib/stock-service';
 import { toast } from 'sonner';
+import { BundleLeftovers } from '@/components/inventory/BundleLeftovers';
 import { LoadErrorState } from '@/components/common/LoadErrorState';
 import { addQty, formatQty, isValidQty, qtyInputMode, qtyStep, subQty, useAllowDecimalQty } from '@/lib/qty';
 import { PageTitleIcon } from '@/components/layout/NavIcon';
@@ -64,6 +65,9 @@ const MOVEMENT_TYPES: Record<string, { label: string; tone: ChipTone }> = {
   ADJUST_SET: { label: 'ตรวจนับจริง', tone: 'neutral' },
   PRODUCT_DELETE: { label: 'ลบสินค้า', tone: 'danger' },
 };
+
+/** A set has no stock of its own: its stock comes from its parts (docs/bundle-stock.md). */
+const isSet = (p?: InvProduct | null) => !!p?.isBundle && (p.bundleItems?.length ?? 0) > 0;
 
 export default function InventoryPage() {
   const allowDecimalQty = useAllowDecimalQty();
@@ -104,6 +108,8 @@ export default function InventoryPage() {
   // Modal State for Stock Card Detail
   const [isStockCardOpen, setIsStockCardOpen] = useState(false);
   const [stockCardProduct, setStockCardProduct] = useState<InvProduct | null>(null);
+  // opens the "stock left on a set" dialog (notice button, or the replace dialog's "ไปปรับสต็อกเป็น 0" of a set)
+  const [leftoverRequest, setLeftoverRequest] = useState(0);
 
   // whole catalogue (product store): only for the adjust dialog's product list, loaded when it opens
   const { products, categories: storeCategories, fetchProducts } = useProductStore();
@@ -322,6 +328,15 @@ export default function InventoryPage() {
       });
   };
 
+  // Stock card of a part, opened from the card of its set
+  const openPartCard = async (id: string) => {
+    try {
+      openStockCardDialog(toStoreProduct(await api.products.getOne(id)));
+    } catch (err) {
+      toast.error(`เปิดสต็อกการ์ดไม่สำเร็จ: ${(err as Error | undefined)?.message || 'ติดต่อเซิร์ฟเวอร์ไม่ได้'}`);
+    }
+  };
+
   // Deep link from the products page "⋯" menu: /inventory?product=<id>&open=card|adjust opens that dialog once
   const deepLinkDone = useRef(false);
   useEffect(() => {
@@ -346,6 +361,7 @@ export default function InventoryPage() {
         return;
       }
       if (open === 'card') openStockCardDialog(prod);
+      else if (isSet(prod)) setLeftoverRequest((n) => n + 1); // only stock left on the set itself can be cleared
       else openAdjustDialog(prod);
     };
     void run();
@@ -416,6 +432,7 @@ export default function InventoryPage() {
   return (
     <div className="page-shell">
       {loadError && <LoadErrorState message={loadError} onRetry={() => void reloadData()} retrying={isLoading} />}
+      <BundleLeftovers reload={movementsReload} allowDecimal={allowDecimalQty} openRequest={leftoverRequest} onChanged={reloadData} />
       {/* Sleek Compact Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -1118,6 +1135,7 @@ export default function InventoryPage() {
                 onChange={(v) => {
                   const found = products.find((p: InvProduct) => p.id === v);
                   setTargetProduct(found || null);
+                  if (isSet(found) && adjustType === 'SET') setAdjustType('ADD');
                 }}
                 placeholder="พิมพ์ชื่อสินค้า / SKU เพื่อค้นหา"
                 noMatchText="ไม่พบสินค้านี้"
@@ -1150,6 +1168,12 @@ export default function InventoryPage() {
               </div>
             )}
             </div>
+
+            {isSet(targetProduct) && (
+              <p data-testid="adjust-set-note" className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
+                สินค้าจัดชุด: ปรับแล้วสต็อกของสินค้าในชุดจะเพิ่มหรือลดตาม ({targetProduct!.bundleItems!.map((bi) => `${bi.childProduct?.name || 'สินค้า'} ×${formatQty(bi.quantity)}`).join(', ')}) ถ้าต้องการนับจริงให้นับที่สินค้าในชุด
+              </p>
+            )}
 
             {/* Adjustment Type Radios */}
             <div className="space-y-1.5">
@@ -1189,6 +1213,7 @@ export default function InventoryPage() {
 
                 <button
                   type="button"
+                  disabled={isSet(targetProduct)}
                   onClick={() => {
                     setAdjustType('SET');
                     setAdjustReason(''); // no preset reason: the user picks one (BUG-10)
@@ -1196,7 +1221,7 @@ export default function InventoryPage() {
                   className={`px-3 py-2.5 rounded-xl border flex items-center justify-center gap-1.5 transition-all ${
                     adjustType === 'SET'
                       ? 'border-indigo-500 bg-indigo-50 text-indigo-800 ring-2 ring-indigo-400/40 shadow-xs'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50'
                   }`}
                 >
                   <CheckCircle2 className="w-5 h-5 text-indigo-600" />
@@ -1331,7 +1356,7 @@ export default function InventoryPage() {
 
       {/* Single Product Stock Card Modal */}
       <Dialog open={isStockCardOpen} onOpenChange={setIsStockCardOpen}>
-        <DialogContent className="bg-white border-slate-200 text-slate-900 w-[95vw] sm:w-[1320px] max-w-[1320px] max-h-[92vh] flex flex-col p-0 overflow-hidden rounded-2xl shadow-2xl">
+        <DialogContent className="bg-white border-slate-200 text-slate-900 w-[95vw] sm:w-[95vw] max-w-[1320px] sm:max-w-[1320px] max-h-[92vh] flex flex-col p-0 overflow-hidden rounded-2xl shadow-2xl">
           <DialogHeader className="border-b border-slate-200 px-8 py-5 bg-slate-50/80 shrink-0">
             <DialogTitle className="flex items-center gap-2.5 pr-10 text-section font-semibold text-fg">
               <History className="w-5 h-5 shrink-0 text-indigo-600" />
@@ -1359,6 +1384,20 @@ export default function InventoryPage() {
                 <b className="text-amber-800 font-semibold text-base ml-1">{stockCardProduct && formatPackagingBreakdown(stockCardProduct)}</b>
               </div>
             </div>
+
+            {isSet(stockCardProduct) && (
+              <div data-testid="card-set-note" className="space-y-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-950">
+                <p>สินค้าจัดชุดไม่มีสต็อกของตัวเอง ยอดคงเหลือคิดจากสินค้าในชุด การรับเข้าและขายจึงบันทึกที่สินค้าในชุด กดเพื่อดูประวัติ:</p>
+                <div className="flex flex-wrap gap-btn">
+                  {stockCardProduct!.bundleItems!.map((bi) => (
+                    <Button key={bi.childProductId} size="sm" variant="outline" className="border-indigo-300 bg-white text-indigo-800 hover:bg-indigo-100" onClick={() => void openPartCard(bi.childProductId)}>
+                      <History className="mr-1 h-3.5 w-3.5" /> {bi.childProduct?.name || 'สินค้า'} ×{formatQty(bi.quantity)}
+                    </Button>
+                  ))}
+                </div>
+                {!!cardMovements?.length && <p>รายการด้านล่างเป็นประวัติในตัวชุดเอง ช่องคงเหลือไม่ใช่จำนวนชุดที่ขายได้</p>}
+              </div>
+            )}
 
             <div className="border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
               <Table>
@@ -1410,7 +1449,7 @@ export default function InventoryPage() {
             </div>
           </div>
 
-          <DialogFooter className="border-t border-slate-200 px-8 py-4 bg-slate-50 shrink-0 flex justify-end">
+          <DialogFooter className="mx-0 mb-0 border-t border-slate-200 px-8 py-4 bg-slate-50 shrink-0 flex justify-end">
             <Button onClick={() => setIsStockCardOpen(false)} className="bg-slate-800 hover:bg-slate-900 text-white">
               ปิดหน้าต่าง
             </Button>

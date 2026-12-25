@@ -931,6 +931,18 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Verified: backend jest 330, backend e2e 225 (fresh DB; `full-backup` skipped locally, runs in CI), vitest 704, tsc / eslint 0 errors, next build, Playwright 68 + 69 + screenshots at the 3 sizes; the full Playwright suite in CI.
 - Not tested against the real LINE service or the shop's server.
 
+## 2026-12-25 Bundle stock: receiving / adjusting a set changes its parts (docs/bundle-stock.md)
+
+- Owner bug: PO of 24 sets put 24 on the set itself; parts A and B unchanged, history 1023 vs table 0.
+- One rule (`backend/src/inventory/bundle-parts.ts`) for PO receive, adjustment, supplier return, claim replacement and
+  file import (sale, void and customer return were right already).
+- Stock left on a set: notice + "สต็อกค้างในสินค้าจัดชุด" on the stock page, the user confirms how many sets go to the parts.
+- Stock card of a set points to its parts; the dialog fits 1093 px (was cut on both sides, close button cut off).
+- No migration, no `desktop/` change (server update only).
+- Verified: backend tsc + jest 333 + e2e 229/229 (fresh DB); frontend tsc + eslint 0 errors + vitest 704 + next build;
+  Playwright 98 (new) and the product / PO / claim / dialog specs.
+- Also added: opt-in scanner timing diagnostic `97-scanlog.spec.ts` (`SCANLOG=1`).
+
 ## Production Readiness Work In Progress
 
 ### Product Data

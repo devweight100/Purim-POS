@@ -1,3 +1,4 @@
+import { stockTargets, type StockTarget } from '../inventory/bundle-parts';
 import { businessTransaction } from '../prisma/business-transaction';
 import * as ledger from '../finance/ledger';
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Optional } from '@nestjs/common';
@@ -466,7 +467,8 @@ export class ClaimsService {
       let replacementProductId: string | undefined;
       let replacementBaseQuantity: number | undefined;
       let replacementProductObj: any = null;
-      let replacementPreviousStock = 0;
+      const replacementOut: (StockTarget & { previousStock: number })[] = [];
+      let replacementSetName = '';
 
       if (exchange) {
         const replacementKey = dto.replacementProductId || productId;
@@ -484,21 +486,27 @@ export class ClaimsService {
         if (!skipStockDeduction && !/^[a-zA-Z0-9-]{16,80}$/.test(dto.clientClaimId || '')) throw new BadRequestException('กรุณาระบุรหัสเคลมเพื่อป้องกันตัดสต็อกซ้ำ');
 
         if (!skipStockDeduction) {
-          const batches = await tx.stockBatch.findMany({ where: { productId: replacement.id }, orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }] });
-          replacementPreviousStock = addQty(...batches.map((batch) => batch.quantityRemaining));
-          if (replacementPreviousStock < replacementBaseQuantity) {
-            throw new BadRequestException(`สต็อกสินค้าที่นำไปเปลี่ยนไม่เพียงพอ (คงเหลือ ${replacementPreviousStock} ชิ้น, ต้องการ ${replacementBaseQuantity} ชิ้น)`);
+          // a set handed out leaves the stock of its parts (docs/bundle-stock.md)
+          const { bundle, targets } = await stockTargets(tx, replacement, replacementBaseQuantity);
+          for (const target of targets) {
+            const batches = await tx.stockBatch.findMany({ where: { productId: target.productId }, orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }] });
+            const previousStock = addQty(...batches.map((batch) => batch.quantityRemaining));
+            if (previousStock < target.qty) {
+              throw new BadRequestException(`สต็อกสินค้าที่นำไปเปลี่ยนไม่เพียงพอ${bundle ? `: ${target.name}` : ''} (คงเหลือ ${previousStock} ชิ้น, ต้องการ ${target.qty} ชิ้น)`);
+            }
+            let remainingH = toHund(target.qty);
+            for (const batch of batches) {
+              if (remainingH <= 0) break;
+              const batchH = toHund(batch.quantityRemaining);
+              const takeH = Math.min(Math.max(0, batchH), remainingH);
+              if (!takeH) continue;
+              await tx.stockBatch.update({ where: { id: batch.id }, data: { quantityRemaining: fromHund(batchH - takeH) } });
+              stockMovements.push({ batchId: batch.id, productId: target.productId, quantity: fromHund(takeH), unitCost: Number(batch.unitCost) });
+              remainingH -= takeH;
+            }
+            replacementOut.push({ ...target, previousStock });
           }
-          let remainingH = toHund(replacementBaseQuantity);
-          for (const batch of batches) {
-            if (remainingH <= 0) break;
-            const batchH = toHund(batch.quantityRemaining);
-            const takeH = Math.min(Math.max(0, batchH), remainingH);
-            if (!takeH) continue;
-            await tx.stockBatch.update({ where: { id: batch.id }, data: { quantityRemaining: fromHund(batchH - takeH) } });
-            stockMovements.push({ batchId: batch.id, quantity: fromHund(takeH), unitCost: Number(batch.unitCost) });
-            remainingH -= takeH;
-          }
+          replacementSetName = bundle ? replacement.name : '';
         }
       }
 
@@ -550,24 +558,24 @@ export class ClaimsService {
       });
 
       // Record STOCK_OUT_CLAIM in AuditLog when replacement stock is deducted
-      if (exchange && !skipStockDeduction && replacementProductObj && replacementBaseQuantity) {
+      for (const out of replacementOut) {
         await tx.auditLog.create({
           data: {
             action: 'STOCK_OUT_CLAIM',
             entity: 'Product',
-            entityId: replacementProductObj.id,
+            entityId: out.productId,
             details: {
-              productId: replacementProductObj.id,
-              sku: replacementProductObj.sku,
-              productName: replacementProductObj.name,
-              unitName: replacementProductObj.unit || 'ชิ้น',
+              productId: out.productId,
+              sku: out.sku,
+              productName: out.name,
+              unitName: out.unit,
               type: 'OUT_CLAIM',
-              quantityChange: -replacementBaseQuantity,
-              previousStock: replacementPreviousStock,
-              currentStock: subQty(replacementPreviousStock, replacementBaseQuantity),
+              quantityChange: -out.qty,
+              previousStock: out.previousStock,
+              currentStock: subQty(out.previousStock, out.qty),
               referenceType: 'CLAIM',
               referenceNo: claimNumber,
-              reason: 'เปลี่ยนสินค้าเคลมใบ #' + claimNumber,
+              reason: 'เปลี่ยนสินค้าเคลมใบ #' + claimNumber + (replacementSetName ? ` (จากชุด ${replacementSetName})` : ''),
               userName: dto.cashierName || 'เจ้าหน้าที่รับเคลม',
             },
           },
@@ -971,15 +979,20 @@ export class ClaimsService {
   private async reverseOnReject(tx: any, claim: any, actor?: ClaimActor) {
     const receipt = await tx.auditLog.findFirst({ where: { entity: 'CustomerClaim', entityId: claim.id, action: 'EXCHANGE' } });
     const movements: Array<{ batchId: string; quantity: number }> = ((receipt?.details as any)?.stockMovements || []) as any[];
+    const restoredOf = new Map<string, number>(); // per product: a set came out of its parts' batches
     let restored = 0;
     for (const m of movements) {
       const qty = Number(m.quantity) || 0;
       if (!m.batchId || qty <= 0) continue;
-      await tx.stockBatch.update({ where: { id: m.batchId }, data: { quantityRemaining: { increment: qty } } });
+      const batch = await tx.stockBatch.update({ where: { id: m.batchId }, data: { quantityRemaining: { increment: qty } } });
+      const productId = batch?.productId || claim.replacementProductId || claim.productId;
+      restoredOf.set(productId, addQty(restoredOf.get(productId) || 0, qty));
       restored = addQty(restored, qty);
     }
-    if (restored > 0) {
-      const productId = claim.replacementProductId || claim.productId;
+    for (const [productId, qty] of restoredOf) {
+      const product = await tx.product.findUnique({ where: { id: productId }, select: { sku: true, name: true, unit: true } });
+      const agg = await tx.stockBatch.aggregate({ where: { productId }, _sum: { quantityRemaining: true } });
+      const currentStock = qn(agg._sum.quantityRemaining);
       await tx.auditLog.create({
         data: {
           action: 'STOCK_IN_CLAIM_REVERSAL',
@@ -988,8 +1001,13 @@ export class ClaimsService {
           userId: actor?.id ?? null,
           details: {
             productId,
+            sku: product?.sku || '-',
+            productName: product?.name || 'สินค้า',
+            unitName: product?.unit || 'ชิ้น',
             type: 'IN_CLAIM_REVERSAL',
-            quantityChange: restored,
+            quantityChange: qty,
+            previousStock: subQty(currentStock, qty),
+            currentStock,
             referenceType: 'CLAIM',
             referenceNo: claim.claimNumber,
             reason: 'ยกเลิกเคลม คืนสินค้าที่เปลี่ยนให้ลูกค้าเข้าสต็อก #' + claim.claimNumber,

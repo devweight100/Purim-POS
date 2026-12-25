@@ -1,3 +1,4 @@
+import { stockTargets } from '../inventory/bundle-parts';
 import { businessTransaction } from '../prisma/business-transaction';
 import { baseQtyOf, calculatePurchaseBill, poUnitOptions, stockCostPerUnit, unitFactorOf } from '../../../shared/src/po-calc';
 import { Injectable, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
@@ -517,37 +518,40 @@ export class PurchaseOrdersService {
         const factor = unitFactorOf(original.unitFactor);
         const baseQty = baseQtyOf(item.receivedQty, factor);
         const costPerUnit = stockCostPerUnit({ quantity: original.quantity, total: original.total, netAmount: original.netAmount, unitCost: original.unitCost, unitFactor: factor }, shopVatRegistered);
-        const prevStockAgg = await tx.stockBatch.aggregate({
-          where: { productId: original.productId },
-          _sum: { quantityRemaining: true },
-        });
-        const previousStock = qn(prevStockAgg._sum.quantityRemaining);
         const product = (original as any).product || (await tx.product.findUnique({ where: { id: original.productId }, select: { sku: true, name: true, unit: true } }));
         const packNote = factor > 1 ? ` (${qn(item.receivedQty)} ${original.unitName || ''} x${factor})` : '';
-        await tx.stockBatch.create({ data: { productId: original.productId, quantityReceived: baseQty, quantityRemaining: baseQty, unitCost: costPerUnit, supplierId: po.supplierId, purchaseOrderId: id, note: 'รับเข้าจาก PO ' + po.poNumber + packNote } });
-        await tx.purchaseOrderItem.update({ where: { id: original.id }, data: { receivedQty: { increment: item.receivedQty } } });
-        await tx.auditLog.create({
-          data: {
-            action: 'STOCK_IN_PO',
-            entity: 'Product',
-            entityId: original.productId,
-            details: {
-              productId: original.productId,
-              sku: product?.sku || '-',
-              productName: product?.name || 'สินค้า',
-              unitName: product?.unit || 'ชิ้น',
-              type: 'IN_PO',
-              quantityChange: baseQty,
-              previousStock,
-              currentStock: addQty(previousStock, baseQty),
-              referenceType: 'PO',
-              referenceNo: po.poNumber,
-              reason: 'รับเข้าจากใบสั่งซื้อ ' + po.poNumber + packNote,
-              ...(factor > 1 ? { orderedUnit: original.unitName, orderedUnitQty: item.receivedQty, unitFactor: factor } : {}),
-              userName: 'คลังสินค้า',
+        // a bundle has no stock of its own: its parts are received (docs/bundle-stock.md)
+        const { bundle, targets } = await stockTargets(tx, { ...product, id: original.productId }, baseQty, costPerUnit);
+        const setNote = bundle ? ` (จากชุด ${product?.name || 'สินค้า'} ${baseQty} ${product?.unit || 'ชุด'})` : '';
+        for (const target of targets) {
+          const prevStockAgg = await tx.stockBatch.aggregate({ where: { productId: target.productId }, _sum: { quantityRemaining: true } });
+          const previousStock = qn(prevStockAgg._sum.quantityRemaining);
+          await tx.stockBatch.create({ data: { productId: target.productId, quantityReceived: target.qty, quantityRemaining: target.qty, unitCost: target.unitCost, supplierId: po.supplierId, purchaseOrderId: id, note: 'รับเข้าจาก PO ' + po.poNumber + packNote + setNote } });
+          await tx.auditLog.create({
+            data: {
+              action: 'STOCK_IN_PO',
+              entity: 'Product',
+              entityId: target.productId,
+              details: {
+                productId: target.productId,
+                sku: target.sku,
+                productName: target.name,
+                unitName: target.unit,
+                type: 'IN_PO',
+                quantityChange: target.qty,
+                previousStock,
+                currentStock: addQty(previousStock, target.qty),
+                referenceType: 'PO',
+                referenceNo: po.poNumber,
+                reason: 'รับเข้าจากใบสั่งซื้อ ' + po.poNumber + packNote + setNote,
+                ...(factor > 1 ? { orderedUnit: original.unitName, orderedUnitQty: item.receivedQty, unitFactor: factor } : {}),
+                ...(bundle ? { bundleProductId: original.productId, bundleQty: baseQty } : {}),
+                userName: 'คลังสินค้า',
+              },
             },
-          },
-        });
+          });
+        }
+        await tx.purchaseOrderItem.update({ where: { id: original.id }, data: { receivedQty: { increment: item.receivedQty } } });
       }
       const items = await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId: id } });
       let adjusted: Record<string, any> | null = null;

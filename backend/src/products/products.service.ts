@@ -1,3 +1,4 @@
+import { bundlePartsOf } from '../inventory/bundle-parts';
 import { replaceCheck, replaceProduct } from './product-replace';
 import { commitSupplierImport, planSupplierImport } from './product-supplier-import';
 import { businessTransaction } from '../prisma/business-transaction';
@@ -1676,7 +1677,8 @@ export class ProductsService {
                 }
               }
 
-              if (row.stock !== undefined && (existing || row.stock > 0)) {
+              // the stock column of a set is only what its parts allow: never written (docs/bundle-stock.md)
+              if (row.stock !== undefined && (existing || row.stock > 0) && !(existing && (await bundlePartsOf(tx, productId)))) {
                 await this.inventoryService.adjustStock(
                   {
                     productId,

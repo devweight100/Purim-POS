@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Query, UseGuards, Request } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, Param, UseGuards, Request } from '@nestjs/common';
 import { InventoryService } from './inventory.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -48,6 +48,19 @@ export class InventoryController {
     // referenceType / referenceNo name server-made movements (e.g. CLAIM_STOCK); a client cannot set them
     const { referenceType: _rt, referenceNo: _rn, ...rest } = data || {};
     return this.inventoryService.adjustStock({ ...rest, userId: req.user?.id, userName: req.user?.fullName || req.user?.username || rest.userName });
+  }
+
+  /** Bundles that still hold stock of their own, and the one-time move to their parts (docs/bundle-stock.md). */
+  @RequirePermissions('MANAGE_INVENTORY')
+  @Get('bundle-leftovers')
+  bundleLeftovers() {
+    return this.inventoryService.bundleLeftovers();
+  }
+
+  @RequirePermissions('MANAGE_INVENTORY')
+  @Post('bundle-leftovers/:productId/resolve')
+  resolveBundleLeftover(@Param('productId') productId: string, @Body() data: any, @Request() req: any) {
+    return this.inventoryService.resolveBundleLeftover(productId, data, req.user);
   }
 
   /** Paged stock-card list: `{ data, meta: { page, limit, total, allCount } }` (see InventoryService.getMovementsPage). */

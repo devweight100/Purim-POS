@@ -1,3 +1,4 @@
+import { stockTargets, type StockTarget } from '../inventory/bundle-parts';
 import { businessTransaction } from '../prisma/business-transaction';
 import { defaultDocNameMode, parseDocNameMode } from '../purchase-orders/purchase-orders.service';
 import { docLineName } from '../../../shared/src/product-names';
@@ -98,6 +99,13 @@ export class SupplierReturnsService {
   private async deductStock(tx: any, productId: string, qty: number, ref: string, userName: string, reason: string) {
     const prod = await tx.product.findFirst({ where: { OR: [{ id: productId }, { sku: productId }] } });
     if (!prod) throw new BadRequestException('ไม่พบสินค้าที่ส่งคืนในระบบ');
+    // a set goes back as its parts (docs/bundle-stock.md)
+    const { bundle, targets } = await stockTargets(tx, prod, qty);
+    for (const t of targets) await this.deductOne(tx, t, t.qty, ref, userName, bundle ? `${reason} (จากชุด ${prod.name})` : reason);
+  }
+
+  private async deductOne(tx: any, target: StockTarget, qty: number, ref: string, userName: string, reason: string) {
+    const prod = { id: target.productId, sku: target.sku, name: target.name, unit: target.unit };
     const batches = await tx.stockBatch.findMany({ where: { productId: prod.id }, orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }] });
     const previousStock = addQty(...batches.map((b: any) => b.quantityRemaining));
     const available = fromHund(batches.reduce((sum: number, b: any) => sum + Math.max(0, toHund(b.quantityRemaining)), 0));
@@ -125,10 +133,18 @@ export class SupplierReturnsService {
 
   /** Put returned goods back into stock (cancel / edit of a return). */
   private async addStock(tx: any, productId: string, qty: number, unitCost: number | undefined, ref: string, reason: string) {
-    const prod = await tx.product.findFirst({ where: { OR: [{ id: productId }, { sku: productId }] }, include: { stockBatches: true } });
+    const prod = await tx.product.findFirst({ where: { OR: [{ id: productId }, { sku: productId }] } });
     if (!prod) return;
-    const previousStock = addQty(...prod.stockBatches.map((b: any) => b.quantityRemaining));
-    await tx.stockBatch.create({ data: { productId: prod.id, quantityReceived: qty, quantityRemaining: qty, unitCost: Number(unitCost ?? prod.costPrice ?? 0), note: reason } });
+    const { bundle, targets } = await stockTargets(tx, prod, qty, Number(unitCost ?? prod.costPrice ?? 0));
+    for (const t of targets) await this.addOne(tx, t, ref, bundle ? `${reason} (จากชุด ${prod.name})` : reason);
+  }
+
+  private async addOne(tx: any, target: StockTarget, ref: string, reason: string) {
+    const prod = { id: target.productId, sku: target.sku, name: target.name, unit: target.unit };
+    const qty = target.qty;
+    const agg = await tx.stockBatch.aggregate({ where: { productId: prod.id }, _sum: { quantityRemaining: true } });
+    const previousStock = qn(agg._sum.quantityRemaining);
+    await tx.stockBatch.create({ data: { productId: prod.id, quantityReceived: qty, quantityRemaining: qty, unitCost: target.unitCost, note: reason } });
     await tx.auditLog.create({
       data: {
         action: 'STOCK_ADJUST_ADD', entity: 'Product', entityId: prod.id,

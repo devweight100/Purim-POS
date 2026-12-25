@@ -1,11 +1,25 @@
 import { businessTransaction } from '../prisma/business-transaction';
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { bundlePartsOf, splitSetCost, type BundlePart } from './bundle-parts';
+import { Injectable, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { DECIMAL_QTY_DISABLED, decimalQtyAllowed, fromHund, hasMax2Decimals, isWholeQty, parseQty, toHund } from '../common/qty';
+import { DECIMAL_QTY_DISABLED, addQty, decimalQtyAllowed, fromHund, hasMax2Decimals, isWholeQty, mulQty, parseQty, qn, subQty, toHund } from '../common/qty';
 
 /** Largest quantity accepted by a manual stock adjustment. */
 export const MAX_ADJUST_QTY = 10_000_000;
+
+/** A bundle with stock of its own (GET /inventory/bundle-leftovers). */
+export interface BundleLeftover {
+  productId: string;
+  name: string;
+  sku: string;
+  unit: string;
+  ownStock: number;
+  /** part of ownStock that came from purchase orders */
+  fromPo: number;
+  suggestedMove: number;
+  parts: { productId: string; name: string; unit: string; perSet: number; stock: number }[];
+}
 
 @Injectable()
 export class InventoryService {
@@ -232,6 +246,9 @@ export class InventoryService {
       return cost;
     };
 
+    const parts = product.isBundle ? await bundlePartsOf(db, product.id) : null;
+    if (parts) return this.adjustBundle(dto, product, parts, normalizedType, fromHund(amountH), db);
+
     let deltaH = 0;
     let movementType = 'ADJUST_SET';
     let costValue = 0; // cost of units added (+) or written off (-)
@@ -288,6 +305,95 @@ export class InventoryService {
       delta,
       costValue: Math.round(costValue * 100) / 100,
     };
+  }
+
+  /** +/- n sets of a bundle = the adjustment of each part (docs/bundle-stock.md). A count belongs to the parts. */
+  private async adjustBundle(dto: Parameters<InventoryService['adjustStock']>[0], product: any, parts: BundlePart[], type: string, sets: number, db: any) {
+    if (type === 'SET') throw new BadRequestException(`"${product.name}" เป็นสินค้าจัดชุด ไม่มีสต็อกของตัวเอง กรุณาตรวจนับที่สินค้าในชุด: ${parts.map((p) => p.name).join(', ')}`);
+    // a given cost is the set's cost; without one each part keeps its own cost price
+    const costs = dto.unitCost !== undefined && dto.unitCost !== null ? splitSetCost(parts, Number(dto.unitCost)) : null;
+    const reason = `${dto.reason || 'ปรับสต็อก'} (จากชุด ${product.name} ${sets} ${product.unit || 'ชุด'})`;
+    let previousStock = Infinity;
+    let newStock = Infinity;
+    let costValue = 0;
+    for (const [i, p] of parts.entries()) {
+      const r: any = await this.adjustStock({ ...dto, productId: p.productId, type, adjustmentType: type, amount: mulQty(p.perSet, sets), unitCost: type === 'ADD' ? costs?.[i] : undefined, reason }, db);
+      previousStock = Math.min(previousStock, Math.floor(r.previousStock / p.perSet + 1e-9));
+      newStock = Math.min(newStock, Math.floor(r.newStock / p.perSet + 1e-9));
+      costValue += r.costValue;
+    }
+    return { success: true, productId: product.id, sku: product.sku, productName: product.name, previousStock, newStock, delta: subQty(newStock, previousStock), costValue: Math.round(costValue * 100) / 100 };
+  }
+
+  /**
+   * Bundles that still hold stock of their own: from before the product became a bundle, or from a PO received by a
+   * version that put sets on the bundle itself (until 2026-12-25). That stock counts nowhere; the user decides how
+   * many sets are real goods (moved to the parts), the rest is cleared (docs/bundle-stock.md).
+   */
+  async bundleLeftovers(productId?: string, db: any = this.prisma) {
+    const rows: { id: string; own: string; po: string }[] = await db.$queryRaw`
+      SELECT p.id, SUM(b.quantity_remaining)::text AS own,
+             COALESCE(SUM(b.quantity_remaining) FILTER (WHERE b.purchase_order_id IS NOT NULL), 0)::text AS po
+      FROM products p JOIN stock_batches b ON b.product_id = p.id
+      WHERE p.is_bundle AND EXISTS (SELECT 1 FROM product_bundle_items bi WHERE bi.bundle_product_id = p.id)
+        AND (${productId ?? null}::text IS NULL OR p.id = ${productId ?? null}::text)
+      GROUP BY p.id HAVING SUM(b.quantity_remaining) <> 0 ORDER BY p.name, p.id`;
+    const out: BundleLeftover[] = [];
+    for (const row of rows) {
+      const [product, parts] = await Promise.all([db.product.findUnique({ where: { id: row.id }, select: { name: true, sku: true, unit: true } }), bundlePartsOf(db, row.id)]);
+      if (!product || !parts) continue;
+      const sums = await db.stockBatch.groupBy({ by: ['productId'], where: { productId: { in: parts.map((p) => p.productId) } }, _sum: { quantityRemaining: true } });
+      const ownStock = Number(row.own);
+      const fromPo = Number(row.po);
+      out.push({
+        productId: row.id, name: product.name, sku: product.sku, unit: product.unit || 'ชุด', ownStock, fromPo,
+        suggestedMove: Math.max(0, Math.min(fromPo, ownStock)),
+        parts: parts.map((p) => ({ productId: p.productId, name: p.name, unit: p.unit, perSet: p.perSet, stock: qn(sums.find((s: any) => s.productId === p.productId)?._sum.quantityRemaining) })),
+      });
+    }
+    return out;
+  }
+
+  /** Move `moveSets` of a bundle's own stock to its parts and clear the rest (all or nothing, logged on each product). */
+  async resolveBundleLeftover(productId: string, dto: { moveSets?: unknown; expectedStock?: unknown }, user?: { id?: string; fullName?: string; username?: string }) {
+    return businessTransaction(this.prisma, async (tx) => {
+      const moveSets = parseQty(dto?.moveSets, { allowDecimal: await decimalQtyAllowed(tx), min: 'nonneg', message: 'จำนวนชุดที่โอนเข้าสินค้าในชุดไม่ถูกต้อง' });
+      const [left] = await this.bundleLeftovers(productId, tx);
+      // the amount the user saw: a second click or another PC can never add the goods twice
+      if (!left || left.ownStock !== Number(dto?.expectedStock)) throw new ConflictException('สต็อกค้างของชุดนี้เปลี่ยนไปแล้ว กรุณาเปิดรายการใหม่');
+      if (moveSets > Math.max(0, left.ownStock)) throw new BadRequestException(`โอนได้ไม่เกิน ${Math.max(0, left.ownStock)} ${left.unit}`);
+      const parts = (await bundlePartsOf(tx, productId))!;
+      const userName = user?.fullName || user?.username || 'ผู้ดูแลระบบ';
+      const own = await tx.stockBatch.findMany({ where: { productId, quantityRemaining: { not: 0 } }, orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }] });
+      // goods received from a PO first: they carry the real cost
+      const source = [...own.filter((x) => x.purchaseOrderId), ...own.filter((x) => !x.purchaseOrderId)];
+      const reason = `โอนสต็อกค้างของชุด ${left.name} ${moveSets} ${left.unit} เข้าสินค้าในชุด`;
+      const before = new Map(left.parts.map((p) => [p.productId, p.stock]));
+      let leftH = toHund(moveSets);
+      for (const batch of source) {
+        const takeH = Math.min(Math.max(0, toHund(batch.quantityRemaining)), leftH);
+        if (takeH <= 0) continue;
+        leftH -= takeH;
+        const costs = splitSetCost(parts, Number(batch.unitCost));
+        for (const [i, p] of parts.entries()) {
+          const qty = mulQty(p.perSet, fromHund(takeH));
+          await tx.stockBatch.create({ data: { productId: p.productId, quantityReceived: qty, quantityRemaining: qty, unitCost: costs[i], receivedAt: batch.receivedAt, supplierId: batch.supplierId, purchaseOrderId: batch.purchaseOrderId, note: reason } });
+        }
+      }
+      await tx.stockBatch.updateMany({ where: { productId, quantityRemaining: { not: 0 } }, data: { quantityRemaining: 0 } });
+      const log = (target: { productId: string; sku: string; name: string; unit: string }, previousStock: number, change: number, why: string) => {
+        const type = change >= 0 ? 'ADJUST_ADD' : 'ADJUST_SUB';
+        return tx.auditLog.create({
+          data: {
+            userId: user?.id || null, action: `STOCK_${type}`, entity: 'Product', entityId: target.productId,
+            details: { productId: target.productId, sku: target.sku, productName: target.name, unitName: target.unit, type, quantityChange: change, previousStock, currentStock: addQty(previousStock, change), reason: why, userName },
+          },
+        });
+      };
+      if (moveSets > 0) for (const p of parts) await log(p, before.get(p.productId) || 0, mulQty(p.perSet, moveSets), reason);
+      await log(left, left.ownStock, -left.ownStock, `ล้างสต็อกค้างในตัวชุด (สินค้าจัดชุดใช้สต็อกของสินค้าในชุด)${moveSets > 0 ? ` โอนเข้าสินค้าในชุดแล้ว ${moveSets} ${left.unit}` : ''}`);
+      return { success: true, productId, moved: moveSets, cleared: subQty(left.ownStock, moveSets) };
+    });
   }
 
   async getMovements(productId?: string, limit = 100) {

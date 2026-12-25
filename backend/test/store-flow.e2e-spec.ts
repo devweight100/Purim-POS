@@ -6639,4 +6639,114 @@ d('store flow (e2e)', () => {
     });
   });
 
+  // docs/bundle-stock.md: a bundle has no stock of its own, every stock movement of a bundle acts on its parts
+  describe('bundle stock: receive, adjust, supplier return, claim, import, leftovers (owner bug 2026-12-25)', () => {
+    const b: Record<string, any> = {};
+    const mk = async (name: string, extra: any = {}) => (await api('post', '/products', A, { name: `${name} ${b.tag}`, unit: 'ชิ้น', basePrice: 50, priceLevel1: 50, ...extra }).expect(201)).body;
+    const stock = async (id: string) => Number((await api('get', `/products/${id}`, A).expect(200)).body.stock);
+    const own = async (id: string) => {
+      const db = new PrismaClient();
+      try { return Number((await db.stockBatch.aggregate({ where: { productId: id }, _sum: { quantityRemaining: true } }))._sum.quantityRemaining || 0); } finally { await db.$disconnect(); }
+    };
+    const moves = async (id: string) => (await api('get', `/inventory/movements?productId=${id}`, A).expect(200)).body;
+
+    beforeAll(async () => {
+      b.tag = randomUUID().slice(0, 6);
+      b.a = await mk('ชิ้นส่วน A', { costPrice: 30 });
+      b.b = await mk('ชิ้นส่วน B', { costPrice: 10 });
+      // C starts as a normal product with a made-up stock of 999, later it becomes the set A + 2 B
+      b.c = await mk('ชุด C', { stockQuantity: 999, basePrice: 120, priceLevel1: 120 });
+      await api('patch', `/products/${b.c.id}`, A, { isBundle: true, bundleItems: [{ childProductId: b.a.id, quantity: 1 }, { childProductId: b.b.id, quantity: 2 }] }).expect(200);
+      b.sup = (await api('post', '/suppliers', A, { name: `ผู้ส่งชุด ${b.tag}`, creditTerms: 30 }).expect(201)).body;
+    });
+
+    it('PO of 24 sets: the parts go up (24 A, 48 B) with the set cost split, the set itself gets nothing', async () => {
+      expect(await stock(b.c.id)).toBe(0);
+      const po = (await api('post', '/purchase-orders', A, { supplierId: b.sup.id, status: 'ISSUED', items: [{ productId: b.c.id, quantity: 24, unitCost: 60 }] }).expect(201)).body;
+      b.po = po;
+      await api('post', `/purchase-orders/${po.id}/receive`, A, { clientReceiptId: randomUUID(), items: [{ purchaseOrderItemId: po.items[0].id, receivedQty: 24, unitCost: 60 }] }).expect(201);
+      expect(await stock(b.a.id)).toBe(24);
+      expect(await stock(b.b.id)).toBe(48);
+      expect(await stock(b.c.id)).toBe(24);
+      expect(await own(b.c.id)).toBe(999);
+      // 60 per set split by the parts' own cost (30 : 2 x 10) = 36 + 2 x 12
+      const batches = (await api('get', `/purchase-orders/${po.id}`, A)).body.stockBatches;
+      expect(batches.map((x: any) => [x.productId, Number(x.quantityReceived), Number(x.unitCost)]).sort()).toEqual([[b.a.id, 24, 36], [b.b.id, 48, 12]].sort());
+      expect((await moves(b.a.id))[0]).toMatchObject({ type: 'IN_PO', quantityChange: 24, previousStock: 0, currentStock: 24, referenceNo: po.poNumber });
+      expect((await moves(b.b.id))[0]).toMatchObject({ type: 'IN_PO', quantityChange: 48, currentStock: 48 });
+      expect((await moves(b.a.id))[0].reason).toContain(b.c.name);
+      expect((await moves(b.c.id)).filter((m: any) => m.type === 'IN_PO')).toHaveLength(0);
+    });
+
+    it('adjust: + / - in sets act on the parts, a counted value is refused', async () => {
+      const add = (await api('post', '/inventory/adjust', A, { productId: b.c.id, type: 'ADD', amount: 2, reason: 'พบเกิน' }).expect(201)).body;
+      expect(add).toMatchObject({ previousStock: 24, newStock: 26, delta: 2 });
+      expect([await stock(b.a.id), await stock(b.b.id)]).toEqual([26, 52]);
+      await api('post', '/inventory/adjust', A, { productId: b.c.id, type: 'SUB', amount: 2, reason: 'ชำรุด' }).expect(201);
+      expect([await stock(b.a.id), await stock(b.b.id)]).toEqual([24, 48]);
+      const r = await api('post', '/inventory/adjust', A, { productId: b.c.id, type: 'SET', amount: 5, reason: 'นับ' }).expect(400);
+      expect(r.body.message).toContain('จัดชุด');
+      // more sets than the parts allow: refused, no part changed
+      await api('post', '/inventory/adjust', A, { productId: b.c.id, type: 'SUB', amount: 25, reason: 'ชำรุด' }).expect(400);
+      expect([await stock(b.a.id), await stock(b.b.id), await own(b.c.id)]).toEqual([24, 48, 999]);
+    });
+
+    it('supplier return of sets takes the parts out, cancelling puts them back', async () => {
+      const note = (await api('post', '/supplier-returns', A, { supplierId: b.sup.id, items: [{ productId: b.c.id, itemType: 'OVERSTOCK', quantity: 4, unitCost: 60 }], deductStock: true }).expect(201)).body;
+      expect([await stock(b.a.id), await stock(b.b.id), await own(b.c.id)]).toEqual([20, 40, 999]);
+      await api('patch', `/supplier-returns/${note.id}`, A, { status: 'CANCELLED' }).expect(200);
+      expect([await stock(b.a.id), await stock(b.b.id), await own(b.c.id)]).toEqual([24, 48, 999]);
+    });
+
+    it('claim: a set handed out as replacement leaves the parts, rejecting brings them back', async () => {
+      const claim = (await api('post', '/claims', A, { clientClaimId: randomUUID(), productId: b.c.id, quantity: 1, claimType: 'EXCHANGE', resolutionType: 'REPLACE_ITEM', replacementProductId: b.c.id, problemDescription: 'เปลี่ยนชุด' }).expect(201)).body;
+      expect([await stock(b.a.id), await stock(b.b.id), await own(b.c.id)]).toEqual([23, 46, 999]);
+      expect((await moves(b.b.id))[0]).toMatchObject({ type: 'OUT_CLAIM', quantityChange: -2, previousStock: 48, currentStock: 46 });
+      await api('patch', `/claims/${claim.id}`, A, { status: 'REJECTED' }).expect(200);
+      expect([await stock(b.a.id), await stock(b.b.id), await own(b.c.id)]).toEqual([24, 48, 999]);
+      expect((await moves(b.b.id))[0]).toMatchObject({ type: 'IN_CLAIM_REVERSAL', quantityChange: 2, previousStock: 46, currentStock: 48 });
+    });
+
+    it('sale and void of a set still move the parts', async () => {
+      const shift = (await api('post', '/shifts/open', A, { startingCash: 500, terminalId: `e2e-bundle-${b.tag}` })).body.shift;
+      const o = (await api('post', '/orders/checkout', A, { clientOrderId: randomUUID(), shiftId: shift.id, items: [{ productId: b.c.id, quantity: 3, unitPrice: 120 }], payments: [{ method: 'CASH', amount: 360 }] }).expect(201)).body;
+      expect([await stock(b.a.id), await stock(b.b.id)]).toEqual([21, 42]);
+      await api('post', `/orders/${o.id}/void`, A, { reason: 'ทดสอบชุด' }).expect(201);
+      expect([await stock(b.a.id), await stock(b.b.id), await own(b.c.id)]).toEqual([24, 48, 999]);
+    });
+
+    it('product file import: the stock column of a set is not written to the set', async () => {
+      await api('post', '/products/bulk-upsert', A, { products: [{ sku: b.c.sku, name: b.c.name, basePrice: 120, stock: 7 }] }).expect(201);
+      expect(await own(b.c.id)).toBe(999);
+    });
+
+    it('leftovers: stock wrongly kept on the set is listed, moved to the parts by choice, the rest cleared', async () => {
+      const db = new PrismaClient();
+      try {
+        // what the old version did when it received the PO: 24 on the set itself (999 -> 1023)
+        await db.stockBatch.create({ data: { productId: b.c.id, quantityReceived: 24, quantityRemaining: 24, unitCost: 60, supplierId: b.sup.id, purchaseOrderId: b.po.id, note: 'รับเข้าจาก PO เดิม' } });
+      } finally { await db.$disconnect(); }
+      const before = [await stock(b.a.id), await stock(b.b.id)];
+      await api('get', '/inventory/bundle-leftovers', C).expect(403);
+      const row = (await api('get', '/inventory/bundle-leftovers', A).expect(200)).body.find((r: any) => r.productId === b.c.id);
+      expect(row).toMatchObject({ ownStock: 1023, fromPo: 24, suggestedMove: 24 });
+      expect(row.parts.map((p: any) => [p.productId, p.perSet]).sort()).toEqual([[b.a.id, 1], [b.b.id, 2]].sort());
+      const url = `/inventory/bundle-leftovers/${b.c.id}/resolve`;
+      await api('post', url, C, { moveSets: 24, expectedStock: 1023 }).expect(403);
+      await api('post', url, A, { moveSets: 24, expectedStock: 999 }).expect(409);
+      await api('post', url, A, { moveSets: 1024, expectedStock: 1023 }).expect(400);
+      await api('post', url, A, { moveSets: -1, expectedStock: 1023 }).expect(400);
+      expect(await own(b.c.id)).toBe(1023);
+      await api('post', url, A, { moveSets: 24, expectedStock: 1023 }).expect(201);
+      expect([await stock(b.a.id), await stock(b.b.id)]).toEqual([before[0] + 24, before[1] + 48]);
+      expect(await own(b.c.id)).toBe(0);
+      expect((await moves(b.c.id))[0]).toMatchObject({ type: 'ADJUST_SUB', quantityChange: -1023, previousStock: 1023, currentStock: 0 });
+      expect((await moves(b.a.id))[0]).toMatchObject({ type: 'ADJUST_ADD', quantityChange: 24, currentStock: before[0] + 24 });
+      // done once: gone from the list, a second click cannot add the goods again
+      expect((await api('get', '/inventory/bundle-leftovers', A)).body.some((r: any) => r.productId === b.c.id)).toBe(false);
+      await api('post', url, A, { moveSets: 24, expectedStock: 1023 }).expect(409);
+      expect(await stock(b.a.id)).toBe(before[0] + 24);
+    });
+  });
+
 });
