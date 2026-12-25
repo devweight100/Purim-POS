@@ -18,11 +18,12 @@ const TAG = String(Date.now()).slice(-5);
 const CODES = Array.from({ length: 12 }, (_, i) => `8853${TAG}${String(i).padStart(2, '0')}`);
 const NAME = (i: number) => `ท่อพีวีซี ขนาด 1/2 นิ้ว ชั้น 8.5 ยาว 4 เมตร ${i}-${TAG}`;
 
+type Key = { k: string; t: number; h?: number };
+type LogWindow = { __k: Key[] };
 type Line = { name: string; quantity: number };
 const lines = (page: Page): Promise<Line[]> =>
   page.evaluate(() => JSON.parse(localStorage.getItem('purim-pos-cart') || '{}').state?.items || []);
 const has = async (page: Page, i: number) => (await lines(page)).some((l) => l.name === NAME(i));
-const expectAdded = (page: Page, i: number) => expect.poll(() => has(page, i), { timeout: 5000 }).toBe(true);
 const alertBox = (page: Page) => page.getByTestId('pos-unknown-scan-alert');
 
 /**
@@ -99,7 +100,7 @@ test('log', async () => {
   const cdp = await page.context().newCDPSession(page);
   if (process.env.CPU) await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.CPU) });
   await page.evaluate(() => {
-    const w = window as any; w.__k = [];
+    const w = window as unknown as LogWindow; w.__k = [];
     window.addEventListener('keydown', (e) => w.__k.push({ k: e.key, t: +e.timeStamp.toFixed(1), h: +performance.now().toFixed(1) }), true);
     document.addEventListener('focusin', () => w.__k.push({ k: 'FOCUS', t: +performance.now().toFixed(1) }), true);
     document.addEventListener('focusout', () => w.__k.push({ k: 'BLUR', t: +performance.now().toFixed(1) }), true);
@@ -114,7 +115,7 @@ test('log', async () => {
     const c = r % 12; const code = CODES[c];
     await scannerInput(page).focus();
     const before = await qty(c);
-    await page.evaluate(() => { (window as any).__k.length = 0; });
+    await page.evaluate(() => { (window as unknown as LogWindow).__k.length = 0; });
     if (OS) {
       // the focus change is made by the page itself, on the 4th key of the scan; the keys never wait for it
       await settled(page);
@@ -137,14 +138,14 @@ test('log', async () => {
     }
     await page.waitForTimeout(process.env.CPU ? 900 : 400);
     const ok = (await qty(c)) === before + 1;
-    const log = await page.evaluate(() => (window as any).__k.slice());
-    const keys = log.filter((x: any) => x.h);
-    const gaps = keys.slice(1).map((x: any, i: number) => Math.round(x.t - keys[i].t));
-    const late = Math.round(Math.max(0, ...keys.map((x: any) => x.h - x.t)));
+    const log = await page.evaluate(() => (window as unknown as LogWindow).__k.slice());
+    const keys = log.filter((x: Key) => x.h);
+    const gaps = keys.slice(1).map((x: Key, i: number) => Math.round(x.t - keys[i].t));
+    const late = Math.round(Math.max(0, ...keys.map((x: Key) => (x.h ?? x.t) - x.t)));
     const al = (await alertBox(page).count()) ? await page.getByTestId('pos-unknown-scan-code').textContent() : '-';
     sum[mode].push(ok ? 'ok' : 'FAIL');
-    console.log(`R ${mode} ${ok ? 'ok  ' : 'FAIL'} code=${code} alert=${al} keys=${keys.map((x: any) => x.k === 'Enter' ? '!' : x.k).join('')} gaps=${gaps.join(',')} maxHandlerDelay=${late} search="${await search.inputValue()}"`);
-    if (!ok) console.log('L ' + log.map((x: any) => `${x.k}@${Math.round(x.t)}${x.h ? '/' + Math.round(x.h) : ''}`).join(' '));
+    console.log(`R ${mode} ${ok ? 'ok  ' : 'FAIL'} code=${code} alert=${al} keys=${keys.map((x: Key) => x.k === 'Enter' ? '!' : x.k).join('')} gaps=${gaps.join(',')} maxHandlerDelay=${late} search="${await search.inputValue()}"`);
+    if (!ok) console.log('L ' + log.map((x: Key) => `${x.k}@${Math.round(x.t)}${x.h ? '/' + Math.round(x.h) : ''}`).join(' '));
     if (al !== '-') await page.keyboard.press('Escape');
     if (await picker.isVisible()) { await page.keyboard.press('Escape'); await expect(picker).toBeHidden(); }
     await search.fill('');
