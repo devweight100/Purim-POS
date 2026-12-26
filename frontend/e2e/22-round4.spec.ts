@@ -49,12 +49,13 @@ async function openPayables(page: Page) {
   await expect(page.locator('[data-testid="payable-bills-table"] tbody tr')).toHaveCount(3);
 }
 
-test('payables: 4 columns with a paid progress bar, new PO numbers, list dates without time', async ({ page }) => {
+test('payables: document / supplier columns with a paid progress bar, new PO numbers, list dates without time', async ({ page }) => {
   await openPayables(page);
   const table = page.getByTestId('payable-bills-table');
   const heads = (await table.locator('thead th').allInnerTexts()).map((t) => t.trim()).filter(Boolean);
   // (+ the screen-reader name of the ⋯ column)
-  expect(heads).toEqual(['เลขที่เอกสาร', 'วันที่', 'บริษัท', 'ยอดเอกสาร', 'การจัดการ']);
+  // 2026-12-26 (owner): the supplier's document number and bill date were added
+  expect(heads).toEqual(['เลขที่เอกสาร', 'วันที่', 'บริษัท', 'เลขที่เอกสารผู้จำหน่าย', 'วันที่บิลผู้จำหน่าย', 'ยอดเอกสาร', 'การจัดการ']);
   const row = (i: number) => table.locator('tbody tr', { hasText: made.bills[i].poNumber });
   for (const b of made.bills) expect(b.poNumber).toMatch(NEW_NUMBER('PO'));
 

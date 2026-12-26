@@ -1288,6 +1288,8 @@ export interface PurchaseReceiveRequest {
   /** required when a line receives more than the PO still expects (docs/po-over-receive.md) */
   overReceive?: 'ADJUST_PO' | 'KEEP_PO';
   supplierInvoiceNo?: string;
+  /** 'YYYY-MM-DD' printed on the supplier's bill */
+  supplierInvoiceDate?: string;
   items: Array<{ purchaseOrderItemId: string; receivedQty: number; unitCost: number }>;
 }
 

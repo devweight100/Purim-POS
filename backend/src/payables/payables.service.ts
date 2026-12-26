@@ -157,7 +157,7 @@ export class PayablesService {
         summary: { billCount: number; unpaidCount: number; totalOutstanding: string | null; totalPaid: string | null; hits: number };
         suppliers: { supplierId: string; openCount: number; debt: string }[] | null;
         rows: {
-          id: string; po_number: string; supplier_invoice_no: string | null; supplier_id: string; supplier_name: string;
+          id: string; po_number: string; supplier_invoice_no: string | null; supplier_invoice_date: string | null; supplier_id: string; supplier_name: string;
           supplier_contact: string | null; supplier_phone: string | null; supplier_address: string | null; bill_date: string; status: string;
           total: string; received_amount: string; already_paid: string; already_discount: string; remaining: string; pay_status: BillPaymentStatus; item_count: number;
         }[] | null;
@@ -200,7 +200,7 @@ export class PayablesService {
           (SELECT json_agg(json_build_object(
                     'id', p.id, 'po_number', p.po_number, 'supplier_invoice_no', p.supplier_invoice_no, 'supplier_id', p.supplier_id,
                     'supplier_name', p.supplier_name, 'supplier_contact', s.contact_name, 'supplier_phone', s.phone,
-                    'supplier_address', s.address, 'bill_date', to_char(po.bill_date, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'status', po.status::text,
+                    'supplier_address', s.address, 'bill_date', to_char(po.bill_date, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'supplier_invoice_date', to_char(po.supplier_invoice_date, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'status', po.status::text,
                     'total', p.total::text, 'received_amount', ROUND(p.received_value, 2)::text, 'already_paid', p.already_paid::text,
                     'already_discount', p.already_discount::text, 'remaining', p.remaining::text, 'pay_status', p.pay_status,
                     'item_count', p.item_count) ORDER BY p.created_at DESC, p.id DESC)
@@ -244,7 +244,7 @@ export class PayablesService {
         poId: b.id,
         poNumber: b.poNumber,
         supplierInvoiceNo: b.supplierInvoiceNo || '',
-        supplierInvoiceDate: '',
+        supplierInvoiceDate: b.row.supplier_invoice_date ?? '',
         supplierId: b.supplierId,
         supplierName: b.supplierName,
         supplierContact: b.row.supplier_contact ?? undefined,
@@ -291,7 +291,7 @@ export class PayablesService {
         poId: po.id,
         poNumber: po.poNumber,
         supplierInvoiceNo: po.supplierInvoiceNo || '',
-        supplierInvoiceDate: '',
+        supplierInvoiceDate: po.supplierInvoiceDate?.toISOString() ?? '',
         supplierId: po.supplierId || supplier?.id || '',
         supplierName: supplier?.name || 'ไม่ระบุผู้จำหน่าย',
         supplierContact: supplier?.contactName ?? undefined,

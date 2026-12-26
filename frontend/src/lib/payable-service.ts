@@ -154,17 +154,17 @@ export async function fetchPaymentVouchersPage(params: { page?: number; limit?: 
   return { rows: list.map((v) => normalizeVoucherRow(v)), total };
 }
 
-/** Save the supplier's invoice number on the bill (server first; nothing is kept locally). */
+/** Save the supplier's bill number (and date) on the bill (server first; nothing is kept locally). */
 export async function updateBillInvoiceNo(
   poId: string,
   supplierInvoiceNo: string,
+  /** 'YYYY-MM-DD'; '' clears it; left out = unchanged */
   supplierInvoiceDate?: string,
 ): Promise<{ success: boolean; message: string }> {
-  const cleanNo = supplierInvoiceNo.trim();
   try {
     await api.purchaseOrders.update(poId, {
-      supplierInvoiceNo: cleanNo,
-      ...(supplierInvoiceDate ? { billDate: supplierInvoiceDate } : {}),
+      supplierInvoiceNo: supplierInvoiceNo.trim(),
+      ...(supplierInvoiceDate !== undefined ? { supplierInvoiceDate } : {}),
     });
   } catch (err) {
     return { success: false, message: errorText(err) || 'บันทึกเลขที่บิลผู้จำหน่ายไม่สำเร็จ' };

@@ -504,7 +504,7 @@ export function Sidebar() {
       {/* Mobile overlay */}
       {mobileOpen && (
         <div
-          className="lg:hidden fixed inset-0 bg-black/40 z-40 backdrop-blur-xs transition-opacity"
+          className="lg:hidden fixed inset-0 bg-black/40 z-40 transition-opacity"
           onClick={() => setMobileOpen(false)}
         />
       )}

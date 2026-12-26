@@ -479,6 +479,7 @@ model PurchaseOrder {
   poNumber          String        @unique @map("po_number")
   supplierId        String        @map("supplier_id")
   supplierInvoiceNo String?       @map("supplier_invoice_no") // เลขที่บิลคู่ค้า
+  supplierInvoiceDate DateTime?   @map("supplier_invoice_date") // date printed on the supplier's bill
   billDate          DateTime      @default(now()) @map("bill_date")
   dueDate           DateTime?     @map("due_date")
   status            POStatus      @default(DRAFT)

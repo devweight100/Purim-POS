@@ -469,7 +469,8 @@ export default function PurchaseOrdersPage() {
 
     setReceiveItems(items);
     setReceiveSupplierInvoiceNo(po.supplierInvoiceNo || po.invoiceNo || '');
-    setReceiveSupplierInvoiceDate(po.supplierInvoiceDate || po.invoiceDate || new Date().toISOString().slice(0, 10));
+    // empty until typed from the supplier's bill: today must not be saved as their bill date
+    setReceiveSupplierInvoiceDate((po.supplierInvoiceDate || '').slice(0, 10));
     setIsReceiveOpen(true);
   };
 
@@ -516,6 +517,7 @@ export default function PurchaseOrdersPage() {
         adjustAndComplete,
         ...(overChoiceRef.current ? { overReceive: overChoiceRef.current } : {}),
         supplierInvoiceNo: receiveSupplierInvoiceNo.trim(),
+        ...(receiveSupplierInvoiceDate ? { supplierInvoiceDate: receiveSupplierInvoiceDate } : {}),
         items: receiveItems.filter((item): item is typeof item & { id: string } => !!item.id).map((item) => ({
           purchaseOrderItemId: item.id,
           receivedQty: parseQty(item.toReceive, allowDecimalQty) || 0,

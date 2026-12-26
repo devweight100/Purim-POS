@@ -71,7 +71,10 @@ function PaidProgress({ bill }: { bill: SupplierPayableBill }) {
   const waitingGoods = done && bill.paymentStatus === 'PARTIALLY_PAID';
   const state = done ? 'paid' : settled > 0 ? 'partial' : 'unpaid';
   const bar = state === 'paid' ? (waitingGoods ? 'bg-teal-500' : 'bg-emerald-500') : state === 'partial' ? 'bg-sky-500' : 'bg-amber-400';
-  const text = state === 'paid' ? (waitingGoods ? 'จ่ายครบตามที่รับ (รอรับของ)' : 'ชำระครบแล้ว') : `จ่ายแล้ว ${formatCurrency(settled)} / ค้าง ${formatCurrency(remaining)}`;
+  // paid / owed wrap as two whole parts where the column is narrow (1093 px windows)
+  const text = state === 'paid' ? (waitingGoods ? 'จ่ายครบตามที่รับ (รอรับของ)' : 'ชำระครบแล้ว') : (
+    <><span className="whitespace-nowrap">จ่ายแล้ว {formatCurrency(settled)} /</span>{' '}<span className="whitespace-nowrap">ค้าง {formatCurrency(remaining)}</span></>
+  );
   const tip = [
     `ยอดเอกสาร (รับของแล้ว) ${formatCurrency(bill.receivedAmount ?? bill.totalAmount)}`,
     Math.abs((bill.receivedAmount ?? bill.totalAmount) - bill.totalAmount) > 0.004 ? `ยอดใบสั่งซื้อ ${formatCurrency(bill.totalAmount)}` : '',
@@ -92,7 +95,7 @@ function PaidProgress({ bill }: { bill: SupplierPayableBill }) {
       >
         <div className={`h-full rounded-full ${bar}`} style={{ width: `${state === 'paid' ? 100 : pct}%` }} />
       </div>
-      <p className={`mt-0.5 truncate text-[11px] font-medium ${state === 'paid' ? 'text-emerald-700' : state === 'partial' ? 'text-sky-700' : 'text-amber-700'}`}>{text}</p>
+      <p className={`mt-0.5 text-[11px] font-medium ${state === 'paid' ? 'text-emerald-700' : state === 'partial' ? 'text-sky-700' : 'text-amber-700'}`}>{text}</p>
     </div>
   );
 }
@@ -155,6 +158,7 @@ function PayablesContent() {
   // Quick edit invoice no dialog
   const [editingInvoicePoId, setEditingInvoicePoId] = useState<string | null>(null);
   const [editingInvoiceValue, setEditingInvoiceValue] = useState<string>('');
+  const [editingInvoiceDate, setEditingInvoiceDate] = useState<string>('');
 
   /** Loads the bills page + cards, suppliers, credit notes and the vouchers page; state is only updated after the requests. */
   const loadData = async () => {
@@ -274,11 +278,7 @@ function PayablesContent() {
   };
 
   const handleSaveInlineInvoice = async (poId: string) => {
-    if (!editingInvoiceValue.trim()) {
-      setEditingInvoicePoId(null);
-      return;
-    }
-    const res = await updateBillInvoiceNo(poId, editingInvoiceValue.trim());
+    const res = await updateBillInvoiceNo(poId, editingInvoiceValue, editingInvoiceDate);
     if (res.success) {
       toast.success(res.message);
       refreshData();
@@ -566,7 +566,9 @@ function PayablesContent() {
                       <th className="text-left">เลขที่เอกสาร</th>
                       <th className="text-left w-28">วันที่</th>
                       <th className="text-left">บริษัท</th>
-                      <th className="text-right w-64">ยอดเอกสาร</th>
+                      <th className="text-left"><span className="whitespace-nowrap">เลขที่เอกสาร</span><wbr /><span className="whitespace-nowrap">ผู้จำหน่าย</span></th>
+                      <th className="text-left w-28"><span className="whitespace-nowrap">วันที่บิล</span><wbr /><span className="whitespace-nowrap">ผู้จำหน่าย</span></th>
+                      <th className="text-right w-40 xl:w-64">ยอดเอกสาร</th>
                       <th className="w-12"><span className="sr-only">การจัดการ</span></th>
                     </tr>
                   </thead>
@@ -586,14 +588,15 @@ function PayablesContent() {
                         </td>
                         <td className="whitespace-nowrap">
                           <p className="doc-no font-medium text-fg" data-testid="bill-doc-no">{bill.poNumber}</p>
-                          {bill.supplierInvoiceNo && (
-                            <p className="mt-0.5 max-w-[14rem] truncate doc-no text-sub text-muted-foreground" title={`เลขที่บิลผู้จำหน่าย ${bill.supplierInvoiceNo}`}>บิล {bill.supplierInvoiceNo}</p>
-                          )}
                         </td>
                         <td className="whitespace-nowrap text-fg" data-testid="bill-date">{formatListDate(bill.billDate)}</td>
                         <td>
-                          <p className="font-medium text-fg line-clamp-2 break-words min-w-40" title={bill.supplierName}>{bill.supplierName}</p>
+                          <p className="font-medium text-fg line-clamp-2 break-words min-w-24" title={bill.supplierName}>{bill.supplierName}</p>
                         </td>
+                        <td>
+                          <p className="doc-no min-w-[7rem] max-w-[12rem] break-words text-fg" data-testid="bill-supplier-no">{bill.supplierInvoiceNo || <span className="text-subtle">-</span>}</p>
+                        </td>
+                        <td className="whitespace-nowrap text-fg" data-testid="bill-supplier-date">{bill.supplierInvoiceDate ? formatListDate(bill.supplierInvoiceDate) : <span className="text-subtle">-</span>}</td>
                         <td className="text-right">
                           <span className="doc-no whitespace-nowrap font-medium text-fg">{formatCurrency(bill.receivedAmount ?? bill.totalAmount)}</span>
                           <PaidProgress bill={bill} />
@@ -605,7 +608,7 @@ function PayablesContent() {
                             actions={[
                               { label: 'ดูรายละเอียดบิล', icon: Eye, onSelect: () => handleOpenDetails(bill), testId: 'bill-action-details' },
                               { label: 'ชำระเงิน / ประกบใบลดหนี้', icon: Receipt, onSelect: () => handleOpenSettle(bill), hidden: !(bill.remainingPayable > 0), testId: 'bill-action-pay' },
-                              { label: 'ระบุ / แก้ไขเลขที่บิลผู้จำหน่าย', icon: Edit3, onSelect: () => { setEditingInvoicePoId(bill.poId); setEditingInvoiceValue(bill.supplierInvoiceNo || ''); } },
+                              { label: 'ระบุ / แก้ไขเลขที่บิลผู้จำหน่าย', icon: Edit3, onSelect: () => { setEditingInvoicePoId(bill.poId); setEditingInvoiceValue(bill.supplierInvoiceNo || ''); setEditingInvoiceDate(bill.supplierInvoiceDate?.slice(0, 10) || ''); } },
                               { label: 'พิมพ์ใบสั่งซื้อ (PDF)', icon: Printer, onSelect: () => void openPoPdf(bill), testId: 'bill-action-print' },
                               { label: 'ดู / พิมพ์ใบสำคัญจ่ายล่าสุด', icon: FileText, onSelect: () => handleOpenVoucher(bill, bill.payments[bill.payments.length - 1]), hidden: !(bill.payments?.length > 0) },
                               { label: 'ย้อนสถานะการชำระเงิน...', icon: RotateCcw, danger: true, onSelect: () => void handleRollbackBill(bill), hidden: !(bill.alreadyPaidAmount > 0 || bill.alreadyDeductedReturns > 0 || bill.alreadyDiscountAmount > 0 || bill.paymentStatus === 'PAID'), testId: 'bill-action-rollback' },
@@ -626,7 +629,7 @@ function PayablesContent() {
 
           {/* Floating Sticky Multi-Bill Action Bar */}
           {selectedPoIds.length > 0 && (
-            <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-6 py-3.5 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-4 z-50 animate-in fade-in slide-in-from-bottom-5 max-w-[90vw]">
+            <div className="fixed bottom-6 inset-x-0 mx-auto w-fit bg-slate-900 text-white px-6 py-3.5 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-4 z-50 animate-in fade-in slide-in-from-bottom-5 max-w-[90vw]">
               <div className="flex items-center gap-2.5">
                 <Badge className="bg-indigo-500 text-white tabular-nums text-xs px-2.5 py-0.5 font-bold">
                   {selectedPoIds.length} บิล
@@ -924,6 +927,19 @@ function PayablesContent() {
                 placeholder="เช่น INV-670123 หรือ DO-9912"
                 className="tabular-nums"
                 autoFocus
+                data-testid="edit-invoice-no"
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); document.getElementById('edit-invoice-date')?.focus(); } }}
+              />
+            </div>
+            <div>
+              <label htmlFor="edit-invoice-date" className="text-xs font-bold text-slate-700 block mb-1">วันที่บิลผู้จำหน่าย</label>
+              <Input
+                id="edit-invoice-date"
+                type="date"
+                value={editingInvoiceDate}
+                onChange={(e) => setEditingInvoiceDate(e.target.value)}
+                data-testid="edit-invoice-date"
+                onKeyDown={(e) => { if (e.key === 'Enter' && editingInvoicePoId) { e.preventDefault(); void handleSaveInlineInvoice(editingInvoicePoId); } }}
               />
             </div>
           </div>
@@ -940,7 +956,7 @@ function PayablesContent() {
                 }
               }}
             >
-              บันทึกเลขที่บิล
+              บันทึก
             </Button>
           </DialogFooter>
         </DialogContent>

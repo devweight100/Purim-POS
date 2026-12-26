@@ -244,8 +244,11 @@ export class PurchaseOrdersService {
     if (!po) throw new NotFoundException('ไม่พบใบสั่งซื้อนี้');
 
     if (!data || typeof data !== 'object') throw new BadRequestException('ข้อมูลไม่ถูกต้อง');
-    if (Object.keys(data).some(key => !['items', 'supplierId', 'supplierInvoiceNo', 'billDate', 'dueDate', 'notes', 'billDiscountType', 'billDiscountValue', 'docNameMode'].includes(key))) throw new BadRequestException('ไม่สามารถแก้สถานะหรือยอดชำระผ่านการแก้ไขใบสั่งซื้อ');
-    if (!EDITABLE_PO_STATUSES.includes(po.status)) throw new BadRequestException('ไม่สามารถแก้ไขใบสั่งซื้อที่ยกเลิกหรือเสร็จสิ้นแล้ว');
+    if (Object.keys(data).some(key => !['items', 'supplierId', 'supplierInvoiceNo', 'supplierInvoiceDate', 'billDate', 'dueDate', 'notes', 'billDiscountType', 'billDiscountValue', 'docNameMode'].includes(key))) throw new BadRequestException('ไม่สามารถแก้สถานะหรือยอดชำระผ่านการแก้ไขใบสั่งซื้อ');
+    // the supplier's bill often arrives after the goods: its number / date stay editable on a received PO
+    const supplierBillOnly = Object.keys(data).every((key) => key === 'supplierInvoiceNo' || key === 'supplierInvoiceDate');
+    if (!EDITABLE_PO_STATUSES.includes(po.status) && !(supplierBillOnly && po.status !== POStatus.CANCELLED)) throw new BadRequestException('ไม่สามารถแก้ไขใบสั่งซื้อที่ยกเลิกหรือเสร็จสิ้นแล้ว');
+    if (data.supplierInvoiceDate !== undefined) data.supplierInvoiceDate = parseOptionalDate(data.supplierInvoiceDate, 'วันที่บิลผู้จำหน่าย');
     if (data.supplierId !== undefined) {
       await this.assertSupplier(tx, data.supplierId);
       if (data.supplierId !== po.supplierId && (po.items.some((i) => qn(i.receivedQty) > 0) || Number(po.paidAmount) > 0)) throw new BadRequestException('ไม่สามารถเปลี่ยนผู้จำหน่ายของใบสั่งซื้อที่รับสินค้าหรือชำระเงินแล้ว');
@@ -477,13 +480,14 @@ export class PurchaseOrdersService {
    * (docs/po-over-receive.md): overReceive ADJUST_PO = the PO line becomes what arrived (bill re-priced, amount owed
    * grows by the difference); KEEP_PO = the PO stays as ordered, all goods go into stock and the extra is recorded.
    */
-  async receive(id: string, data: { clientReceiptId?: string; adjustAndComplete?: boolean; overReceive?: OverReceiveChoice; supplierInvoiceNo?: string; items: { purchaseOrderItemId: string; receivedQty: number; unitCost: number }[] }) {
+  async receive(id: string, data: { clientReceiptId?: string; adjustAndComplete?: boolean; overReceive?: OverReceiveChoice; supplierInvoiceNo?: string; supplierInvoiceDate?: string; items: { purchaseOrderItemId: string; receivedQty: number; unitCost: number }[] }) {
     if (!data.clientReceiptId || !/^[a-zA-Z0-9-]{16,80}$/.test(data.clientReceiptId)) throw new BadRequestException('กรุณาระบุรหัสการรับสินค้าเพื่อป้องกันการบันทึกซ้ำ');
     if (!Array.isArray(data.items) || !data.items.length || data.items.some(item => typeof item?.receivedQty !== 'number' || !Number.isFinite(item.receivedQty) || item.receivedQty <= 0 || !Number.isFinite(item.unitCost) || item.unitCost < 0)) throw new BadRequestException('จำนวนรับและต้นทุนไม่ถูกต้อง');
     if (new Set(data.items.map(item => item.purchaseOrderItemId)).size !== data.items.length) throw new BadRequestException('รายการรับสินค้าซ้ำกัน');
     if (data.overReceive !== undefined && data.overReceive !== null && !isOverReceiveChoice(data.overReceive)) throw new BadRequestException('ตัวเลือกการรับสินค้าเกินใบสั่งซื้อไม่ถูกต้อง');
     const overChoice: OverReceiveChoice | null = isOverReceiveChoice(data.overReceive) ? data.overReceive : null;
-    const fingerprint = JSON.stringify({ id, adjustAndComplete: !!data.adjustAndComplete, ...(overChoice ? { overReceive: overChoice } : {}), supplierInvoiceNo: data.supplierInvoiceNo || '', items: [...data.items].sort((a,b) => a.purchaseOrderItemId.localeCompare(b.purchaseOrderItemId)).map(item => ({ id: item.purchaseOrderItemId, qty: item.receivedQty, cost: item.unitCost })) });
+    const supplierInvoiceDate = parseOptionalDate(data.supplierInvoiceDate, 'วันที่บิลผู้จำหน่าย');
+    const fingerprint = JSON.stringify({ id, adjustAndComplete: !!data.adjustAndComplete, ...(overChoice ? { overReceive: overChoice } : {}), supplierInvoiceNo: data.supplierInvoiceNo || '', ...(data.supplierInvoiceDate ? { supplierInvoiceDate: data.supplierInvoiceDate } : {}), items: [...data.items].sort((a,b) => a.purchaseOrderItemId.localeCompare(b.purchaseOrderItemId)).map(item => ({ id: item.purchaseOrderItemId, qty: item.receivedQty, cost: item.unitCost })) });
     return businessTransaction(this.prisma, async tx => {
       // Keep the receipt ledger in the same transaction as stock and PO changes.
       const receiptId = 'po-receive-' + data.clientReceiptId;
@@ -610,6 +614,7 @@ export class PurchaseOrdersService {
         status: data.adjustAndComplete || items.every(item => toHund(item.receivedQty) >= toHund(item.quantity)) ? POStatus.COMPLETED : POStatus.PARTIALLY_RECEIVED,
         ...(adjusted || {}),
         ...(data.supplierInvoiceNo ? { supplierInvoiceNo: data.supplierInvoiceNo.trim() } : {}),
+        ...(supplierInvoiceDate ? { supplierInvoiceDate } : {}),
       }, include: { items: PO_ITEMS, supplier: true } });
       await tx.auditLog.create({ data: { id: receiptId, action: 'RECEIVE', entity: 'PurchaseOrder', entityId: id, details: { fingerprint, result: JSON.parse(JSON.stringify(result)) } } });
       return result;

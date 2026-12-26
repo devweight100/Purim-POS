@@ -15,6 +15,10 @@ import { formatCurrency, formatListDate } from '@/lib/utils';
 import { SupplierPayableBill, PayablePaymentEntry, rollbackPayableBillPayment } from '@/lib/payable-service';
 import { toast } from 'sonner';
 import type { ApiPurchaseOrderItem } from '@/lib/types';
+import { PoLineName } from '@/app/(backoffice)/(main)/purchase-orders/_components/PoLineName';
+import { grossPerUnit } from '@shared/po-calc';
+import { roundSatang } from '@shared/money';
+import { toHund } from '@shared/qty';
 import { askConfirm } from '@/lib/ask-dialog';
 
 interface PayableBillDetailsModalProps {
@@ -26,9 +30,8 @@ interface PayableBillDetailsModalProps {
   onReload: () => void;
 }
 
-/** A line of the bill as shown here (payable-service keeps them untyped). */
 /** One PO line of the bill, as the server sends it. */
-type PayableBillItem = ApiPurchaseOrderItem;
+type PayableBillItem = ApiPurchaseOrderItem & { docName?: string | null; docCode?: string | null };
 
 export function PayableBillDetailsModal({
   open,
@@ -72,7 +75,7 @@ export function PayableBillDetailsModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[95vw] sm:max-w-3xl max-h-[92vh] flex flex-col bg-white border-slate-200 text-slate-900 rounded-3xl p-5 sm:p-6 shadow-2xl overflow-hidden">
         <DialogHeader className="border-b border-slate-100 pb-3 shrink-0">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between pr-10">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center">
                 <FileText className="w-5 h-5" />
@@ -118,7 +121,7 @@ export function PayableBillDetailsModal({
               <dt className="text-[10.5px] font-bold text-slate-400">เลขที่บิลผู้จำหน่าย</dt>
               <dd className="tabular-nums font-semibold text-slate-800 break-all">{bill.supplierInvoiceNo || <span className="font-sans italic text-slate-400">ยังไม่ระบุ</span>}</dd>
             </div>
-            <div><dt className="text-[10.5px] font-bold text-slate-400">ลงวันที่ (บิลผู้จำหน่าย)</dt><dd className="font-semibold text-slate-800">{bill.supplierInvoiceDate ? formatListDate(bill.supplierInvoiceDate) : '-'}</dd></div>
+            <div><dt className="text-[10.5px] font-bold text-slate-400">วันที่บิลผู้จำหน่าย</dt><dd className="font-semibold text-slate-800">{bill.supplierInvoiceDate ? formatListDate(bill.supplierInvoiceDate) : '-'}</dd></div>
             {bill.paymentStatus === 'PARTIALLY_PAID' && bill.remainingPayable <= 0 && (
               <div className="col-span-2 sm:col-span-4 text-[11px] font-bold text-teal-700">จ่ายครบตามมูลค่าที่รับแล้ว ยังมีสินค้ารอรับ (รอรับของ)</div>
             )}
@@ -194,7 +197,8 @@ export function PayableBillDetailsModal({
             </button>
           </div>
 
-          {/* TAB 1: PO ITEMS TABLE */}
+          {/* TAB 1: PO ITEMS TABLE. One quantity column: a line received differently from the order shows the ordered
+              figures struck through and the real ones in red (owner 2026-12-26). */}
           {activeTab === 'items' && (
             <div className="border border-slate-200 rounded-2xl overflow-hidden">
               <table className="tbl w-full text-xs">
@@ -202,8 +206,7 @@ export function PayableBillDetailsModal({
                   <tr>
                     <th className="text-center w-10">ลำดับ</th>
                     <th className="text-left">สินค้า / SKU</th>
-                    <th className="text-center w-24">จำนวนที่สั่ง</th>
-                    <th className="text-center w-24">รับเข้าแล้ว</th>
+                    <th className="text-center w-28">จำนวน</th>
                     <th className="text-right w-24">ราคาทุน (฿)</th>
                     <th className="text-right w-28">รวม (฿)</th>
                   </tr>
@@ -211,32 +214,48 @@ export function PayableBillDetailsModal({
                 <tbody className="divide-y divide-slate-100">
                   {(!bill.items || bill.items.length === 0) ? (
                     <tr>
-                      <td colSpan={6} className="text-center text-subtle">
+                      <td colSpan={5} className="text-center text-subtle">
                         ไม่มีข้อมูลรายการสินค้าในบิลนี้
                       </td>
                     </tr>
                   ) : (
                     bill.items.map((item: PayableBillItem, idx: number) => {
                       const qty = Number(item.quantity || 0);
-                      const cost = Number(item.unitPrice || item.costPrice || 0);
+                      const received = Number(item.receivedQty || 0);
+                      const differs = toHund(received) !== toHund(qty);
+                      const unit = item.unitName || item.product?.unit || 'ชิ้น';
+                      const total = Number(item.total ?? qty * Number(item.unitCost || 0));
+                      // same figure as "ยอดหนี้ (รับของแล้ว)": received x gross per unit (discounts and VAT included)
+                      const receivedTotal = roundSatang(received * grossPerUnit({ quantity: qty, total: item.total ?? undefined, unitCost: item.unitCost }));
                       return (
-                        <tr key={idx} className="hover:bg-slate-50/50">
+                        <tr key={item.id ?? idx} className="hover:bg-slate-50/50">
                           <td className="text-center text-subtle">{idx + 1}</td>
                           <td >
-                            <p className="font-medium text-fg">{item.productName}</p>
-                            <p className="text-sub text-subtle doc-no">SKU: {item.sku}</p>
+                            <PoLineName item={item} className="font-medium text-fg" />
+                            <p className="text-sub text-subtle doc-no">SKU: {item.product?.sku || item.sku || '-'}</p>
                           </td>
                           <td className="text-center doc-no">
-                            {qty} {item.unitName || 'ชิ้น'}
-                          </td>
-                          <td className="text-center doc-no text-ok font-medium">
-                            {item.receivedQuantity ?? qty} {item.unitName || 'ชิ้น'}
+                            {differs ? (
+                              <>
+                                <s className="block text-subtle">{qty} {unit}</s>
+                                <span className="block font-bold text-danger" data-testid="line-actual-qty">{received} {unit}</span>
+                              </>
+                            ) : (
+                              <>{qty} {unit}</>
+                            )}
                           </td>
                           <td className="text-right tabular-nums">
-                            {formatCurrency(cost)}
+                            {formatCurrency(Number(item.unitCost || 0))}
                           </td>
                           <td className="text-right tabular-nums font-medium text-fg">
-                            {formatCurrency(qty * cost)}
+                            {differs ? (
+                              <>
+                                <s className="block text-subtle">{formatCurrency(total)}</s>
+                                <span className="block font-bold text-danger">{formatCurrency(receivedTotal)}</span>
+                              </>
+                            ) : (
+                              formatCurrency(total)
+                            )}
                           </td>
                         </tr>
                       );

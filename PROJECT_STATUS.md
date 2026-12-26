@@ -943,6 +943,9 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   Playwright 98 (new) and the product / PO / claim / dialog specs.
 - Also added: opt-in scanner timing diagnostic `97-scanlog.spec.ts` (`SCANLOG=1`).
 
+## 2026-12-26 — Supplier bills: names / costs, short receipts in red, supplier bill number + date, sharper dialogs
+- See `docs/payable-bill-details.md`. New migration `20270106000000_po_supplier_invoice_date`. No desktop client change.
+
 ## Production Readiness Work In Progress
 
 ### Product Data
