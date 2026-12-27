@@ -22,6 +22,8 @@ test.beforeAll(async () => {
   A = await apiLogin(ADMIN);
   const C = await apiLogin(CASHIER);
   const product = await api<{ id: string }>('POST', '/products', A, { name: `สินค้าเลือกกะ ${TAG}`, basePrice: 300, priceLevel1: 300, unit: 'ชิ้น' });
+  // in stock: a cashier selling more than the stock needs a manager PIN (docs/pos-stock-short.md)
+  await api('POST', '/inventory/adjust', A, { productId: product.id, type: 'SET', amount: 10, reason: 'e2e' });
   s.customer = await api<{ id: string }>('POST', '/customers', A, CUSTOMER);
   s.shift = (await api<{ shift: { id: string; shiftNumber: string } }>('POST', '/shifts/open', C, { startingCash: 100, terminalId: `pw-rs2-${TAG}` })).shift;
   await api('POST', '/orders/checkout', C, {

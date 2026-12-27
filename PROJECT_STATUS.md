@@ -956,6 +956,16 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   - partial index `audit_logs_stock_created_at_idx` (migration `20270107000000_stock_movement_index`).
 - Verified: backend tsc, jest 328, e2e 224 passed (9 skipped) on a fresh DB; EXPLAIN uses the new index; frontend tsc, eslint 0 errors, vitest 702, next build; Playwright full suite 288 passed, 4 failed (07 and 28 were then fixed, 29 failed on a random weak PIN in setup, 60:136 is the known flaky one); rerun of 07, 28, 29, 39, 60, 92, 93 on fresh DBs all passed.
 
+## 2026-12-27 POS: more than the stock needs a manager PIN (docs/pos-stock-short.md)
+
+- Owner: "สินค้าเหลือ 1 ชิ้น แต่ขายมากกว่า 1 ชิ้นได้ ทำให้สต๊อกติดลบ"; chose "ข้อ 1 ใส่ PIN ได้".
+  This replaces "overselling stays allowed".
+- Checkout adds approval reason `STOCK_SHORT` (`stockShortReasons`) when a bill takes more than the stock (per product,
+  bundle parts included). The manager-PIN window as for the other rules.
+- Not stopped: ADMIN / MANAGER sellers, offline bills resent (`offlineReplay` / sync-offline), services.
+- POS warns at once (`PosStockShortWatcher`, `lib/pos/stock-short.ts`).
+- No migration, no `desktop/` change.
+
 ## Production Readiness Work In Progress
 
 ### Product Data
@@ -1104,7 +1114,7 @@ Some corresponding database tables already exist. The remaining work is to remov
     - The app offers the update about 5 s after the shop screen loads. The version dialog shows "อัปเดตแอปเครื่องนี้"; older apps get a download link instead.
     - The server installer and the updater also carry `client-version.json`.
 - 2026-11-09: Full QA pass and fixes (desktop 1.4.0). Seven test agents exercised every area via the API and the UI (orders, stock/PO, payables/debts, security/claims, finance/reports, printed documents, all pages); ~90 verified defects were then fixed. Migration `20261120000000_qa_fixes` adds `users.token_version`, `store_settings.low_stock_threshold` (default 5) and `store_settings.cash_movement_approval_limit` (default 1000, 0 = always).
-  - Owner decisions: product create/edit needs MANAGE_INVENTORY and cost is shown only with VIEW_COST; back-dated orders stay allowed (offline sync); drawer cash in/out above the limit needs a manager PIN; cart and held bills persist on the device; A4 documents use a separate A4 printer (Windows dialog if unset); reprints say "สำเนา (COPY)" / "พิมพ์ซ้ำ"; thermal receipts with VAT are "ใบเสร็จรับเงิน/ใบกำกับภาษีอย่างย่อ"; document dates are dd/MM/yyyy Buddhist year in Asia/Bangkok; one low-stock threshold everywhere and stock value at cost; cash supplier payments cannot overdraw the safe; suppliers with unpaid bills cannot be deactivated; returns restore redeemed points pro rata; cashiers still see all bills/shifts; a supplier settlement discount only lowers the amount paid (no income entry); overselling stays allowed.
+  - Owner decisions: product create/edit needs MANAGE_INVENTORY and cost is shown only with VIEW_COST; back-dated orders stay allowed (offline sync); drawer cash in/out above the limit needs a manager PIN; cart and held bills persist on the device; A4 documents use a separate A4 printer (Windows dialog if unset); reprints say "สำเนา (COPY)" / "พิมพ์ซ้ำ"; thermal receipts with VAT are "ใบเสร็จรับเงิน/ใบกำกับภาษีอย่างย่อ"; document dates are dd/MM/yyyy Buddhist year in Asia/Bangkok; one low-stock threshold everywhere and stock value at cost; cash supplier payments cannot overdraw the safe; suppliers with unpaid bills cannot be deactivated; returns restore redeemed points pro rata; cashiers still see all bills/shifts; a supplier settlement discount only lowers the amount paid (no income entry); overselling stays allowed (replaced 2026-12-27: more than the stock needs a manager PIN, docs/pos-stock-short.md).
   - Sales: credit bills refund cash only up to what was paid (rest by debt reduction); claim/points discounts verified server-side; bad input gives 400; shift open/close amounts validated; full returns leave no 0.01 residue; cross-shift voids book to the voider's own shift; voiding a credit sale keeps payment history; shift summary uses real discounts, excludes voids, nets returns, shows the SHF code and open state.
   - Stock/PO: Thai-layout barcode conversion only for Thai input (hyphenated SKUs scan); pack-unit PO lines become base units; server errors are no longer shown as success; bulk upsert is partial-update and transactional; duplicate/invalid data gives 4xx; /inventory/adjust validates type and amount; CSV parser matches headers exactly.
   - Money: customer credit fields need MANAGE_DEBTS; supplier credit notes are computed from items; restore/cancel of supplier returns no longer inflates stock; used credit notes cannot be cancelled; bank account default is transactional; debt payments reject unknown banks.

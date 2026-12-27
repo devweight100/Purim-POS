@@ -263,6 +263,59 @@ d('store flow (e2e)', () => {
       const none = await claimSale(1, 2).expect(409);
       expect(none.body.reasons.find((x: any) => x.code === 'CLAIM_OVER_QUOTA').message).toContain('ไม่ได้ระบุสมาชิก');
     });
+    it('more than the stock: a manager PIN at payment; offline bills and the owner are not stopped (owner 2026-12-27)', async () => {
+      const mk = async (body: Record<string, unknown>) => (await api('post', '/products', A, { basePrice: 20, priceLevel1: 20, costPrice: 5, unit: 'ชิ้น', ...body }).expect(201)).body;
+      const setStock = (id: string, amount: number) => api('post', '/inventory/adjust', A, { productId: id, type: 'SET', amount, reason: 'e2e stock short' }).expect(201);
+      const stockOf = async (id: string) => Number((await api('get', `/products/${id}`, A).expect(200)).body.stock);
+      const sell = (token: string, items: { productId: string; quantity: number; unitPrice?: number }[], extra: Record<string, unknown> = {}, shiftId = state.shift2.id) =>
+        api('post', '/orders/checkout', token, {
+          clientOrderId: randomUUID(), shiftId, ...extra,
+          items: items.map((i) => ({ unitPrice: 20, ...i })),
+          payments: [{ method: 'CASH', amount: items.reduce((t, i) => t + (i.unitPrice ?? 20) * i.quantity, 0) }],
+        });
+      const one = await mk({ name: 'E2E เหลือชิ้นเดียว' });
+      await setStock(one.id, 1);
+      // 1 left, 3 sold (also as two lines of the same product): refused with the reason, nothing saved
+      const over = await sell(C, [{ productId: one.id, quantity: 2 }, { productId: one.id, quantity: 1 }]).expect(409);
+      expect(over.body.code).toBe('APPROVAL_REQUIRED');
+      expect(over.body.reasons).toEqual([{ code: 'STOCK_SHORT', message: '"E2E เหลือชิ้นเดียว" เหลือในสต็อก 1 ชิ้น แต่ขาย 3 ชิ้น' }]);
+      expect(await stockOf(one.id)).toBe(1);
+      // within the stock: no PIN
+      await sell(C, [{ productId: one.id, quantity: 1 }]).expect(201);
+      expect(await stockOf(one.id)).toBe(0);
+      // none left: refused; the owner's PIN allows it (goods on the shelf not received yet), stock goes to -1
+      const none = await sell(C, [{ productId: one.id, quantity: 1 }]).expect(409);
+      expect(none.body.reasons[0].message).toBe('"E2E เหลือชิ้นเดียว" ไม่มีสต็อก (0 ชิ้น) แต่ขาย 1 ชิ้น');
+      await api('post', '/approvals/pin', C, { ticket: none.body.ticket, pin: '8264' }).expect(403); // not the cashier's own PIN
+      const ok = await api('post', '/approvals/pin', C, { ticket: none.body.ticket, pin: '7391' }).expect(201);
+      const items = [{ productId: one.id, quantity: 1 }];
+      const approved = { clientOrderId: randomUUID(), shiftId: state.shift2.id, approvalId: ok.body.approvalId, items: [{ ...items[0], unitPrice: 20 }], payments: [{ method: 'CASH', amount: 20 }] };
+      await api('post', '/orders/checkout', C, approved).expect(201);
+      expect(await stockOf(one.id)).toBe(-1);
+      // a bill sold offline and sent later is saved as it was (no PIN can be asked any more)
+      await sell(C, [{ productId: one.id, quantity: 2 }], { offlineReplay: true }).expect(201);
+      expect(await stockOf(one.id)).toBe(-3);
+      const synced = await api('post', '/orders/sync-offline', C, {
+        orders: [{ clientOrderId: randomUUID(), shiftId: state.shift2.id, items: [{ productId: one.id, quantity: 1, unitPrice: 20 }], payments: [{ method: 'CASH', amount: 20 }] }],
+      }).expect(201);
+      expect(JSON.stringify(synced.body)).not.toContain('"success":false');
+      expect(await stockOf(one.id)).toBe(-4);
+      // the owner / a manager selling is the approver: not stopped
+      const shiftA = (await api('post', '/shifts/open', A, { startingCash: 0, terminalId: 'e2e-term-admin' }).expect(201)).body.shift;
+      await sell(A, [{ productId: one.id, quantity: 1 }], {}, shiftA.id).expect(201);
+      // a set: its parts are checked (2 sets x 2 parts = 4, 3 in stock). A service line (ค่าส่ง, no stock) is never
+      // checked: the bill-lines test below sells it with no stock as the cashier.
+      const part = await mk({ name: 'E2E ชิ้นส่วนชุด' });
+      await setStock(part.id, 3);
+      const set = await mk({ name: 'E2E ชุดสองชิ้น', isBundle: true, bundleItems: [{ childProductId: part.id, quantity: 2 }] });
+      const short = await sell(C, [{ productId: set.id, quantity: 2 }]).expect(409);
+      expect(short.body.reasons).toEqual([{ code: 'STOCK_SHORT', message: '"E2E ชิ้นส่วนชุด" เหลือในสต็อก 3 ชิ้น แต่ขาย 4 ชิ้น' }]);
+      await sell(C, [{ productId: set.id, quantity: 1 }]).expect(201);
+      expect(await stockOf(part.id)).toBe(1);
+      // back to ordinary stock: the report / list comparisons further on must not see this test's edge cases
+      await setStock(one.id, 100);
+      await setStock(part.id, 100);
+    });
     it('selling below cost needs approval even with discount rights', async () => {
       const r = await sale(C, 0.5).expect(409);
       expect(r.body.reasons.map((x: any) => x.code)).toContain('BELOW_COST');
@@ -284,7 +337,8 @@ d('store flow (e2e)', () => {
     it('lists approvals with requester and approver', async () => {
       const list = (await api('get', '/approvals', A).expect(200)).body.data;
       // the 20% discount, the claim above the quota (PIN) and the remote request
-      expect(list.filter((x: any) => x.status === 'USED').length).toBe(3);
+      // discount, claim above the quota, more than the stock (docs/pos-stock-short.md)
+      expect(list.filter((x: any) => x.status === 'USED').length).toBe(4);
     });
   });
 
@@ -4223,6 +4277,8 @@ d('store flow (e2e)', () => {
 
     it('setup: cashier shift, two customers with credit bills', async () => {
       rs.p = (await api('post', '/products', A, { name: 'สินค้าเงินเชื่อ e2e', basePrice: 400, priceLevel1: 400, unit: 'ชิ้น' }).expect(201)).body;
+      // in stock: selling more than the stock needs a manager PIN (docs/pos-stock-short.md)
+      await api('post', '/inventory/adjust', A, { productId: rs.p.id, type: 'SET', amount: 50, reason: 'e2e' }).expect(201);
       rs.shift = (await api('post', '/shifts/open', C, { startingCash: 500, terminalId: 'rs-term-1' }).expect(201)).body.shift;
       rs.cust1 = (await api('post', '/customers', A, { name: 'ลูกค้าเงินเชื่อกะ e2e', phone: '0810000001' }).expect(201)).body;
       rs.cust2 = (await api('post', '/customers', A, { name: 'ลูกค้าเงินเชื่อไม่เข้ากะ e2e', phone: '0810000002' }).expect(201)).body;
@@ -6263,7 +6319,12 @@ d('store flow (e2e)', () => {
   describe('bill lines, POS ค่าส่ง, quotations -> back-office orders (owner 2026-12-11, docs/quotations-and-picking-check.md)', () => {
     const qs: Record<string, any> = {};
     it('a bill reads back its lines in the order they were sold (ค่าส่ง made last stays last)', async () => {
-      const mk = async (name: string, price: number) => (await api('post', '/products', A, { name, basePrice: price, priceLevel1: price, costPrice: 1, unit: 'ชิ้น' }).expect(201)).body;
+      const mk = async (name: string, price: number) => {
+        const p = (await api('post', '/products', A, { name, basePrice: price, priceLevel1: price, costPrice: 1, unit: 'ชิ้น' }).expect(201)).body;
+        // in stock: selling more than the stock needs a manager PIN (docs/pos-stock-short.md)
+        await api('post', '/inventory/adjust', A, { productId: p.id, type: 'SET', amount: 100, reason: 'e2e' }).expect(201);
+        return p;
+      };
       qs.a = await mk('QT สินค้า A', 30);
       qs.b = await mk('QT สินค้า B', 45);
       qs.c = await mk('QT สินค้า C', 12);
@@ -6281,6 +6342,7 @@ d('store flow (e2e)', () => {
             { productId: qs.b.id, quantity: 1, unitPrice: 45 }, { productId: qs.fee.id, quantity: 1, unitPrice: 50 },
           ];
           const total = 12 + 60 + 45 + 50;
+          // ค่าส่ง is a service: no stock, never 'more than the stock' (docs/pos-stock-short.md)
           const r = await api('post', '/orders/checkout', C, { clientOrderId: randomUUID(), shiftId: open!.id, items, payments: [{ method: 'CASH', amount: total }] }).expect(201);
           const names = (rows: any[]) => rows.map((i: any) => i.productId);
           expect(names(r.body.items)).toEqual(items.map((i) => i.productId));

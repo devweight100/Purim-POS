@@ -101,7 +101,8 @@ export class InventoryService {
     }
     const remainingToDeduct = fromHund(leftH);
 
-    // 4. If remainingToDeduct > 0: Allow stock to go negative (ขายเกินสต็อกได้)
+    // 4. If remainingToDeduct > 0: the stock goes negative (checkout lets that through only with a manager PIN, an
+    //    offline bill or an owner / manager seller: docs/pos-stock-short.md)
     if (leftH > 0) {
       // Cost for units sold beyond stock: product cost, else the latest known purchase cost.
       // Never the selling price (basePrice), which would make the sale look like zero profit.

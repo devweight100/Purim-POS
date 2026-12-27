@@ -10,7 +10,7 @@ import { ConflictException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { ApprovalsService, ApprovalReason } from '../approvals/approvals.service';
 import * as ledger from '../finance/ledger';
-import { validateCheckoutInput, lineAmounts, checkPointsDiscount, claimableBaseQty, claimOverQuotaReasons, paidPerBaseUnit, round2, MAX_ITEM_QTY } from './checkout-guards';
+import { validateCheckoutInput, lineAmounts, checkPointsDiscount, claimableBaseQty, claimOverQuotaReasons, paidPerBaseUnit, round2, stockShortReasons, MAX_ITEM_QTY, type StockUse } from './checkout-guards';
 import { linkOnlineOrder, unlinkOnlineOrder } from '../online-shop/online-order-payment';
 import { billTotals, normVatRate, recordedLineDiscount, vatIncluded } from '../../../shared/src/pricing';
 import { lineUnitCandidates, normalizeLevel, pickLevelPrice, type PriceLevel } from '../../../shared/src/price-level';
@@ -137,6 +137,13 @@ export class OrdersService {
         }
       }
 
+      // stock this bill takes per product (bundle parts included): selling more than there is needs a PIN below
+      const stockUse = new Map<string, StockUse>();
+      const useStock = (id: string, name: string, unit: string, had: number, qty: number) => {
+        const u = stockUse.get(id);
+        if (u) u.need = addQty(u.need, qty);
+        else stockUse.set(id, { name, unit, had, need: qty });
+      };
       // 3. Deduct FIFO Inventory
       for (const item of data.items) {
         if (!(item.quantity > 0) || !Number.isFinite(Number(item.unitPrice)) || Number(item.unitPrice) < 0) {
@@ -200,6 +207,7 @@ export class OrdersService {
             });
             const previousStock = qn(prevStockAgg._sum.quantityRemaining);
             const currentStock = subQty(previousStock, childDeductQty);
+            useStock(bi.childProductId, bi.childProduct.name, bi.childProduct.unit || '', previousStock, childDeductQty);
 
             const childFifo = await this.inventory.deductFIFO(bi.childProductId, childDeductQty, tx);
             itemCogs += childFifo.totalCost;
@@ -247,6 +255,7 @@ export class OrdersService {
           });
           const previousStock = qn(prevStockAgg._sum.quantityRemaining);
           const currentStock = subQty(previousStock, baseQuantity);
+          useStock(product.id, product.name, product.unit || '', previousStock, baseQuantity);
 
           const fifoResult = await this.inventory.deductFIFO(item.productId, baseQuantity, tx);
           itemCogs = fifoResult.totalCost;
@@ -442,6 +451,9 @@ export class OrdersService {
         // here at payment, so adding the member before or after the claim gives the same answer (owner 2026-12-23).
         approvalReasons.push(...claimOverQuotaReasons(approvalLines, !!customer));
       }
+      // more than the stock (owner 2026-12-27, docs/pos-stock-short.md): a manager / owner allows it with their PIN.
+      // Not for a bill a terminal sold offline and sends now (`offlineReplay`): it is already sold and must be saved.
+      if (!approvalExempt && data.offlineReplay !== true) approvalReasons.push(...stockShortReasons(stockUse.values()));
       let approvalHash: string | null = null;
       if (approvalReasons.length) {
         // the approval is bound to exactly this bill: who sells, to whom, which items at which prices
@@ -591,7 +603,8 @@ export class OrdersService {
 
     for (const orderData of orders) {
       try {
-        const syncedOrder = await this.checkout(orderData, userId);
+        // already sold offline: saved even when it took more than the stock (no PIN can be asked here)
+        const syncedOrder = await this.checkout({ ...orderData, offlineReplay: true }, userId);
         results.push({ clientOrderId: orderData.clientOrderId, success: true, orderNumber: syncedOrder.orderNumber });
         syncedCount++;
       } catch (err: any) {

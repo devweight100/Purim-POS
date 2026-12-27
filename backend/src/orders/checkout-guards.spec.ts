@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { validateCheckoutInput, lineAmounts, checkPointsDiscount, claimOverQuotaReasons } from './checkout-guards';
+import { validateCheckoutInput, lineAmounts, checkPointsDiscount, claimOverQuotaReasons, stockShortReasons } from './checkout-guards';
 import { shiftFigures, refundKind } from '../shifts/shifts.service';
 
 const base = () => ({
@@ -116,5 +116,23 @@ describe('claimOverQuotaReasons (owner 2026-12-23: claim above the customer\'s q
   });
   it('quota left in base units is shown in the sale unit (pack of 12, 24 left = 2)', () => {
     expect(claimOverQuotaReasons([line(3, 0, 24, 12)], true)[0].message).toContain('ที่เหลือ 2 ชิ้น');
+  });
+});
+
+describe('stockShortReasons (owner 2026-12-27: more than the stock needs a manager PIN)', () => {
+  it('one reason per product that takes more than it had, in base units', () => {
+    expect(stockShortReasons([
+      { name: 'น้ำ', unit: 'ขวด', had: 1, need: 3 },
+      { name: 'พอดี', unit: 'ชิ้น', had: 2, need: 2 },
+      { name: 'หมด', unit: '', had: 0, need: 1 },
+      { name: 'ติดลบ', unit: 'กล่อง', had: -2.5, need: 0.25 },
+    ])).toEqual([
+      { code: 'STOCK_SHORT', message: '"น้ำ" เหลือในสต็อก 1 ขวด แต่ขาย 3 ขวด' },
+      { code: 'STOCK_SHORT', message: '"หมด" ไม่มีสต็อก (0 ชิ้น) แต่ขาย 1 ชิ้น' },
+      { code: 'STOCK_SHORT', message: '"ติดลบ" ไม่มีสต็อก (-2.5 กล่อง) แต่ขาย 0.25 กล่อง' },
+    ]);
+  });
+  it('nothing when the stock covers the bill', () => {
+    expect(stockShortReasons([{ name: 'a', unit: 'ชิ้น', had: 5.5, need: 5.5 }])).toEqual([]);
   });
 });

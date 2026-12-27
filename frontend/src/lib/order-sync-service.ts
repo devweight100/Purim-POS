@@ -159,7 +159,9 @@ export async function syncPendingOrders(silent = false): Promise<{ synced: numbe
           failed++; continue;
         }
         try {
-          const response = await apiFetch<CheckoutResult | null>('/orders/checkout', { method: 'POST', body: JSON.stringify(payload(order)) });
+          // already sold while the server could not be reached: the server saves it even when it took more than the
+          // stock (no manager PIN can be asked any more; docs/pos-stock-short.md)
+          const response = await apiFetch<CheckoutResult | null>('/orders/checkout', { method: 'POST', body: JSON.stringify({ ...payload(order), offlineReplay: true }) });
           await confirm(order, response);
           synced++;
         } catch (error) {
