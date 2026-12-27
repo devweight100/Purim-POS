@@ -946,6 +946,16 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 ## 2026-12-26 — Supplier bills: names / costs, short receipts in red, supplier bill number + date, sharper dialogs
 - See `docs/payable-bill-details.md`. New migration `20270106000000_po_supplier_invoice_date`. No desktop client change.
 
+## 2026-12-24 POS slowness check; stock card loads on its tab, no count; product answers without photo data (docs/pos-slowness-2026-12-24.md)
+
+- Owner: the cashier has been slow since 12-23 (drawer, scan, print); does the stock card load everything; are photos the cause.
+- Finding: scanning is local and the desktop app did not change, so v1.5.35–37 do not explain it. Check the shop PCs.
+- Fixes:
+  - `productInclude` reads photo metadata only, plus url / thumbUrl, so no MB-size data URLs in GET /products/:id, barcode, create or save;
+  - stock card read only when its tab opens, tab shows no "(N)", the extra full count only with `allCount=1`;
+  - partial index `audit_logs_stock_created_at_idx` (migration `20270107000000_stock_movement_index`).
+- Verified: backend tsc, jest 328, e2e 224 passed (9 skipped) on a fresh DB; EXPLAIN uses the new index; frontend tsc, eslint 0 errors, vitest 702, next build; Playwright full suite 288 passed, 4 failed (07 and 28 were then fixed, 29 failed on a random weak PIN in setup, 60:136 is the known flaky one); rerun of 07, 28, 29, 39, 60, 92, 93 on fresh DBs all passed.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

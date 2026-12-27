@@ -73,6 +73,8 @@ export class InventoryController {
     @Query('type') type?: string,
     @Query('from') from?: string,
     @Query('productId') productId?: string,
+    /** `allCount=1`: also count every movement when filtered (a second full count; the page no longer asks) */
+    @Query('allCount') allCountStr?: string,
   ) {
     const cleanType = type && /^[A-Z_]{2,40}$/.test(type) ? type : undefined;
     return this.inventoryService.getMovementsPage({
@@ -82,6 +84,7 @@ export class InventoryController {
       type: cleanType,
       from: from ? new Date(from) : undefined,
       productId: productId || undefined,
+      withAllCount: allCountStr === '1',
     });
   }
 

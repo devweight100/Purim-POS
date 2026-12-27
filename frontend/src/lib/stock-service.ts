@@ -44,8 +44,8 @@ export async function fetchStockMovements(productId?: string): Promise<StockMove
 
 export interface StockMovementsPage {
   data: StockMovement[];
-  /** total = rows matching the filters; allCount = every stock movement */
-  meta: { page: number; limit: number; total: number; allCount: number };
+  /** total = rows matching the filters; allCount = every stock movement (null when filtered, unless asked with allCount=1) */
+  meta: { page: number; limit: number; total: number; allCount: number | null };
 }
 
 /** One page of the stock card (GET /inventory/movements/page: page, limit, q, type, from, productId). */
