@@ -104,7 +104,9 @@ test('one table style on every sampled page (header, body, padding, page title)'
   const ref = seen['/products'];
   for (const [path, s] of Object.entries(seen)) {
     // header cell
-    expect({ path, ...pickKeys(s.th!, Object.keys(want)) }).toEqual({ path, ...want });
+    // 2026-12-27 (owner): the payables table has its own smaller text (it was too crowded); everything else is shared
+    const small = path === '/payables';
+    expect({ path, ...pickKeys(s.th!, Object.keys(want)) }).toEqual({ path, ...want, ...(small ? { fontSize: '13px' } : {}) });
     expect({ path, font: s.th!.fontFamily }).toEqual({ path, font: ref.th!.fontFamily });
     // page title
     expect({ path, title: s.title }).toEqual({ path, title: { cls: 'page-title', fontSize: '25px', fontWeight: '600' } });
@@ -112,7 +114,7 @@ test('one table style on every sampled page (header, body, padding, page title)'
     // first / last column line up with the card edge (16 px)
     expect({ path, first: s.tdFirst, last: s.tdLast }).toEqual({ path, first: { pl: '16px' }, last: { pr: '16px' } });
     expect({ path, size: s.td.fontSize, font: s.td.fontFamily, transform: s.td.textTransform, pl: s.td.pl, pr: s.td.pr })
-      .toEqual({ path, size: '16px', font: ref.th!.fontFamily, transform: 'none', pl: '8px', pr: '8px' });
+      .toEqual({ path, size: small ? '14px' : '16px', font: ref.th!.fontFamily, transform: 'none', pl: '8px', pr: '8px' });
     expect(s.rowHeight, path).toBeGreaterThanOrEqual(40);
   }
 });

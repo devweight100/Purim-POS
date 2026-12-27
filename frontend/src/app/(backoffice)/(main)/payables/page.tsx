@@ -84,18 +84,18 @@ function PaidProgress({ bill }: { bill: SupplierPayableBill }) {
     `คงค้าง ${formatCurrency(remaining)}`,
   ].filter(Boolean).join('\n');
   return (
-    <div className="mt-1 ml-auto w-full max-w-56" title={tip} data-testid="bill-progress" data-state={state}>
+    <div className="mt-1.5 ml-auto w-full max-w-44" title={tip} data-testid="bill-progress" data-state={state}>
       <div
         role="progressbar"
         aria-label={`ชำระแล้ว ${pct}%`}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={pct}
-        className={`h-1.5 w-full overflow-hidden rounded-full ${state === 'unpaid' ? 'bg-amber-100' : 'bg-slate-200'}`}
+        className={`ml-auto h-1.5 w-28 overflow-hidden rounded-full ${state === 'unpaid' ? 'bg-amber-100' : 'bg-slate-200'}`}
       >
         <div className={`h-full rounded-full ${bar}`} style={{ width: `${state === 'paid' ? 100 : pct}%` }} />
       </div>
-      <p className={`mt-0.5 text-[11px] font-medium ${state === 'paid' ? 'text-emerald-700' : state === 'partial' ? 'text-sky-700' : 'text-amber-700'}`}>{text}</p>
+      <p className={`mt-1 text-xs leading-snug font-medium ${state === 'paid' ? 'text-emerald-700' : state === 'partial' ? 'text-sky-700' : 'text-amber-700'}`}>{text}</p>
     </div>
   );
 }
@@ -541,7 +541,7 @@ function PayablesContent() {
                 {/* round 4 (owner): only เลขที่เอกสาร / วันที่ / บริษัท / ยอดเอกสาร with a paid progress bar; every other
                     detail (invoice date, discount, credit notes, paid, PO amount, items, payments) is in the bill
                     details (row click / Enter); the row's actions are in one "⋯" menu */}
-                <table className="tbl w-full text-sm" data-testid="payable-bills-table">
+                <table className="tbl w-full [&_td]:!text-sm [&_td_p]:!text-sm [&_td_span]:!text-sm [&_th]:!text-[13px] [&_[data-testid=bill-progress]_:is(p,span)]:!text-xs" data-testid="payable-bills-table">
                   <thead >
                     <tr>
                       <th className="text-center w-10">
@@ -568,7 +568,7 @@ function PayablesContent() {
                       <th className="text-left">บริษัท</th>
                       <th className="text-left"><span className="whitespace-nowrap">เลขที่เอกสาร</span><wbr /><span className="whitespace-nowrap">ผู้จำหน่าย</span></th>
                       <th className="text-left w-28"><span className="whitespace-nowrap">วันที่บิล</span><wbr /><span className="whitespace-nowrap">ผู้จำหน่าย</span></th>
-                      <th className="text-right w-40 xl:w-64">ยอดเอกสาร</th>
+                      <th className="text-right w-36 xl:w-52">ยอดเอกสาร</th>
                       <th className="w-12"><span className="sr-only">การจัดการ</span></th>
                     </tr>
                   </thead>

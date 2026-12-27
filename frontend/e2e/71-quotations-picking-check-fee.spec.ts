@@ -178,6 +178,9 @@ test('POS เช็คของ (F6): scanner scans count, wrong product -> ใ�
   await expect(page.getByTestId('picking-check-fireworks')).toBeAttached();
   await expect(page.getByTestId('picking-check-scan')).toBeFocused(); // scanning goes on
   // one more than the bill: a red notice in the middle; Esc closes only the notice
+  // A person cannot choose with "2" and pull the scanner trigger within a quarter second: without this pause the
+  // POS burst detector may bridge the typed "1", "2" into the next code (SCAN_BRIDGE_MAX_GAP_MS = 250).
+  await page.waitForTimeout(300);
   await page.keyboard.type(P[0].barcode, { delay: 5 });
   await page.keyboard.press('Enter');
   const over = page.getByTestId('picking-check-over');

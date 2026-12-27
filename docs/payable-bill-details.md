@@ -22,3 +22,7 @@ Owner: "สินค้าไม่ขึ้นชื่อ ราคาทุ�
   desktop client update. Not verified on the shop's POS PC.
 
 Test: `frontend/e2e/93-payable-bill-details.spec.ts`.
+
+## 2026-12-27
+Owner: bill window almost full screen (16 px margin, compact head so more lines show); bills table with a shorter
+paid bar and smaller text.

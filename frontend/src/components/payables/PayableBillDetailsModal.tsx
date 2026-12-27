@@ -73,8 +73,8 @@ export function PayableBillDetailsModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[95vw] sm:max-w-3xl max-h-[92vh] flex flex-col bg-white border-slate-200 text-slate-900 rounded-3xl p-5 sm:p-6 shadow-2xl overflow-hidden">
-        <DialogHeader className="border-b border-slate-100 pb-3 shrink-0">
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-none sm:max-w-none h-[calc(100dvh-2rem)] max-h-none flex flex-col gap-2 bg-white border-slate-200 text-slate-900 rounded-3xl p-6 pt-4 shadow-2xl overflow-hidden">
+        <DialogHeader className="border-b border-slate-100 pb-2 shrink-0">
           <div className="flex items-center justify-between pr-10">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center">
@@ -112,9 +112,9 @@ export function PayableBillDetailsModal({
         </DialogHeader>
 
         {/* Scrollable Body */}
-        <div className="space-y-4 py-3 flex-1 overflow-y-auto pr-1 text-xs">
+        <div className="space-y-2.5 py-1 flex-1 min-h-0 overflow-y-auto pr-1 text-xs">
           {/* Document facts (round 4: moved here from the bills table) */}
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-2xl border border-slate-200 bg-white p-3 sm:grid-cols-4" data-testid="bill-facts">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-2xl border border-slate-200 bg-white px-3 py-2 sm:grid-cols-4" data-testid="bill-facts">
             <div><dt className="text-[10.5px] font-bold text-slate-400">เลขที่เอกสาร (PO)</dt><dd className="tabular-nums font-bold text-slate-900">{bill.poNumber}</dd></div>
             <div><dt className="text-[10.5px] font-bold text-slate-400">วันที่บิล</dt><dd className="font-semibold text-slate-800">{formatListDate(bill.billDate)}</dd></div>
             <div>
@@ -129,7 +129,7 @@ export function PayableBillDetailsModal({
 
           {/* KPI Financial Overview Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-            <div className="bg-slate-50 p-2.5 rounded-2xl border border-slate-200">
+            <div className="bg-slate-50 px-2.5 py-1.5 rounded-2xl border border-slate-200">
               <span className="text-[10.5px] text-slate-400 font-bold block">ยอดหนี้ (รับของแล้ว)</span>
               <span className="tabular-nums font-bold text-sm text-slate-900">
                 {formatCurrency(bill.receivedAmount ?? bill.totalAmount)}
@@ -139,28 +139,28 @@ export function PayableBillDetailsModal({
               </span>
             </div>
 
-            <div className="bg-amber-50/70 p-2.5 rounded-2xl border border-amber-200">
+            <div className="bg-amber-50/70 px-2.5 py-1.5 rounded-2xl border border-amber-200">
               <span className="text-[10.5px] text-amber-700 font-bold block">ส่วนลดท้ายบิล</span>
               <span className="tabular-nums font-bold text-sm text-amber-900">
                 {formatCurrency(bill.alreadyDiscountAmount || 0)}
               </span>
             </div>
 
-            <div className="bg-indigo-50/70 p-2.5 rounded-2xl border border-indigo-200">
+            <div className="bg-indigo-50/70 px-2.5 py-1.5 rounded-2xl border border-indigo-200">
               <span className="text-[10.5px] text-indigo-700 font-bold block">ประกบใบลดหนี้</span>
               <span className="tabular-nums font-bold text-sm text-indigo-900">
                 {formatCurrency(bill.alreadyDeductedReturns || 0)}
               </span>
             </div>
 
-            <div className="bg-emerald-50/70 p-2.5 rounded-2xl border border-emerald-200">
+            <div className="bg-emerald-50/70 px-2.5 py-1.5 rounded-2xl border border-emerald-200">
               <span className="text-[10.5px] text-emerald-700 font-bold block">จ่ายเงินแล้ว</span>
               <span className="tabular-nums font-bold text-sm text-emerald-900">
                 {formatCurrency(bill.alreadyPaidAmount || 0)}
               </span>
             </div>
 
-            <div className="bg-rose-50/70 p-2.5 rounded-2xl border border-rose-200 col-span-2 sm:col-span-1">
+            <div className="bg-rose-50/70 px-2.5 py-1.5 rounded-2xl border border-rose-200 col-span-2 sm:col-span-1">
               <span className="text-[10.5px] text-rose-700 font-bold block">หนี้คงค้างสุทธิ</span>
               <span className="tabular-nums font-semibold text-sm text-rose-900">
                 {formatCurrency(bill.remainingPayable)}
@@ -201,7 +201,7 @@ export function PayableBillDetailsModal({
               figures struck through and the real ones in red (owner 2026-12-26). */}
           {activeTab === 'items' && (
             <div className="border border-slate-200 rounded-2xl overflow-hidden">
-              <table className="tbl w-full text-xs">
+              <table className="tbl w-full text-xs [&_td]:!py-1.5">
                 <thead >
                   <tr>
                     <th className="text-center w-10">ลำดับ</th>
