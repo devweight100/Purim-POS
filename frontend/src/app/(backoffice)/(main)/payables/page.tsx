@@ -84,7 +84,7 @@ function PaidProgress({ bill }: { bill: SupplierPayableBill }) {
     `คงค้าง ${formatCurrency(remaining)}`,
   ].filter(Boolean).join('\n');
   return (
-    <div className="mt-1.5 ml-auto w-full max-w-44" title={tip} data-testid="bill-progress" data-state={state}>
+    <div className="mt-1.5 ml-auto w-full max-w-56" title={tip} data-testid="bill-progress" data-state={state}>
       <div
         role="progressbar"
         aria-label={`ชำระแล้ว ${pct}%`}
@@ -541,7 +541,7 @@ function PayablesContent() {
                 {/* round 4 (owner): only เลขที่เอกสาร / วันที่ / บริษัท / ยอดเอกสาร with a paid progress bar; every other
                     detail (invoice date, discount, credit notes, paid, PO amount, items, payments) is in the bill
                     details (row click / Enter); the row's actions are in one "⋯" menu */}
-                <table className="tbl w-full [&_td]:!text-sm [&_td_p]:!text-sm [&_td_span]:!text-sm [&_th]:!text-[13px] [&_[data-testid=bill-progress]_:is(p,span)]:!text-xs" data-testid="payable-bills-table">
+                <table className="tbl w-full [&_td]:!text-[14px] [&_td_p]:!text-[14px] [&_td_span]:!text-[14px] [&_th]:!text-[13px] [&_[data-testid=bill-progress]_:is(p,span)]:!text-[12px]" data-testid="payable-bills-table">
                   <thead >
                     <tr>
                       <th className="text-center w-10">
