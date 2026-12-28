@@ -5,6 +5,7 @@ import { RolesGuard } from '../auth/roles.guard';
 import { RequirePermissions, Roles } from '../auth/roles.decorator';
 import { OnlineShopService, PublicCtx } from './online-shop.service';
 import { LineStaffService } from './line-staff.service';
+import { LineChatService } from './line-chat.service';
 import { ShopHomeService } from './shop-home.service';
 import { PosBillLineService } from './pos-bill-line.service';
 import { isPublicRequest } from './public-exposure';
@@ -238,6 +239,7 @@ export class OnlineShopAdminController {
   constructor(
     private readonly shop: OnlineShopService,
     private readonly lineStaff: LineStaffService,
+    private readonly lineChats: LineChatService,
     private readonly home: ShopHomeService,
     private readonly bills: PosBillLineService,
   ) {}
@@ -261,6 +263,20 @@ export class OnlineShopAdminController {
   @Post('bill-image/line')
   billImageLine(@Body() body: any, @Request() req: any) {
     return this.bills.send(body, req.user);
+  }
+
+  /** POS: customers' LINE OA chats waiting for an answer (docs/pos-line-chat-alert.md) */
+  @RequirePermissions('POS_SELL')
+  @Get('line-chats/waiting')
+  lineChatsWaiting() {
+    return this.lineChats.waiting();
+  }
+
+  /** POS "ตอบแล้ว": body { lineUserId?, before? } (one chat, or all; messages up to `before`) */
+  @RequirePermissions('POS_SELL')
+  @Post('line-chats/seen')
+  lineChatsSeen(@Body() body: any, @Request() req: any) {
+    return this.lineChats.seen(body, req.user?.id ?? null);
   }
 
   @RequirePermissions('POS_SELL')

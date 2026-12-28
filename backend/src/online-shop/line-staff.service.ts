@@ -4,6 +4,7 @@ import * as os from 'os';
 import { PrismaService } from '../prisma/prisma.service';
 import { realtimeBus } from '../events/events.service';
 import { LineService } from './line.service';
+import { LineChatService } from './line-chat.service';
 import { round2 } from '../../../shared/src/money';
 
 /**
@@ -51,7 +52,7 @@ export class LineStaffService implements OnModuleInit, OnModuleDestroy {
   private running: Promise<number> | null = null;
   private quotaCache: { at: number; full: boolean } | null = null;
 
-  constructor(private readonly prisma: PrismaService, private readonly line: LineService) {}
+  constructor(private readonly prisma: PrismaService, private readonly line: LineService, private readonly chats: LineChatService) {}
 
   onModuleInit() {
     // LINE_ALERT_TICK_MS=0 turns the timer off (tests drive runDue themselves)
@@ -74,6 +75,8 @@ export class LineStaffService implements OnModuleInit, OnModuleDestroy {
     if (!c.channelSecret) throw new UnauthorizedException('ยังไม่ได้ตั้ง Channel secret');
     if (!raw || !lineSignatureOk(raw, signature, c.channelSecret)) throw new UnauthorizedException('ลายเซ็น LINE ไม่ถูกต้อง');
     const events: any[] = Array.isArray(body?.events) ? body.events.slice(0, 100) : [];
+    // customers' 1:1 messages: the POS chat alert (docs/pos-line-chat-alert.md); a failure never fails the webhook
+    await this.chats.record(events).catch((err) => this.log.warn(`line chats: ${err?.message || err}`));
     for (const e of events) {
       const src = e?.source;
       if (src?.type !== 'group' || typeof src.groupId !== 'string' || !/^C[0-9a-f]{32}$/i.test(src.groupId)) continue;

@@ -149,6 +149,20 @@ export class LineService {
     }
   }
 
+  /** Display name of a LINE user who is a friend of the OA (GET /v2/bot/profile/{userId}); null when unknown. */
+  async profileName(userId: string): Promise<string | null> {
+    const c = await this.config();
+    if (!c.messagingToken) return null;
+    try {
+      const res = await fetch(`${lineBase()}/v2/bot/profile/${encodeURIComponent(userId)}`, { headers: { authorization: `Bearer ${c.messagingToken}` }, signal: AbortSignal.timeout(5000) });
+      if (!res.ok) return null;
+      const b: any = await res.json().catch(() => ({}));
+      return typeof b?.displayName === 'string' ? b.displayName.slice(0, 100) : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Check a channel access token (GET /v2/bot/info). */
   async botInfo(token: string): Promise<{ ok: boolean; name?: string; error?: string }> {
     try {

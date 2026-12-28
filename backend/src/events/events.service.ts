@@ -6,7 +6,9 @@ export type RealtimeEntity =
   | 'bankAccount' | 'settings' | 'supplier' | 'purchaseOrder' | 'claim'
   | 'supplierReturn' | 'payable' | 'user' | 'approval' | 'onlineOrder'
   /** customer display paired / renamed / unpaired / connected (emitted by CustomerDisplayService, not by a table) */
-  | 'customerDisplay';
+  | 'customerDisplay'
+  /** a customer's LINE OA chat came in / was marked answered (LineChatService; no content in the event) */
+  | 'lineChat';
 
 export interface RealtimeEvent {
   entity: RealtimeEntity;

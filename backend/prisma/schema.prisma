@@ -1686,3 +1686,23 @@ model CustomerDisplayDevice {
   @@index([terminalId])
   @@map("customer_display_devices")
 }
+
+/// A customer's 1:1 chat with the shop's LINE OA (docs/pos-line-chat-alert.md): the last message that came in through
+/// the Messaging API webhook, so the POS can ring while it waits for an answer. Replies are made in LINE OA Manager / the
+/// LINE OA app as before; the server never answers or reads the chat history. Only a short preview is kept.
+model LineChat {
+  lineUserId    String    @id @map("line_user_id")
+  displayName   String?   @map("display_name")
+  /// at most 120 characters; "[รูปภาพ]" / "[สติกเกอร์]" ... for other message types
+  lastText      String    @map("last_text")
+  lastAt        DateTime  @map("last_at")
+  lastMessageId String?   @map("last_message_id")
+  /// messages since the shop marked the chat answered ("ตอบแล้ว"); 0 = nothing waiting
+  waiting       Int       @default(0)
+  seenAt        DateTime? @map("seen_at")
+  seenById      String?   @map("seen_by_id")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([waiting, lastAt])
+  @@map("line_chats")
+}

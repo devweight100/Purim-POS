@@ -25,6 +25,7 @@ import { ProductsService } from '../src/products/products.service';
 import { docPeriod, nextDocNumber } from '../src/common/doc-number';
 import { realtimeBus, RealtimeEvent } from '../src/events/events.service';
 import { LineStaffService, lineSignatureOk } from '../src/online-shop/line-staff.service';
+import { LineChatService, linePreview } from '../src/online-shop/line-chat.service';
 import { LineService } from '../src/online-shop/line.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createHmac } from 'crypto';
@@ -4872,6 +4873,8 @@ d('store flow (e2e)', () => {
     const db = new PrismaClient();
     const SECRET = '0123456789abcdef0123456789abcdef';
     const GROUP = 'C' + 'a1'.repeat(16);
+    const CHAT_USER = 'U' + 'c3'.repeat(16);
+    const CHAT_MEMBER = 'U' + 'e7'.repeat(16);
     const pushes: { to: string; text: string }[] = [];
     const quota = { type: 'limited', value: 200, used: 10 };
     let lineServer: httpModule.Server;
@@ -4900,6 +4903,8 @@ d('store flow (e2e)', () => {
             const b = JSON.parse(body);
             pushes.push({ to: b.to, text: b.messages?.[0]?.text || '' });
             res.end('{}');
+          } else if (req.url === `/v2/bot/profile/${CHAT_USER}`) {
+            res.end(JSON.stringify({ userId: CHAT_USER, displayName: 'คุณแชต ทดสอบ' }));
           } else if (req.url === `/v2/bot/group/${GROUP}/summary`) {
             res.end(JSON.stringify({ groupId: GROUP, groupName: 'พนักงานร้าน ทดสอบ' }));
           } else if (req.url === '/v2/bot/message/quota') {
@@ -4952,6 +4957,55 @@ d('store flow (e2e)', () => {
       await api('get', '/online-shop/line/groups', C).expect(403);
     });
 
+    it('customer chats (1:1) are recorded for the POS alert; the server never answers; "ตอบแล้ว" clears (docs/pos-line-chat-alert.md)', async () => {
+      const msg = (userId: string, id: string, message: Record<string, unknown>, at = Date.now()) =>
+        ({ type: 'message', mode: 'active', timestamp: at, webhookEventId: `ev${id}`, replyToken: `rt${id}`, source: { type: 'user', userId }, message: { id, ...message } });
+      const send = (events: unknown[]) => { const raw = JSON.stringify({ destination: 'Uxx', events }); return hook(raw, sign(raw)); };
+      const waiting = async (token = C) => (await api('get', '/online-shop/line-chats/waiting', token).expect(200)).body;
+      const pushed = pushes.length;
+      expect(await waiting()).toEqual({ count: 0, latestAt: null, chats: [] });
+      // a forged call records nothing
+      const forged = JSON.stringify({ destination: 'Uxx', events: [msg(CHAT_USER, '9001', { type: 'text', text: 'ปลอม' })] });
+      await hook(forged, 'AAAA').expect(401);
+      expect((await waiting()).count).toBe(0);
+      // a text message: the name comes from LINE's profile
+      const t1 = Date.now() - 60_000;
+      await send([msg(CHAT_USER, '1001', { type: 'text', text: '  มีถ่าน AA\nไหมคะ  ' }, t1)]).expect(200);
+      let w = await waiting();
+      expect(w).toMatchObject({ count: 1, latestAt: new Date(t1).toISOString() });
+      expect(w.chats).toEqual([{ lineUserId: CHAT_USER, name: 'คุณแชต ทดสอบ', text: 'มีถ่าน AA ไหมคะ', at: new Date(t1).toISOString(), waiting: 1 }]);
+      // LINE re-sends the same event: counted once; a sticker adds one; group messages are not customer chats
+      await send([msg(CHAT_USER, '1001', { type: 'text', text: 'มีถ่าน AA ไหมคะ' }, t1)]).expect(200);
+      await send([msg(CHAT_USER, '1002', { type: 'sticker', packageId: '1', stickerId: '2' }), { ...msg(CHAT_USER, '1003', { type: 'text', text: 'ในกลุ่ม' }), source: { type: 'group', groupId: GROUP, userId: CHAT_USER } }]).expect(200);
+      w = await waiting();
+      expect(w.count).toBe(1);
+      expect(w.chats[0]).toMatchObject({ text: '[สติกเกอร์]', waiting: 2 });
+      // a member who used the shop: the member's name
+      const cust = (await api('post', '/customers', A, { name: 'คุณสมาชิก แชต', phone: '0899000111' }).expect(201)).body;
+      await db.shopVisitor.create({ data: { lineUserId: CHAT_MEMBER, displayName: 'line-name', customerId: cust.id } });
+      await send([msg(CHAT_MEMBER, '2001', { type: 'image', contentProvider: { type: 'line' } })]).expect(200);
+      w = await waiting();
+      expect(w.count).toBe(2);
+      expect(w.chats[0]).toMatchObject({ lineUserId: CHAT_MEMBER, name: 'คุณสมาชิก แชต', text: '[รูปภาพ]', waiting: 1 });
+      // the server never replies or pushes to the customer (OA Manager chat stays the shop's)
+      expect(pushes.length).toBe(pushed);
+      // "ตอบแล้ว" for one chat, then for all - but a message newer than what the cashier saw keeps waiting
+      expect((await api('post', '/online-shop/line-chats/seen', C, { lineUserId: CHAT_MEMBER }).expect(201)).body).toEqual({ cleared: 1 });
+      expect((await waiting()).count).toBe(1);
+      const sawAt = (await waiting()).latestAt;
+      await send([msg(CHAT_USER, '1004', { type: 'text', text: 'ยังอยู่ไหมคะ' }, Date.now() + 1000)]).expect(200);
+      expect((await api('post', '/online-shop/line-chats/seen', C, { before: sawAt }).expect(201)).body).toEqual({ cleared: 0 });
+      expect((await waiting()).chats[0]).toMatchObject({ text: 'ยังอยู่ไหมคะ', waiting: 3 });
+      expect((await api('post', '/online-shop/line-chats/seen', C, {}).expect(201)).body).toEqual({ cleared: 1 });
+      expect(await waiting()).toEqual({ count: 0, latestAt: null, chats: [] });
+      expect(await db.lineChat.findUnique({ where: { lineUserId: CHAT_USER } })).toMatchObject({ waiting: 0, seenById: expect.any(String) });
+      // POS_SELL only; previews are short
+      await request(app.getHttpServer()).get('/api/online-shop/line-chats/waiting').expect(401);
+      expect(linePreview({ type: 'text', text: 'ก'.repeat(300) })).toHaveLength(120);
+      expect(linePreview({ type: 'location' })).toBe('[ตำแหน่ง]');
+      expect(linePreview({ type: 'unknown' })).toBe('[ข้อความ]');
+    });
+
     it('pick the group (only a known one), send a test message', async () => {
       await api('put', '/online-shop/config', A, { staffGroupId: 'C' + 'ff'.repeat(16) }).expect(400);
       await api('put', '/online-shop/config', A, { staffGroupId: 'bad' }).expect(400);
@@ -4979,7 +5033,7 @@ d('store flow (e2e)', () => {
       await staff.runDue(new Date(t0 + 5 * 60_000));
       expect(pushes).toHaveLength(1); // not yet
       // a "restart": a fresh service instance reads the schedule from the database
-      const fresh = new LineStaffService(app.get(PrismaService), app.get(LineService));
+      const fresh = new LineStaffService(app.get(PrismaService), app.get(LineService), app.get(LineChatService));
       for (let i = 1; i <= 8; i++) await fresh.runDue(new Date(t0 + i * 10 * 60_000 + 1000));
       expect(pushes).toHaveLength(7); // 1 alert + 6 reminders, then it stops
       expect(pushes[1].text).toContain('เตือนครั้งที่ 1/6');
@@ -5005,7 +5059,7 @@ d('store flow (e2e)', () => {
 
       quota.used = 200; // this month's quota is used up
       const q = await mkOrder(3);
-      const fresh = new LineStaffService(app.get(PrismaService), app.get(LineService)); // no cached quota
+      const fresh = new LineStaffService(app.get(PrismaService), app.get(LineService), app.get(LineChatService)); // no cached quota
       await fresh.orderPlaced(q.id);
       await fresh.runDue(new Date());
       expect(pushes).toHaveLength(1);

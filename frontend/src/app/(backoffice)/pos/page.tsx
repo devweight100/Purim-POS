@@ -12,6 +12,7 @@ import { OnlineOrderWatcher } from '@/components/online-orders/OnlineOrderWatche
 import { OnlineOrderCartBanner } from '@/components/online-orders/PosOnlineOrders';
 import { PosOnlineOrderAlert } from '@/components/online-orders/PosOnlineOrderAlert';
 import { PosStockShortWatcher } from '@/components/pos/PosStockShortWatcher';
+import { PosLineChatAlert } from '@/components/pos/PosLineChatAlert';
 import { PosListLayout } from '@/components/pos/PosListLayout';
 import { ClassicProductPanel } from '@/components/pos/classic/ClassicProductPanel';
 import { ClassicCartPanel } from '@/components/pos/classic/ClassicCartPanel';
@@ -60,6 +61,8 @@ export default function POSPage() {
       {/* new online orders: a bar that stays until they are accepted (docs/pos-online-order-alert.md); no toast here */}
       <OnlineOrderWatcher newOrderToast={false} />
       <PosOnlineOrderAlert />
+      {/* customers' LINE OA chats waiting for an answer (docs/pos-line-chat-alert.md) */}
+      <PosLineChatAlert />
       <PosStockShortWatcher />
       <OnlineOrderCartBanner />
       <PosUnknownScanAlert onDismissRefocus={() => focusScanBox()} />

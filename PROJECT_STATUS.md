@@ -966,6 +966,15 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - POS warns at once (`PosStockShortWatcher`, `lib/pos/stock-short.ts`).
 - No migration, no `desktop/` change.
 
+## 2026-12-28 POS: alert when a customer chats with the LINE OA (docs/pos-line-chat-alert.md)
+
+- Owner: the LINE OA app on the phone rings too softly, so customers' messages go unheard. Chose "ให้ POS เตือนแชตลูกค้า".
+- Webhook: customers' 1:1 message events are recorded in `line_chats` (`LineChatService`; additive migration
+  `20270108000000_line_chats`). The server never replies, so OA Manager chat is unchanged.
+- POS green bar `PosLineChatAlert`: count, newest name · preview · time, chime + every 2 min. "ตอบแล้ว" (Alt+L) clears
+  it on every POS; "เปิดแชต LINE OA" opens chat.line.biz.
+- No LINE OA setting change when the staff-group webhook already works (Chat and Webhook both on).
+
 ## Production Readiness Work In Progress
 
 ### Product Data
