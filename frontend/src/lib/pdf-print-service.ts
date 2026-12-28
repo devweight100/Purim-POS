@@ -597,6 +597,47 @@ export async function buildA4Pdf(element: HTMLElement): Promise<jsPDF> {
   return pdf;
 }
 
+/**
+ * A4 PDF of a document as a Blob. In the desktop app (1.5.43+) Chromium writes it from the print HTML, so the text is
+ * real text and prints as sharp as "พิมพ์เอกสาร A4" (owner 2026-12-28: "ตัวหนังสือในตารางเอกสาร A4 เบลอ ดูแล้วลายตา";
+ * docs/a4-pdf-sharp-text.md). Elsewhere (a browser, an older app, or if that fails) the sheets are pictures (buildA4Pdf).
+ */
+export async function buildA4PdfBlob(element: HTMLElement, title: string): Promise<{ blob: Blob; text: boolean }> {
+  const electron = getElectronAPI();
+  if (typeof electron?.a4Pdf === 'function') {
+    try {
+      const r = await electron.a4Pdf({ html: buildPrintHtml(element, title, 'a4') });
+      if (r?.success && r.pdf && r.pdf.byteLength > 0) {
+        const bytes = new Uint8Array(r.pdf);
+        return { blob: new Blob([bytes], { type: 'application/pdf' }), text: true };
+      }
+      console.warn('Desktop A4 PDF failed, using pictures:', r?.error);
+    } catch (err) {
+      console.warn('Desktop A4 PDF failed, using pictures:', err);
+    }
+  }
+  const pdf = await buildA4Pdf(element);
+  return { blob: pdf.output('blob'), text: false };
+}
+
+/** Open a PDF Blob in a new tab ("เปิดแท็บใหม่"). */
+export function openPdfBlob(blob: Blob): void {
+  const url = URL.createObjectURL(blob);
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+function downloadBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export async function exportElementToPdf(
   element: HTMLElement,
   filename: string,
@@ -617,8 +658,8 @@ export async function exportElementToPdf(
       pdf.addImage(imgData, 'JPEG', 0, 2, mmWidth, mmHeight);
       pdf.save(name);
     } else {
-      const pdf = await buildA4Pdf(element);
-      pdf.save(name);
+      const { blob } = await buildA4PdfBlob(element, name.replace(/\.pdf$/i, ''));
+      downloadBlob(blob, name);
     }
     return true;
   } catch (err) {

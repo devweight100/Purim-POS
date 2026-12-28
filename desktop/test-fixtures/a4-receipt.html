@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="purim-print-format" content="a4" />
+    <title>ใบเสร็จรับเงิน (A4) - TEST</title>
+    <style>
+      @media print { @page { size: A4 portrait; margin: 0; } }
+      html, body { margin: 0; padding: 0; font-family: sans-serif; }
+      .a4-page { width: 210mm; min-height: 296mm; box-sizing: border-box; padding: 12mm; page-break-after: always; break-after: page; }
+      .a4-page:last-child { page-break-after: auto; break-after: auto; }
+      table { width: 100%; border-collapse: collapse; font-size: 11px; }
+      th, td { border: 1px solid #cbd5e1; padding: 3px 6px; }
+      th { background: #f1f5f9; }
+    </style>
+  </head>
+  <body>
+    <div class="print-wrapper">
+      <div class="a4-page">
+        <h1>ใบเสร็จรับเงิน / Receipt</h1>
+        <table>
+          <thead><tr><th>#</th><th>รายการสินค้า (Description)</th><th>จำนวน</th><th>ราคา/หน่วย</th><th>จำนวนเงิน</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>ท่อพีวีซี ชั้น 13.5 ขนาด 1 นิ้ว ตราช้าง</td><td>1</td><td>฿100.00</td><td>฿100.00</td></tr>
+            <tr><td>2</td><td>ข้อต่อตรง พีวีซี 1 นิ้ว</td><td>2</td><td>฿12.00</td><td>฿24.00</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <!--SECOND-->
+    </div>
+  </body>
+</html>

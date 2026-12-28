@@ -1119,6 +1119,7 @@ function printViaDriver(html, printerName, isA4, showDialog = false, slipHeightM
 
 const { printHtmlAsRaster, renderSlipPng, slipImageHtml, warmUp: warmUpPrinting, shutdown: shutdownPrinting } = require('./escpos-raster');
 const { decidePrintRoute } = require('./print-route');
+const { htmlToA4Pdf } = require('./a4-pdf');
 const { printLabelJob } = require('./label-printer');
 
 function guessPaperDots(printerName) {
@@ -1131,6 +1132,21 @@ function guessPaperDots(printerName) {
 // correctly on thermal printers whose drivers substitute device fonts (-> "????").
 // Set receiptPrintMode = "driver" in the app config to use the Windows driver instead.
 // every print goes through the focus keeper: a job that took the keyboard gives it back to the POS page
+// A4 PDF with real text for "ดาวน์โหลด PDF" / "เปิดแท็บใหม่" (a4-pdf.js; docs/a4-pdf-sharp-text.md)
+ipcMain.handle('a4-pdf', async (event, opts) => {
+  const config = loadConfig();
+  const serverBase = config.serverUrl ? config.serverUrl.replace(/\/+$/, '') : 'http://localhost:3000';
+  const started = Date.now();
+  try {
+    const pdf = await htmlToA4Pdf(BrowserWindow, opts && opts.html, serverBase);
+    log(`[A4Pdf] ${pdf.length} bytes ${Date.now() - started}ms`);
+    return { success: true, pdf };
+  } catch (err) {
+    log(`[A4Pdf] FAIL ${err && err.message}`);
+    return { success: false, error: String((err && err.message) || err) };
+  }
+});
+
 ipcMain.handle('print-silent', (event, opts) => (focusKeeper ? focusKeeper.job('print', () => printSilent(opts || {})) : printSilent(opts || {})));
 
 async function printSilent({ html, printerName, format, mode, cut, showDialog, label }) {

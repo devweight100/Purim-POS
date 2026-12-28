@@ -14,7 +14,7 @@ export interface ElectronPrintResult {
 export interface ElectronAPI {
   isDesktop?: boolean;
   /** print features of this app version (missing before the label route: treat as none) */
-  printCapabilities?: { labelPages?: number };
+  printCapabilities?: { labelPages?: number; a4Pdf?: number };
   /** desktop app version (1.2.3+) */
   getAppVersion?: () => Promise<string>;
   saveConfig?: (config: { printerName?: string; kickMethod?: string }) => Promise<unknown>;
@@ -23,6 +23,8 @@ export interface ElectronAPI {
   ensurePageFocus?: () => Promise<'none' | 'contents' | 'window'>;
   /** desktop 2026-12-10+: put a PNG (data:image/png;base64 URL) on the system clipboard; false = not an image */
   copyImage?: (dataUrl: string) => Promise<boolean>;
+  /** desktop 2026-12-28+: A4 print HTML -> a PDF with real text (desktop/a4-pdf.js; docs/a4-pdf-sharp-text.md) */
+  a4Pdf?: (options: { html: string }) => Promise<{ success?: boolean; pdf?: Uint8Array; error?: string } | null>;
   getPrinters?: () => Promise<Array<{ name: string; displayName?: string; isDefault?: boolean }>>;
   printSilent?: (options: {
     html: string;

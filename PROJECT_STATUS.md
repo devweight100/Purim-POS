@@ -975,6 +975,15 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   it on every POS; "เปิดแชต LINE OA" opens chat.line.biz.
 - No LINE OA setting change when the staff-group webhook already works (Chat and Webhook both on).
 
+## 2026-12-28 A4 PDF with real text: sharp table text on paper (docs/a4-pdf-sharp-text.md)
+
+- Owner: "ตัวหนังสือในตารางเอกสาร A4 เบลอ ดูแล้วลายตา".
+- Cause: the A4 PDF ("ดาวน์โหลด PDF" / "เปิดแท็บใหม่") was a picture of each sheet. Printed, the letters' grey edges
+  became a dot pattern.
+- Fix: the desktop app writes the PDF from the print HTML (`desktop/a4-pdf.js`, `electronAPI.a4Pdf`), so text stays text.
+  The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
+- Needs a new desktop app version (clients update from the server).
+
 ## Production Readiness Work In Progress
 
 ### Product Data

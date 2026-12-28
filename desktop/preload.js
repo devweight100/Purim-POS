@@ -4,7 +4,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   isDesktop: true,
   // what this app version can print; the web app only sends format 'label' when labelPages >= 1
   // (older apps would treat an unknown format as a receipt)
-  printCapabilities: { labelPages: 1 },
+  // a4Pdf: 1 = electronAPI.a4Pdf makes A4 PDFs with real text (a4-pdf.js)
+  printCapabilities: { labelPages: 1, a4Pdf: 1 },
   // durable sales-terminal id of this machine (null until the page stores one)
   getTerminalId: () => ipcRenderer.sendSync('terminal-id-get'),
   setTerminalId: (id) => ipcRenderer.sendSync('terminal-id-set', id),
@@ -17,6 +18,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Hardware Printer & Cash Drawer APIs
   getPrinters: () => ipcRenderer.invoke('get-printers'),
   printSilent: (options) => ipcRenderer.invoke('print-silent', options),
+  // A4 print HTML -> { success, pdf: Uint8Array } (a PDF with real text, not a picture)
+  a4Pdf: (options) => ipcRenderer.invoke('a4-pdf', options),
   kickDrawer: (options) => ipcRenderer.invoke('kick-drawer', options),
   // the page does not have the keyboard: the app gives it back when that is its to repair (focus-keeper.js)
   ensurePageFocus: () => ipcRenderer.invoke('ensure-page-focus'),

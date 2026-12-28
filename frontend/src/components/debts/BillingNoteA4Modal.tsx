@@ -9,7 +9,7 @@ import { Building2, Download, ExternalLink, FileText, MapPin, Phone, Printer, Us
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
 import { fetchDebtPage } from '@/lib/debt-service';
-import { buildA4Pdf, exportElementToPdf, printDocumentIframe } from '@/lib/pdf-print-service';
+import { buildA4PdfBlob, exportElementToPdf, openPdfBlob, printDocumentIframe } from '@/lib/pdf-print-service';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
 import { formatCurrency, formatDocDate, formatDocDateTime } from '@/lib/utils';
 import { A4FooterText, A4StoreHeader } from '@/components/common/A4StoreHeader';
@@ -232,8 +232,8 @@ export function BillingNoteA4Modal({
     setIsGenerating(true);
     toast.loading('กำลังจัดเตรียมใบวางบิล A4...', { id: 'billing-note-tab' });
     try {
-      const pdf = await buildA4Pdf(printRef.current);
-      window.open(pdf.output('bloburl'), '_blank');
+      const { blob } = await buildA4PdfBlob(printRef.current, `ใบวางบิล (A4) - ${docNo}`);
+      openPdfBlob(blob);
       toast.success('เปิดใบวางบิลในแท็บใหม่แล้ว', { id: 'billing-note-tab' });
     } catch {
       toast.error('ไม่สามารถเปิดแท็บ PDF ได้', { id: 'billing-note-tab' });

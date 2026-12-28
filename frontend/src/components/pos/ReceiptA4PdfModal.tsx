@@ -12,7 +12,7 @@ import { getReceiptOptions } from '@/lib/receipt-options';
 import { A4FooterText, A4StoreHeader } from '@/components/common/A4StoreHeader';
 import { A4CarriedForward, A4Clamp, A4PagedDocument, a4WordsText } from '@/components/common/A4PagedDocument';
 import { a4RowMm, a4RowsMm, charsPerLine, estimateLines, paginateA4, PX_MM, type A4FrameLayout, type A4Page } from '@/lib/a4-layout';
-import { printDocumentIframe, exportElementToPdf, buildA4Pdf } from '@/lib/pdf-print-service';
+import { printDocumentIframe, exportElementToPdf, buildA4PdfBlob, openPdfBlob } from '@/lib/pdf-print-service';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -177,9 +177,8 @@ export function ReceiptA4PdfModal({ open, onOpenChange, data }: ReceiptA4PdfModa
     setIsGenerating(true);
     toast.loading('กำลังจัดเตรียมเอกสาร A4...', { id: 'a4-receipt-tab' });
     try {
-      const pdf = await buildA4Pdf(receiptA4Ref.current);
-      const blobUrl = pdf.output('bloburl');
-      window.open(blobUrl, '_blank');
+      const { blob } = await buildA4PdfBlob(receiptA4Ref.current, `${docTitleTh} (A4) - ${data.orderNumber}`);
+      openPdfBlob(blob);
       toast.success('เปิดเอกสารในแท็บใหม่แล้ว', { id: 'a4-receipt-tab' });
     } catch (err) {
       console.error('Failed to generate A4 PDF:', err);
