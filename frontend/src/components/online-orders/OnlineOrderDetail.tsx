@@ -18,7 +18,7 @@ import { onlineOrderCartItems } from '@/lib/online-order-cart';
 import { ReasonDialog } from '@/components/common/ReasonDialog';
 import { askConfirm } from '@/lib/ask-dialog';
 import { useAuthStore } from '@/lib/store/auth-store';
-import { claimLabel, claimOrder, fetchPosPayload, isClaimConflict, markPicked, pickedLabel, printOnlinePickingSlip, releaseOrder, type OnlineClaim, type OnlinePicked } from '@/lib/online-order-actions';
+import { claimLabel, claimOrder, fetchPosPayload, isClaimConflict, markPicked, memberPrice, pickedLabel, printOnlinePickingSlip, releaseOrder, type OnlineClaim, type OnlinePicked } from '@/lib/online-order-actions';
 import { isPickingAction, onlineOrderStep, type StepAction, type StepInfo } from '@/lib/online-order-steps';
 import { PickingCheckDialog } from '@/components/picking-check/PickingCheckDialog';
 import { orderCheckLines, orderUnitId } from '@/lib/pos/picking-check-order';
@@ -280,6 +280,22 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
   const actionable = !!d && !d.posOrder && OPEN.includes(d.status);
   const editable = actionable && !heldByOther;
   const isOpen = !!d && OPEN.includes(d.status);
+  // the order's prices are at another level than its member's current one (linked after ordering, member chosen
+  // here, level changed): offer "คิดราคาสมาชิกใหม่" (owner 2026-12-29, docs/online-order-member-level.md)
+  const levelMismatch = !!d?.customer && !paid && isOpen && !dirty && d.customer.priceLevel !== d.priceLevel;
+  const repriceAtMember = async () => {
+    if (!d) return;
+    setBusy(true);
+    try {
+      apply(await memberPrice<Detail>(d.id));
+      onChanged();
+      toast.success(`คิดราคาใหม่เป็นราคาสมาชิกแล้ว`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'คิดราคาใหม่ไม่สำเร็จ');
+    } finally {
+      setBusy(false);
+    }
+  };
   const feeParsed = parseDeliveryFee(fee);
   const totals = useMemo(() => {
     const f = parseDeliveryFee(fee);
@@ -772,9 +788,18 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
               {customer ? (
                 <>สมาชิก: {customer.name}{customer.phone ? ` · ${customer.phone}` : ''} · ราคาระดับ {customer.priceLevel}{customer.deliveryFee != null ? ` · ค่าส่ง ${formatCurrency(customer.deliveryFee)}` : ''}</>
               ) : (
-                <>ลูกค้าทั่วไป (ยังไม่ผูกสมาชิก) · ราคาที่สั่ง: {d.levelName}</>
+                <>ลูกค้าทั่วไป (ยังไม่ผูกสมาชิก)</>
               )}
+              {' · '}<span data-testid="order-level">ราคาของออเดอร์: {d.levelName}</span>
             </p>
+            {levelMismatch && d.customer && (
+              <div data-testid="member-level-mismatch" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-amber-950">
+                <span className="font-semibold">ออเดอร์นี้คิด{d.levelName} แต่สมาชิกตอนนี้เป็นราคาระดับ {d.customer.priceLevel}</span>
+                <Button size="sm" disabled={busy} className="bg-amber-600 hover:bg-amber-700 text-white" onClick={() => void repriceAtMember()}>
+                  คิดราคาสมาชิกใหม่
+                </Button>
+              </div>
+            )}
             {editRows && (
               <div className="flex flex-wrap gap-btn pt-1">
                 <Button size="sm" variant="outline" onClick={() => setPickOpen('customer')}>

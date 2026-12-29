@@ -1180,6 +1180,63 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     return this.detail(id);
   }
 
+  /**
+   * "คิดราคาสมาชิกใหม่" (owner 2026-12-29: member levels did not apply to online orders): re-prices every line of an
+   * unpaid order at its member's current level, e.g. the LINE account was linked after ordering, staff chose the
+   * member, or the member's level was changed. Line discounts, picks and notes are kept; picking is not reset (the
+   * goods do not change). Any POS seller may do it, picking claim or not (prices only). docs/online-order-member-level.md
+   */
+  async memberPrice(id: string, user: StaffUser) {
+    if (!user?.id) throw new BadRequestException('ไม่ทราบผู้ใช้');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(742091, 7)`;
+      const o = await tx.onlineOrder.findUnique({ where: { id } });
+      if (!o) throw new NotFoundException('ไม่พบออเดอร์ออนไลน์');
+      if (!(['NEW', ...PAYABLE] as string[]).includes(o.status)) throw new BadRequestException(`ออเดอร์นี้อยู่ในสถานะ "${ONLINE_STATUS_LABELS[o.status as OnlineOrderStatus]}" แก้ราคาไม่ได้`);
+      if (o.posOrderId) throw new BadRequestException('ออเดอร์นี้ชำระเงินแล้ว แก้ราคาไม่ได้');
+      if (!o.customerId) throw new BadRequestException('ออเดอร์นี้ยังไม่ได้ผูกสมาชิก — เลือกลูกค้าก่อน');
+      const before = { level: o.priceLevel, total: money(o.totalAmount) };
+      const totals = await this.repriceAtMember(tx, o, o.customerId);
+      await tx.auditLog.create({
+        data: { userId: user.id, action: 'ONLINE_ORDER_MEMBER_PRICE', entity: 'OnlineOrder', entityId: id, details: { orderNo: o.orderNo, fromLevel: before.level, fromTotal: before.total, toTotal: totals.total } },
+      });
+    }, { timeout: 15000 });
+    return this.detail(id);
+  }
+
+  /** Every goods line of the order at the member's current level (applyEdits with usePriceLevel on). */
+  private async repriceAtMember(tx: Prisma.TransactionClient, o: { id: string; priceLevel: number; fulfillment: string; deliveryFee: Prisma.Decimal | null }, customerId: string) {
+    const items = await tx.onlineOrderItem.findMany({ where: { onlineOrderId: o.id }, orderBy: { sortOrder: 'asc' } });
+    return this.applyEdits(tx, o, {
+      customerId,
+      items: items.map((i) => ({
+        productId: i.productId, unitId: i.unitId, quantity: Number(i.quantity), discountType: i.discountType,
+        discountValue: i.discountValue === null ? null : Number(i.discountValue),
+        ...(Array.isArray(i.variantPicks) ? { variantPicks: i.variantPicks } : {}), ...(i.note ? { note: i.note } : {}),
+      })),
+    });
+  }
+
+  /**
+   * A LINE account was just linked to a member: its orders the shop has not accepted yet get the member and the
+   * member's prices (the customer ordered before the link). Accepted, unpaid orders without a member get the member
+   * only (their prices were agreed; staff press "คิดราคาสมาชิกใหม่" or the POS asks when opening the bill).
+   */
+  private async memberToOpenOrders(tx: Prisma.TransactionClient, lineUserId: string, customerId: string) {
+    const open = await tx.onlineOrder.findMany({ where: { lineUserId, posOrderId: null, status: { in: ['NEW', ...PAYABLE] } } });
+    for (const o of open) {
+      if (o.status === 'NEW') {
+        try {
+          await this.repriceAtMember(tx, o, customerId);
+          continue;
+        } catch (e: any) {
+          this.log.warn(`member price for ${o.orderNo}: ${e?.message || e}`); // e.g. a product no longer sold: staff edit it
+        }
+      }
+      if (!o.customerId || o.status === 'NEW') await tx.onlineOrder.update({ where: { id: o.id }, data: { customerId } });
+    }
+  }
+
   async accept(id: string, body: any, user: StaffUser) {
     await this.prisma.$transaction(async (tx) => {
       const o = await this.loadEditable(tx, id, ['NEW'], user);
@@ -1250,12 +1307,16 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
         where: { id },
         include: {
           items: { orderBy: { sortOrder: 'asc' }, include: { product: { select: { id: true, sku: true, name: true, isBundle: true, isActive: true } } } },
-          customer: { select: { id: true, name: true } },
+          customer: { select: { id: true, name: true, profile: true } },
           claimedBy: { select: { id: true, fullName: true, username: true } },
           pickedBy: { select: { id: true, fullName: true, username: true } },
         },
       });
     }, { timeout: 15000 });
+    // the order's price level and its member's current one: the POS asks to re-price when they differ
+    const names = levelNames((await this.line.config()).levelNames);
+    const orderLevel = normalizeLevel(o.priceLevel);
+    const memberLevel = o.customer ? normalizeLevel((o.customer.profile as any)?.priceLevel) : null;
     const fee = money(o.deliveryFee);
     const lines = o.items.map((i) => ({ productId: i.productId, sku: i.product.sku, name: i.product.name, unitId: i.unitId, unitName: i.unitName, factor: i.factor, quantity: Number(i.quantity), unitPrice: money(i.unitPrice), discountType: i.discountType, discountValue: i.discountValue === null ? null : money(i.discountValue), isBundle: i.product.isBundle, ...variantView(i.variantPicks) }));
     if (fee > 0) {
@@ -1263,7 +1324,8 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       lines.push({ productId: p.id, sku: p.sku, name: p.name, unitId: null, unitName: p.unit || 'ครั้ง', factor: 1, quantity: 1, unitPrice: fee, discountType: null, discountValue: null, isBundle: false });
     }
     return {
-      id: o.id, orderNo: o.orderNo, customer: o.customer, contactName: o.contactName, totalAmount: money(o.totalAmount),
+      id: o.id, orderNo: o.orderNo, customer: o.customer ? { id: o.customer.id, name: o.customer.name } : null, contactName: o.contactName, totalAmount: money(o.totalAmount),
+      priceLevel: orderLevel, levelName: names[orderLevel], memberLevel, memberLevelName: memberLevel ? names[memberLevel] : null,
       // the customers' line notes go on the bill note, so they print on the receipt (docs/online-shop-line-note.md)
       note: [
         `${o.source === 'BACKOFFICE' ? 'บิลสั่งของ' : 'ออเดอร์ออนไลน์'} ${o.orderNo}${o.fulfillment === 'DELIVERY' ? ' (ส่งของ)' : ' (รับที่ร้าน)'}`,
@@ -1362,6 +1424,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       const cu = customerId ? await tx.customer.findUnique({ where: { id: customerId }, select: { id: true } }) : null;
       if (!cu) throw new BadRequestException('กรุณาเลือกลูกค้าที่จะผูก');
       await tx.shopVisitor.upsert({ where: { lineUserId: r.lineUserId }, create: { lineUserId: r.lineUserId, displayName: r.displayName, customerId: cu.id, linkedAt: now }, update: { customerId: cu.id, linkedAt: now } });
+      await this.memberToOpenOrders(tx, r.lineUserId, cu.id);
       return tx.lineLinkRequest.update({ where: { id }, data: { status: 'APPROVED', customerId: cu.id, decidedAt: now, decidedById: user?.id || null, note: text(body?.note, 200) || null } });
     });
     if (decided.status === 'APPROVED' && decided.customerId) void this.notifyLinked(decided.lineUserId, decided.customerId);
@@ -1466,6 +1529,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
           create: { lineUserId: s.sub, displayName: s.n || null, pictureUrl: s.p || null, customerId: cu.id, linkedAt: now },
           update: { customerId: cu.id, linkedAt: now },
         });
+        await this.memberToOpenOrders(tx, s.sub, cu.id);
         await tx.lineLinkRequest.updateMany({
           where: { lineUserId: s.sub, status: 'PENDING' },
           data: { status: 'APPROVED', customerId: cu.id, decidedAt: now, decidedById: t.u, note: 'ผูกด้วย QR ที่ร้าน' },
@@ -1567,6 +1631,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
         create: { lineUserId: s.sub, displayName, pictureUrl: s.p || null, customerId: cu.id, linkedAt: now },
         update: { customerId: cu.id, linkedAt: now },
       });
+      await this.memberToOpenOrders(tx, s.sub, cu.id);
       await tx.lineLinkRequest.updateMany({ where: { lineUserId: s.sub, status: 'PENDING' }, data: { status: 'APPROVED', customerId: cu.id, decidedAt: now, decidedById: t.u, note: 'สมัครสมาชิกด้วย QR ที่ร้าน' } });
       await tx.auditLog.create({ data: { userId: t.u, action: 'LINE_SIGNUP_QR', entity: 'Customer', entityId: cu.id, details: { nonce: t.n, lineUserId: s.sub, displayName, name, phone } } });
       return { state: 'member' as const, customerId: cu.id, name: cu.name };

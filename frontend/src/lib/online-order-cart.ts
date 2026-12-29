@@ -9,6 +9,11 @@ export interface PosPayload {
   note: string;
   lines: { productId: string; sku: string; name: string; unitId: string | null; unitName: string; factor: number; quantity: number; unitPrice: number; discountType?: string | null; discountValue?: number | null; isBundle: boolean; variantPicks?: VariantPick[] }[];
   fulfillment?: 'PICKUP' | 'DELIVERY';
+  /** the order's price level, and its member's current one (null = no member): differ = the POS asks to re-price */
+  priceLevel?: number;
+  levelName?: string;
+  memberLevel?: number | null;
+  memberLevelName?: string | null;
   /** "จัดของเสร็จ" (null = not picked yet: the POS warns, it never blocks the payment) */
   picked?: { userId: string | null; name: string; at: string } | null;
   /** who is picking it now (null = nobody) */

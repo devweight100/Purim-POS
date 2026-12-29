@@ -1002,6 +1002,15 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - `holdBill` on a cart with `onlineOrderId` now PATCHes the order (cart prices, packs, discounts, picks, line notes
   kept) and adds no local held bill. A refused save keeps the local held bill as before.
 
+## 2026-12-29 Online orders: member level applied when the member is known later (docs/online-order-member-level.md)
+
+- Owner: member levels did not work for online orders, nor when the bill was opened at the POS.
+- Cause: an order is priced once, at the level its LINE account had when ordering. Linking later, choosing the
+  member in the order window, or changing the level never re-priced it, and the POS opened it at those prices.
+- Linking a LINE account now re-prices its NEW orders (accepted ones get the member).
+- New `POST /online-shop/orders/:id/member-price` ("คิดราคาสมาชิกใหม่") in the order window.
+- The POS asks "ใช้ราคาสมาชิก?" when the order level differs from the member's.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

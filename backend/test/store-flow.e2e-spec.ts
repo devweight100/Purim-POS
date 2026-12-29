@@ -2647,6 +2647,44 @@ d('store flow (e2e)', () => {
       await pub('post', '/link', s.token, { phone: '0895550001' }).expect(400);
     });
 
+    it('ordered before the LINE account was linked: NEW orders take the member price at the link, accepted ones on "คิดราคาสมาชิกใหม่" (docs/online-order-member-level.md)', async () => {
+      const member = (await api('post', '/customers', A, { name: 'ช่างผูกทีหลัง', phone: '089-555-0888', priceLevel: 3 }).expect(201)).body;
+      const s = (await pub('post', '/session', undefined, { dev: { id: 'latelink', name: 'ผูกทีหลัง' } }).expect(201)).body.token;
+      const base = { contactName: 'ผูกทีหลัง', contactPhone: '0895550888', fulfillment: 'PICKUP' };
+      // not linked yet: retail (ราคา 1 = 100)
+      const a = (await pub('post', '/orders', s, { ...base, items: [{ productId: shop.p1.id, unitId: null, quantity: 2 }] }).expect(201)).body;
+      const b = (await pub('post', '/orders', s, { ...base, items: [{ productId: shop.p1.id, unitId: null, quantity: 3 }] }).expect(201)).body;
+      expect([a.subtotal, b.subtotal]).toEqual([200, 300]);
+      await api('post', `/online-shop/orders/${b.id}/accept`, A, {}).expect(201);
+      await api('post', `/online-shop/orders/${b.id}/release`, A).expect(201);
+      // linked at the counter (QR)
+      const qr = (await api('post', `/online-shop/customers/${member.id}/line-qr`, A).expect(201)).body;
+      await pub('post', '/join', s, { t: qr.token }).expect(201);
+      // the order the shop had not accepted: member + member price (ราคา 3 = 85)
+      const da = (await api('get', `/online-shop/orders/${a.id}`, A).expect(200)).body;
+      expect(da).toMatchObject({ priceLevel: 3, subtotal: 170, totalAmount: 170, customer: { id: member.id, priceLevel: 3 } });
+      expect(da.items.map((i: any) => i.unitPrice)).toEqual([85]);
+      // the accepted one keeps its agreed prices, gets the member; the POS sees the two levels
+      const db = (await api('get', `/online-shop/orders/${b.id}`, A).expect(200)).body;
+      expect(db).toMatchObject({ priceLevel: 1, subtotal: 300, customer: { id: member.id, priceLevel: 3 } });
+      const S = (await api('post', '/auth/login', undefined, { username: 'seller1', password: 'Sell@test99' }).expect(201)).body.access_token;
+      const p1 = (await api('post', `/online-shop/orders/${b.id}/pos`, S, { terminalId: 'T-LATE' }).expect(201)).body;
+      expect(p1).toMatchObject({ priceLevel: 1, memberLevel: 3, customer: { id: member.id, name: 'ช่างผูกทีหลัง' } });
+      expect(p1.customer.profile).toBeUndefined();
+      // "คิดราคาสมาชิกใหม่": any POS seller (no picking claim needed), every line at the member's level
+      const re = (await api('post', `/online-shop/orders/${b.id}/member-price`, S).expect(201)).body;
+      expect(re).toMatchObject({ priceLevel: 3, subtotal: 255, totalAmount: 255, status: 'ACCEPTED' });
+      const p2 = (await api('post', `/online-shop/orders/${b.id}/pos`, S, { terminalId: 'T-LATE' }).expect(201)).body;
+      expect(p2).toMatchObject({ priceLevel: 3, memberLevel: 3 });
+      expect(p2.lines.map((l: any) => l.unitPrice)).toEqual([85]);
+      // no member = nothing to re-price
+      const g = (await pub('post', '/orders', shop.guest, { ...base, items: [{ productId: shop.p1.id, unitId: null, quantity: 1 }] }).expect(201)).body;
+      expect((await api('post', `/online-shop/orders/${g.id}/member-price`, S).expect(400)).body.message).toContain('ผูกสมาชิก');
+      await api('post', `/online-shop/orders/${g.id}/reject`, A, { reason: 'ทดสอบ' }).expect(201);
+      await api('post', `/online-shop/orders/${a.id}/reject`, A, { reason: 'ทดสอบ' }).expect(201);
+      await api('post', `/online-shop/orders/${b.id}/reject`, A, { reason: 'ทดสอบ' }).expect(201);
+    });
+
     it('"ผูก LINE" QR at the counter: links at once without a phone or approval, also while the shop is closed (docs/line-link-qr.md)', async () => {
       const member = (await api('post', '/customers', A, { name: 'ลูกค้าผูกด้วยคิวอาร์', phone: '089-555-0777', priceLevel: 2 }).expect(201)).body;
       // the right to approve link requests (the account gets member prices): a seller without discount rights may not

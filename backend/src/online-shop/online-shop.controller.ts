@@ -378,6 +378,13 @@ export class OnlineShopAdminController {
     return this.shop.markPicked(id, req.user);
   }
 
+  /** "คิดราคาสมาชิกใหม่": every line at the member's current level (unpaid orders; docs/online-order-member-level.md) */
+  @RequirePermissions('POS_SELL')
+  @Post('orders/:id/member-price')
+  memberPrice(@Param('id') id: string, @Request() req: any) {
+    return this.shop.memberPrice(id, req.user);
+  }
+
   /** open as a POS bill (any cashier, no claim; records the terminal): body { terminalId, force } */
   @RequirePermissions('POS_SELL')
   @Post('orders/:id/pos')

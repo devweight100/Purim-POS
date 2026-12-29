@@ -5,6 +5,7 @@
  * only: claim / release / take over, print the picking slip, "จัดของเสร็จ". Opening as a POS bill (one terminal at
  * a time) and taking the payment are open to every cashier.
  */
+import { toast } from 'sonner';
 import { askConfirm } from './ask-dialog';
 import { apiFetch } from './api';
 import { ApiError } from './api-error';
@@ -63,18 +64,44 @@ export const markPicked = <T>(id: string) => apiFetch<T>(`/online-shop/orders/${
 export async function fetchPosPayload(
   id: string,
   confirmMove: (message: string) => boolean | Promise<boolean> = (m) => askConfirm({ title: 'ย้ายบิลมาที่เครื่องนี้?', description: m, confirmLabel: 'ย้ายมาที่เครื่องนี้' }),
+  confirmReprice: (p: PosPayload) => Promise<boolean> = askReprice,
 ): Promise<PosPayload | null> {
   const terminalId = getTerminalId();
+  let p: PosPayload;
   try {
-    return await apiFetch<PosPayload>(`/online-shop/orders/${id}/pos`, { method: 'POST', body: JSON.stringify({ terminalId }) });
+    p = await apiFetch<PosPayload>(`/online-shop/orders/${id}/pos`, { method: 'POST', body: JSON.stringify({ terminalId }) });
   } catch (e) {
     if (e instanceof ApiError && e.status === 409 && e.data?.code === 'ONLINE_ORDER_OPEN_ELSEWHERE') {
       if (!(await confirmMove(e.message))) return null;
-      return apiFetch<PosPayload>(`/online-shop/orders/${id}/pos`, { method: 'POST', body: JSON.stringify({ terminalId, force: true }) });
-    }
-    throw e;
+      p = await apiFetch<PosPayload>(`/online-shop/orders/${id}/pos`, { method: 'POST', body: JSON.stringify({ terminalId, force: true }) });
+    } else throw e;
   }
+  return memberLevelCheck(p, terminalId, confirmReprice);
 }
+
+/**
+ * The order's prices are at another level than its member's current one (linked after ordering, member chosen by
+ * staff, level changed): ask whether to re-price at the member's level before the bill opens (owner 2026-12-29,
+ * docs/online-order-member-level.md). No = the order's prices as they are.
+ */
+async function memberLevelCheck(p: PosPayload, terminalId: string, confirmReprice: (p: PosPayload) => Promise<boolean>): Promise<PosPayload> {
+  if (!p.memberLevel || !p.priceLevel || p.memberLevel === p.priceLevel) return p;
+  if (!(await confirmReprice(p))) return p;
+  await apiFetch(`/online-shop/orders/${p.id}/member-price`, { method: 'POST', body: '{}' });
+  toast.success(`คิดราคาออเดอร์ ${p.orderNo} ใหม่เป็น ${p.memberLevelName || `ราคา ${p.memberLevel}`} แล้ว`);
+  return apiFetch<PosPayload>(`/online-shop/orders/${p.id}/pos`, { method: 'POST', body: JSON.stringify({ terminalId, force: true }) });
+}
+
+const askReprice = (p: PosPayload) =>
+  askConfirm({
+    title: 'ใช้ราคาสมาชิก?',
+    description: `ออเดอร์ ${p.orderNo} คิด${p.levelName || `ราคา ${p.priceLevel}`} แต่สมาชิก ${p.customer?.name || ''} ตอนนี้เป็น${p.memberLevelName || `ราคา ${p.memberLevel}`} — คิดราคาทุกรายการใหม่ตามระดับสมาชิก?`,
+    confirmLabel: `ใช้${p.memberLevelName || `ราคา ${p.memberLevel}`}`,
+    cancelLabel: 'ใช้ราคาเดิมของออเดอร์',
+  });
+
+/** "คิดราคาสมาชิกใหม่" in the order window (same server action as the POS question). */
+export const memberPrice = <T>(id: string) => apiFetch<T>(`/online-shop/orders/${id}/member-price`, { method: 'POST', body: '{}' });
 
 /** Claims the order (server), then prints its picking slip on the slip printer / browser print preview. */
 export async function printOnlinePickingSlip(id: string): Promise<OnlinePickingPayload> {
