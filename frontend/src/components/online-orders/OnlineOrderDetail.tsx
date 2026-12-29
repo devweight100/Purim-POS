@@ -24,6 +24,8 @@ import { PickingCheckDialog } from '@/components/picking-check/PickingCheckDialo
 import { orderCheckLines, orderUnitId } from '@/lib/pos/picking-check-order';
 import { usePickingCheck } from '@/lib/pos/picking-check-store';
 import { variantPicksNote, type VariantPick } from '@shared/variant-picks';
+import { normalizeLevel } from '@shared/price-level';
+import { shownUnitPrice } from '@/lib/pos/price-level';
 
 export interface DetailItem {
   id?: string;
@@ -870,7 +872,8 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
         </DialogContent>
       </Dialog>
 
-      <ProductPicker open={pickOpen === 'product'} onClose={() => setPickOpen(null)} onPick={(it) => {
+      {/* the order keeps its price level when saved (usePriceLevel: false), so new lines use it too */}
+      <ProductPicker open={pickOpen === 'product'} level={d.priceLevel} onClose={() => setPickOpen(null)} onPick={(it) => {
         setItems((prev) => {
           const k = prev.findIndex((p) => p.productId === it.productId && p.unitId === it.unitId);
           if (k >= 0) return prev.map((p, i) => (i === k ? { ...p, quantity: p.quantity + 1, total: onlineLineTotal({ ...p, quantity: p.quantity + 1 }) } : p));
@@ -909,11 +912,15 @@ function DiscountCell({ item, onChange }: { item: DetailItem; onChange: (d: Pick
   );
 }
 
-/** Add a product line (POS catalogue in memory; price = the unit's retail price, editable after). */
+/**
+ * Add a product line (POS catalogue in memory). Price = the unit's price at the order's price level (the member's level,
+ * same rule as the POS; owner 2026-12-29: added lines were priced at retail), editable after.
+ */
 /** `finalFocus`: where focus goes when the picker closes (inside a parent window, so its keys keep working). */
 type PickerFocus = RefObject<HTMLElement | null>;
 
-export function ProductPicker({ open, onClose, onPick, finalFocus }: { open: boolean; onClose: () => void; onPick: (it: DetailItem) => void; finalFocus?: PickerFocus }) {
+export function ProductPicker({ open, onClose, onPick, finalFocus, level = 1 }: { open: boolean; onClose: () => void; onPick: (it: DetailItem) => void; finalFocus?: PickerFocus; level?: number }) {
+  const lv = normalizeLevel(level);
   const products = useProductStore((s) => s.products);
   usePosDataDemand({ products: true }, open);
   const [q, setQ] = useState('');
@@ -941,14 +948,17 @@ export function ProductPicker({ open, onClose, onPick, finalFocus }: { open: boo
             <li key={p.id} className="rounded-lg border border-slate-200 p-2">
               <p className="text-sm font-semibold">{p.name} <span className="text-xs text-slate-500">{p.sku}</span></p>
               <div className="mt-1 flex flex-wrap gap-btn">
-                {p.units.map((u) => (
-                  <Button key={u.id} size="sm" variant="outline" onClick={() => {
-                    onPick({ productId: p.id, sku: p.sku, name: p.name, unitId: isBaseUnit(u.id) ? null : u.id, unitName: u.unitName, factor: u.factor, quantity: 1, unitPrice: u.price, total: u.price });
-                    onClose();
-                  }}>
-                    {u.unitName} {formatCurrency(u.price)}
-                  </Button>
-                ))}
+                {p.units.map((u) => {
+                  const price = shownUnitPrice(p, u, lv);
+                  return (
+                    <Button key={u.id} size="sm" variant="outline" onClick={() => {
+                      onPick({ productId: p.id, sku: p.sku, name: p.name, unitId: isBaseUnit(u.id) ? null : u.id, unitName: u.unitName, factor: u.factor, quantity: 1, unitPrice: price, total: price });
+                      onClose();
+                    }}>
+                      {u.unitName} {formatCurrency(price)}
+                    </Button>
+                  );
+                })}
               </div>
             </li>
           ))}

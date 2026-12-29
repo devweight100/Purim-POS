@@ -984,6 +984,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
 - Needs a new desktop app version (clients update from the server).
 
+## 2026-12-29 Online order: an added product gets the member's price (docs/online-order-add-level-price.md)
+
+- Owner: an online order from a member, edited in the back office with "เพิ่มสินค้า", got the retail price.
+- Cause: `ProductPicker` in `OnlineOrderDetail.tsx` used the catalogue unit price (ราคา 1), and the page always sends
+  `unitPrice`.
+- Fix: the picker prices at the order's level (`shownUnitPrice`, POS rule; packs included). e2e 97.
+
 ## Production Readiness Work In Progress
 
 ### Product Data
