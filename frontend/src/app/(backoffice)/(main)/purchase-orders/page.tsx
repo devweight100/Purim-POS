@@ -187,14 +187,30 @@ export default function PurchaseOrdersPage() {
     setViewMode('create');
   };
 
-  const openEditDialog = async (po: PurchaseOrder, e?: React.MouseEvent) => {
+  const openEditDialog = (po: PurchaseOrder, e?: React.MouseEvent) => openPoForm(po, 'edit', e);
+  /** "คัดลอกเป็นใบใหม่": any PO (received / cancelled too) -> a new DRAFT starting from its lines (docs/po-revert-copy.md) */
+  const openCopyDialog = (po: PurchaseOrder, e?: React.MouseEvent) => openPoForm(po, 'copy', e);
+  /** "ย้อนเป็นร่าง": issued, nothing received / paid -> DRAFT, then straight into the edit screen */
+  const revertToDraft = async (po: PurchaseOrder, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    if (po.status === 'COMPLETED') {
+    try {
+      const saved = await apiFetch<PurchaseOrder>(`/purchase-orders/${po.id}/revert`, { method: 'POST', body: JSON.stringify({}) });
+      toast.success(`ย้อนใบสั่งซื้อ ${po.poNumber} เป็นร่างแล้ว แก้ไขแล้วกดออกใบสั่งซื้อใหม่ได้`);
+      void fetchPOs();
+      await openPoForm({ ...po, ...saved, status: 'DRAFT' } as PurchaseOrder, 'edit');
+    } catch (error) {
+      toast.error(`ย้อนเป็นร่างไม่สำเร็จ: ${(error as Error | undefined)?.message || 'เชื่อมต่อฐานข้อมูลไม่ได้'}`);
+    }
+  };
+
+  const openPoForm = async (po: PurchaseOrder, mode: 'edit' | 'copy', e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (mode === 'edit' && po.status === 'COMPLETED') {
       toast.error("ไม่สามารถแก้ไขใบสั่งซื้อที่รับสินค้าครบแล้วได้");
       return;
     }
-    if (po.status === 'CANCELLED') {
-      toast.error("ไม่สามารถแก้ไขใบสั่งซื้อที่ยกเลิกแล้วได้");
+    if (mode === 'edit' && po.status === 'CANCELLED') {
+      toast.error("ไม่สามารถแก้ไขใบสั่งซื้อที่ยกเลิกแล้วได้ — ใช้ \"คัดลอกเป็นใบใหม่\" แทน");
       return;
     }
 
@@ -223,7 +239,8 @@ export default function PurchaseOrdersPage() {
     // grid rows are built from the PO's lines by the create / edit screen (po-grid.ts rowsFromPoItems)
     const first = normVatType(po.items?.[0]?.vatType ?? po.vatType);
     setCreateInit({
-      editingPo: po,
+      editingPo: mode === 'edit' ? po : null,
+      copyFrom: mode === 'copy' ? po : null,
       suppliers: supps,
       supplierProducts: prods,
       createStep: 'items',
@@ -335,7 +352,12 @@ export default function PurchaseOrdersPage() {
     // Status changes go through the backend only. Receiving has its own dialog (GRN); rolling back
     // goods that were already received is not supported (it would need a supplier return document).
     try {
-      if (newStatus === 'ISSUED' && oldStatus === 'DRAFT') {
+      if (newStatus === 'DRAFT' && oldStatus !== 'DRAFT') {
+        await apiFetch(`/purchase-orders/${targetStatusChangePo.id}/revert`, {
+          method: "POST",
+          body: JSON.stringify({ reason: statusChangeNote.trim() || undefined }),
+        });
+      } else if (newStatus === 'ISSUED' && oldStatus === 'DRAFT') {
         await apiFetch(`/purchase-orders/${targetStatusChangePo.id}/issue`, { method: "POST" });
       } else if (newStatus === 'CANCELLED') {
         await apiFetch(`/purchase-orders/${targetStatusChangePo.id}/cancel`, {
@@ -607,6 +629,8 @@ export default function PurchaseOrdersPage() {
         fetchPOs={fetchPOs}
         handleViewDetail={handleViewDetail}
         openEditDialog={openEditDialog}
+        openCopyDialog={openCopyDialog}
+        revertToDraft={revertToDraft}
         openIssueConfirmDialog={openIssueConfirmDialog}
         openReceiveDialog={openReceiveDialog}
         openStatusChangeDialog={openStatusChangeDialog}
@@ -652,6 +676,8 @@ export default function PurchaseOrdersPage() {
         openIssueConfirmDialog={openIssueConfirmDialog}
         openReceiveDialog={openReceiveDialog}
         openEditDialog={openEditDialog}
+        openCopyDialog={openCopyDialog}
+        revertToDraft={revertToDraft}
         openStatusChangeDialog={openStatusChangeDialog}
         openCancelDialog={openCancelDialog}
         openPdfModal={openPdfModal}

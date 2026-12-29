@@ -1797,6 +1797,31 @@ d('store flow (e2e)', () => {
       for (const p of all) expected[p.status] = (expected[p.status] || 0) + 1;
       expect(first.meta.counts).toEqual(expected);
     });
+
+    it('"ย้อนเป็นร่าง": an issued PO with nothing received / paid goes back to DRAFT to edit; received or cancelled = refused (docs/po-revert-copy.md)', async () => {
+      const sup = (await api('post', '/suppliers', A, { name: 'E2E Revert Supplier', creditTerms: 30 })).body;
+      const po = (await api('post', '/purchase-orders', A, { supplierId: sup.id, items: [{ productId: state.p.id, quantity: 10, unitCost: 5 }] }).expect(201)).body;
+      await api('post', `/purchase-orders/${po.id}/issue`, A).expect(201);
+      // issued: lines locked
+      await api('patch', `/purchase-orders/${po.id}`, A, { items: [{ productId: state.p.id, quantity: 12, unitCost: 5 }] }).expect(400);
+      const back = (await api('post', `/purchase-orders/${po.id}/revert`, A, { reason: 'ร้านขอเปลี่ยนจำนวน' }).expect(201)).body;
+      expect(back.status).toBe('DRAFT');
+      expect(back.notes).toContain('ย้อนเป็นร่าง: ร้านขอเปลี่ยนจำนวน');
+      const edited = (await api('patch', `/purchase-orders/${po.id}`, A, { items: [{ productId: state.p.id, quantity: 12, unitCost: 5 }] }).expect(200)).body;
+      expect(Number(edited.totalAmount)).toBe(60);
+      await api('post', `/purchase-orders/${po.id}/revert`, A).expect(201); // already a draft: nothing changes
+      await api('post', `/purchase-orders/${po.id}/issue`, A).expect(201);
+      // part received: refused (cancel / return only)
+      const items = (await api('get', `/purchase-orders/${po.id}`, A)).body.items;
+      await api('post', `/purchase-orders/${po.id}/receive`, A, { clientReceiptId: randomUUID(), items: [{ purchaseOrderItemId: items[0].id, receivedQty: 4, unitCost: 5 }] }).expect(201);
+      expect((await api('post', `/purchase-orders/${po.id}/revert`, A).expect(400)).body.message).toContain('รับสินค้าแล้ว');
+      // cancelled: refused (copy it instead)
+      const po2 = (await api('post', '/purchase-orders', A, { supplierId: sup.id, status: 'ISSUED', items: [{ productId: state.p.id, quantity: 1, unitCost: 5 }] }).expect(201)).body;
+      await api('post', `/purchase-orders/${po2.id}/cancel`, A, { reason: 'ทดสอบ' }).expect(201);
+      expect((await api('post', `/purchase-orders/${po2.id}/revert`, A).expect(400)).body.message).toContain('ยกเลิกแล้ว');
+      // a seller without MANAGE_PURCHASES may not
+      await api('post', `/purchase-orders/${po2.id}/revert`, C).expect(403);
+    });
   });
   describe('customer list: delta sync', () => {
     const sync = async (since?: string) =>

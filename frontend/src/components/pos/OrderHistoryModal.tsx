@@ -723,16 +723,16 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
                                 </DropdownMenuItem>
 
 
-                              {/* 3. Repeat Order */}
-                              {!isCancelled && (
-                                <DropdownMenuItem 
-                                  onClick={() => handleRepeatOrderClick(order)}
-                                  className="cursor-pointer py-2 px-3 text-fg hover:bg-amber-50 hover:text-warn rounded-lg flex items-center gap-2"
-                                >
-                                  <RotateCcw className="w-4 h-4 text-warn" />
-                                  <span>ออเดอร์ซ้ำอีกครั้ง</span>
-                                </DropdownMenuItem>
-                              )}
+                              {/* 3. Repeat Order; a cancelled bill too (owner 2026-12-29: cancelled because the
+                                  customer changed an item -> pull its lines back into the cart, docs/po-revert-copy.md) */}
+                              <DropdownMenuItem
+                                data-testid="pos-history-repeat"
+                                onClick={() => handleRepeatOrderClick(order)}
+                                className="cursor-pointer py-2 px-3 text-fg hover:bg-amber-50 hover:text-warn rounded-lg flex items-center gap-2"
+                              >
+                                <RotateCcw className="w-4 h-4 text-warn" />
+                                <span>{isCancelled ? 'ดึงรายการกลับใส่ตะกร้า' : 'ออเดอร์ซ้ำอีกครั้ง'}</span>
+                              </DropdownMenuItem>
 
                               {/* 4. Edit Payment Method */}
                               {!isCancelled && (

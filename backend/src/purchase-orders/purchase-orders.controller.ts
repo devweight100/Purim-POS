@@ -69,6 +69,12 @@ export class PurchaseOrdersController {
     return this.purchaseOrdersService.issue(id).then((po: any) => withDocNames(po));
   }
 
+  /** "ย้อนเป็นร่าง": issued, nothing received / paid -> DRAFT (docs/po-revert-copy.md). Body { reason? } */
+  @Post(':id/revert')
+  revert(@Param('id') id: string, @Body() data: { reason?: string }) {
+    return this.purchaseOrdersService.revertToDraft(id, data?.reason).then((po: any) => withDocNames(po));
+  }
+
   @Post(':id/cancel')
   cancel(@Param('id') id: string, @Body() data: { reason?: string }) {
     return this.purchaseOrdersService.cancel(id, data?.reason).then((po: any) => withDocNames(po));

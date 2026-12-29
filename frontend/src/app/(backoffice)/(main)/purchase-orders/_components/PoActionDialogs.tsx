@@ -125,8 +125,10 @@ export function PoStatusChangeDialog({
                   color: 'text-rose-700',
                 },
               ]
-                // Only transitions the backend supports: DRAFT -> ISSUED, and cancel (nothing received / paid)
-                .filter((st) => st.value === targetStatusChangePo?.status || st.value === 'CANCELLED' || (st.value === 'ISSUED' && targetStatusChangePo?.status === 'DRAFT'))
+                // Only transitions the backend supports: DRAFT -> ISSUED, issued -> DRAFT (nothing received / paid;
+                // docs/po-revert-copy.md), and cancel (nothing received / paid)
+                .filter((st) => st.value === targetStatusChangePo?.status || st.value === 'CANCELLED' || (st.value === 'ISSUED' && targetStatusChangePo?.status === 'DRAFT')
+                  || (st.value === 'DRAFT' && ['ISSUED', 'ORDERED', 'PENDING'].includes(targetStatusChangePo?.status || '')))
                 .map((st) => (
                 <label
                   key={st.value}

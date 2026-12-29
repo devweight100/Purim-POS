@@ -32,6 +32,8 @@ import {
 /** State the create / edit screen starts from (set by "เปิดใบสั่งซื้อใหม่" or "แก้ไข"). */
 export interface PoCreateInit {
   editingPo: PurchaseOrder | null;
+  /** "คัดลอกเป็นใบใหม่": a new PO starting from this PO's lines (any status; docs/po-revert-copy.md) */
+  copyFrom?: PurchaseOrder | null;
   suppliers: PoSupplier[];
   supplierProducts: PoProductLike[];
   createStep: 'supplier' | 'items';
@@ -82,7 +84,7 @@ export function PoCreateView({
   const [vatMode, setVatMode] = useState<BillVatMode>(init.vatType);
   const [rows, setRowsState] = useState<PoGridRow[]>(() => {
     const known = new Map(init.supplierProducts.map((p) => [p.id, asGridProduct(p)]));
-    return withTrailingBlank(rowsFromPoItems(editingPo?.items || [], known, vatOf(init.vatType)), vatOf(init.vatType));
+    return withTrailingBlank(rowsFromPoItems((editingPo ?? init.copyFrom)?.items || [], known, vatOf(init.vatType)), vatOf(init.vatType));
   });
   const setRows = (update: (prev: PoGridRow[]) => PoGridRow[]) => setRowsState(update);
   // VAT is hidden unless asked for (or the PO being edited has VAT lines)
@@ -259,6 +261,7 @@ export function PoCreateView({
                 {selectedSupplier?.name || 'ยังไม่เลือกผู้จำหน่าย'}
               </span>
               {editingPo && <span className="shrink-0 text-sub text-warn">แก้ไข {editingPo.poNumber}</span>}
+              {!editingPo && init.copyFrom && <span data-testid="po-copy-from" className="shrink-0 text-sub text-indigo-700">คัดลอกจาก {init.copyFrom.poNumber} (ใบใหม่)</span>}
               <DocNameModeToggle label="ชื่อบนเอกสาร" value={docNameMode} onChange={setDocNameMode} className="shrink-0 flex-nowrap [&_button]:py-0.5" />
               <Button variant="outline" size="sm" onClick={() => setIsSupplierCatalogOpen(true)} title="ดูสินค้าจากผู้จำหน่ายทั้งหมด" aria-label="ดูสินค้าจากผู้จำหน่ายทั้งหมด">
                 <Package /> <span className="hidden xl:inline">สินค้าผู้จำหน่าย</span>

@@ -14,7 +14,7 @@ import {
   DialogTitle, DialogFooter
 } from '@/components/ui/dialog';
 import {
-  Eye, CheckCircle, PackageOpen, Image as ImageIcon, Sparkles, Pencil, Ban, RotateCcw
+  Eye, CheckCircle, PackageOpen, Image as ImageIcon, Sparkles, Pencil, Ban, RotateCcw, Copy
 } from 'lucide-react';
 import { formatQty } from '@/lib/qty';
 import { lineUnitName, lineVatRate, receivedValue, type PreviewTarget, type PurchaseOrder } from './po-shared';
@@ -30,6 +30,10 @@ interface Props {
   openIssueConfirmDialog: PoAction;
   openReceiveDialog: PoAction;
   openEditDialog: PoAction;
+  /** "คัดลอกเป็นใบใหม่" (docs/po-revert-copy.md) */
+  openCopyDialog: PoAction;
+  /** "ย้อนเป็นร่าง": issued, nothing received / paid */
+  revertToDraft: PoAction;
   openStatusChangeDialog: PoAction;
   openCancelDialog: PoAction;
   openPdfModal: PoAction;
@@ -42,7 +46,7 @@ interface Props {
 /** Details of one purchase order with its actions. */
 export function PoDetailDialog({
   isDetailOpen, setIsDetailOpen, currentPo, openImagePreview, openIssueConfirmDialog, openReceiveDialog,
-  openEditDialog, openStatusChangeDialog, openCancelDialog, openPdfModal, setReturnPo, onDocNameModeChange, docNameModeBusy,
+  openEditDialog, openCopyDialog, revertToDraft, openStatusChangeDialog, openCancelDialog, openPdfModal, setReturnPo, onDocNameModeChange, docNameModeBusy,
 }: Props) {
   const router = useRouter();
   return (
@@ -209,6 +213,17 @@ export function PoDetailDialog({
               {currentPo?.status === 'DRAFT' && (
                 <Button variant="outline" className="border-amber-400 text-amber-700 hover:bg-amber-50" onClick={() => openEditDialog(currentPo)}>
                   <Pencil className="w-4 h-4 mr-2" /> แก้ไขใบสั่งซื้อ
+                </Button>
+              )}
+              {/* sent to the supplier, nothing received / paid: back to a draft to edit (owner 2026-12-29) */}
+              {currentPo && ['ISSUED', 'ORDERED', 'PENDING'].includes(currentPo.status) && !currentPo.items?.some((i) => Number(i.receivedQty) > 0) && !(Number(currentPo.paidAmount) > 0) && (
+                <Button variant="outline" data-testid="po-revert-draft" className="border-amber-400 text-amber-700 hover:bg-amber-50" onClick={(e) => { setIsDetailOpen(false); revertToDraft(currentPo, e); }}>
+                  <Pencil className="w-4 h-4 mr-2" /> ย้อนเป็นร่างเพื่อแก้ไข
+                </Button>
+              )}
+              {currentPo && (
+                <Button variant="outline" data-testid="po-copy-new" className="border-indigo-400 text-indigo-700 hover:bg-indigo-50" onClick={(e) => { setIsDetailOpen(false); openCopyDialog(currentPo, e); }}>
+                  <Copy className="w-4 h-4 mr-2" /> คัดลอกเป็นใบใหม่
                 </Button>
               )}
               {/* Status Change / Rollback Button in Detail Modal */}

@@ -6,7 +6,7 @@ import {
 } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Eye, CheckCircle, PackageOpen, Pencil, Ban, RotateCcw } from 'lucide-react';
+import { Eye, CheckCircle, PackageOpen, Pencil, Ban, RotateCcw, Copy } from 'lucide-react';
 import { LoadErrorState } from '@/components/common/LoadErrorState';
 import type { PurchaseOrder } from './po-shared';
 import { poStatusBadge } from './PoStatusBadge';
@@ -27,6 +27,10 @@ interface Props {
   fetchPOs: () => Promise<void>;
   handleViewDetail: (id: string, mode?: 'detail' | 'pdf') => void;
   openEditDialog: PoAction;
+  /** "คัดลอกเป็นใบใหม่" (docs/po-revert-copy.md) */
+  openCopyDialog: PoAction;
+  /** "ย้อนเป็นร่าง": issued, nothing received / paid */
+  revertToDraft: PoAction;
   openIssueConfirmDialog: PoAction;
   openReceiveDialog: PoAction;
   openStatusChangeDialog: PoAction;
@@ -36,7 +40,7 @@ interface Props {
 /** Status tabs + table of purchase orders. */
 export function PoListTable({
   statusCounts, page, setPage, total, pageSize, filteredPOs, loading, loadError, setStatusFilter, fetchPOs, handleViewDetail,
-  openEditDialog, openIssueConfirmDialog, openReceiveDialog, openStatusChangeDialog, openCancelDialog,
+  openEditDialog, openCopyDialog, revertToDraft, openIssueConfirmDialog, openReceiveDialog, openStatusChangeDialog, openCancelDialog,
 }: Props) {
   const poNav = useRowNav(filteredPOs.length, (i) => handleViewDetail(filteredPOs[i].id));
   return (
@@ -163,6 +167,17 @@ export function PoListTable({
                           <PackageOpen className="w-4 h-4" />
                         </Button>
                       )}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        data-testid="po-row-copy"
+                        className="h-8 w-8 text-muted-foreground hover:text-indigo-600 hover:bg-indigo-50"
+                        title="คัดลอกเป็นใบใหม่"
+                        aria-label="คัดลอกเป็นใบใหม่"
+                        onClick={(e) => openCopyDialog(po, e)}
+                      >
+                        <Copy className="w-4 h-4" />
+                      </Button>
                       {/* Status Change / Rollback Action Button */}
                       <Button 
                         variant="ghost" 

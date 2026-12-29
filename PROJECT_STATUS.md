@@ -1011,6 +1011,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - New `POST /online-shop/orders/:id/member-price` ("คิดราคาสมาชิกใหม่") in the order window.
 - The POS asks "ใช้ราคาสมาชิก?" when the order level differs from the member's.
 
+## 2026-12-29 Cancelled bill back into the cart; PO revert to draft and copy (docs/po-revert-copy.md)
+
+- Cancelled sales bills: "ดึงรายการกลับใส่ตะกร้า" in POS history (tab ยกเลิก) and the back-office bills page.
+- `POST /purchase-orders/:id/revert`: an issued PO with nothing received / paid goes back to DRAFT. Received, paid or
+  cancelled are refused.
+- "คัดลอกเป็นใบใหม่" (any PO) opens the create screen with its lines.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

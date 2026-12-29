@@ -329,6 +329,18 @@ export function OrdersTable({
 
                             <DropdownMenuSeparator className="my-1" />
 
+                            {/* a cancelled bill: pull its lines back into the POS cart (owner 2026-12-29, docs/po-revert-copy.md) */}
+                            {isVoid && (
+                              <DropdownMenuItem
+                                data-testid="orders-repeat-cancelled"
+                                onClick={(e) => handleStartRepeatOrder(order, e)}
+                                className="font-medium text-fg py-2 rounded-xl cursor-pointer hover:bg-slate-50"
+                              >
+                                <RotateCcw className="w-4 h-4 mr-2 text-indigo-600" />
+                                ดึงรายการกลับใส่ตะกร้า
+                              </DropdownMenuItem>
+                            )}
+
                             {!isVoid && (
                               <>
                                 <DropdownMenuItem

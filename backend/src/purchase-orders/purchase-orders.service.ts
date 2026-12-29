@@ -314,6 +314,29 @@ export class PurchaseOrdersService {
     });
   }
 
+  /**
+   * "ย้อนเป็นร่าง" (owner 2026-12-29): a PO sent to the supplier but nothing received and nothing paid goes back to
+   * DRAFT so its lines / prices can be edited, then issued again. Received (even partly) or paid = refused: such a PO
+   * can only be cancelled / returned, and "คัดลอกเป็นใบใหม่" makes a new one from its lines. docs/po-revert-copy.md
+   */
+  async revertToDraft(id: string, reason?: string) {
+    return businessTransaction(this.prisma, async (tx) => {
+      const po = await tx.purchaseOrder.findUnique({ where: { id }, include: { items: true } });
+      if (!po) throw new NotFoundException('ไม่พบใบสั่งซื้อนี้');
+      if (po.status === POStatus.DRAFT) return tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: { items: PO_ITEMS, supplier: true } });
+      if (po.status === POStatus.CANCELLED) throw new BadRequestException('ใบสั่งซื้อนี้ยกเลิกแล้ว ย้อนเป็นร่างไม่ได้ — ใช้ "คัดลอกเป็นใบใหม่" แทน');
+      if (po.items.some((item) => qn(item.receivedQty) > 0) || ([POStatus.PARTIALLY_RECEIVED, POStatus.RECEIVED, POStatus.COMPLETED] as POStatus[]).includes(po.status)) {
+        throw new BadRequestException('ใบสั่งซื้อนี้รับสินค้าแล้ว ย้อนเป็นร่างไม่ได้ — ยกเลิก/คืนสินค้าได้อย่างเดียว หรือใช้ "คัดลอกเป็นใบใหม่"');
+      }
+      if (Number(po.paidAmount) > 0) throw new BadRequestException('ใบสั่งซื้อนี้จ่ายเงินแล้ว ย้อนเป็นร่างไม่ได้');
+      const line = reason?.trim() ? `ย้อนเป็นร่าง: ${reason.trim().slice(0, 200)}` : 'ย้อนเป็นร่างเพื่อแก้ไข';
+      // conditional on the status we read: a receipt / issue in between makes this change nothing
+      const n = await tx.purchaseOrder.updateMany({ where: { id, status: po.status }, data: { status: POStatus.DRAFT, notes: po.notes ? `${po.notes}\n${line}` : line } });
+      if (!n.count) throw new BadRequestException('สถานะใบสั่งซื้อเพิ่งเปลี่ยน กรุณาลองใหม่');
+      return tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: { items: PO_ITEMS, supplier: true } });
+    });
+  }
+
   async cancel(id: string, reason?: string) {
     return businessTransaction(this.prisma, async (tx) => {
     const po = await tx.purchaseOrder.findUnique({ where: { id }, include: { items: true } });
