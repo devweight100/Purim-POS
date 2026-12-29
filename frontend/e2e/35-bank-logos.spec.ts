@@ -15,8 +15,9 @@ const TAG = String(Date.now()).slice(-6);
 const PRODUCT = { name: `กระเบื้องปูพื้น 60x60 ซม. ลายหินอ่อน เกรด A-${TAG}`, barcode: `8856${TAG}21`, price: 435 };
 const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 let admin = '';
-type Bank = { id: string; bankName: string; accountNumber: string; bankCode: string | null; logoUrl: string | null };
-const banks = () => api<Bank[]>('GET', '/bank-accounts', admin);
+type Bank = { id: string; bankName: string; accountNumber: string; bankCode: string | null; logoUrl: string | null; isActive?: boolean };
+// the POS offers only active accounts; a retired one ("เลิกใช้", docs/bank-account-delete.md) stays in the list for old bills
+const banks = async () => (await api<Bank[]>('GET', '/bank-accounts', admin)).filter((b) => b.isActive !== false);
 let scbId = '';
 
 test.beforeAll(async () => {

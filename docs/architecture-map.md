@@ -236,7 +236,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 - **Completed in recent rounds (`2026-11-28` → `2026-12-14`)**:
   - `2026-12-25`: bill pictures of 12 lines + always a total/QR picture (`billPictures`, `BillPagesDialog` copies one by one), "ไลน์ร้าน" sends any bill to the staff LINE group (`PosBillLineService` `target: 'shop'`; `docs/pos-bill-image.md` §6).
   - `2026-12-29`: bank account delete: never used -> deleted; used -> "เลิกใช้" (`MoneyAccount.isActive=false`, balance 0, default moves), `PATCH /bank-accounts/:id/reactivate`, `activeBankAccounts()` in payment screens (docs/bank-account-delete.md).
-  - `2026-12-29`: received PO can be cancelled: `POST /purchase-orders/:id/cancel` takes its stock out (own batches first, FIFO), clears the payable; refused if paid or sold since (docs/po-cancel-received.md).
+  - `2026-12-29`: received PO can be cancelled: `POST /purchase-orders/:id/cancel` takes its stock out (own batches first, FIFO; stock-card type `OUT_PO_CANCEL`), clears the payable; refused if paid or sold since (docs/po-cancel-received.md).
   - `2026-12-29`: cancelled bill -> "ดึงรายการกลับใส่ตะกร้า"; PO `POST /purchase-orders/:id/revert` (issued, nothing received/paid -> DRAFT) + "คัดลอกเป็นใบใหม่" (docs/po-revert-copy.md).
   - `2026-12-29`: online orders follow the member level when known later: link re-prices NEW orders, `POST /online-shop/orders/:id/member-price`, POS asks on "เปิดบิล" (docs/online-order-member-level.md).
   - `2026-12-29`: POS hold (F10) on an online order saves the edits back to the order, no second held bill (`lib/pos/online-order-hold.ts`, docs/pos-hold-online-order.md).

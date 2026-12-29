@@ -55,6 +55,7 @@ type PkgUnit = { name?: string; unitName?: string; multiplier?: number; factor?:
 /** Stock movement types (audit action STOCK_<type>) with their label and chip tone. */
 const MOVEMENT_TYPES: Record<string, { label: string; tone: ChipTone }> = {
   IN_PO: { label: 'รับเข้าจาก PO', tone: 'success' },
+  OUT_PO_CANCEL: { label: 'ยกเลิก PO', tone: 'danger' }, // docs/po-cancel-received.md
   OUT_POS: { label: 'ขายออกหน้าร้าน', tone: 'info' },
   IN_VOID: { label: 'คืนสต็อก (ยกเลิกบิล)', tone: 'primary' },
   IN_RETURN: { label: 'รับคืนจากลูกค้า', tone: 'primary' },
@@ -424,7 +425,8 @@ export default function InventoryPage() {
   // Movement type = a status chip (one chip style, docs/ui-style.md)
   const getMovementBadge = (type: string) => {
     const t = MOVEMENT_TYPES[type];
-    return <StatusChip tone={t?.tone ?? 'neutral'}>{t?.label ?? type}</StatusChip>;
+    // long labels ("คืนสต็อก (ยกเลิกบิล)") wrap on narrow screens: one line made the stock card 15 px too wide at 1093x614
+    return <StatusChip tone={t?.tone ?? 'neutral'} className="h-auto min-h-6 py-0.5 leading-tight whitespace-normal xl:whitespace-nowrap">{t?.label ?? type}</StatusChip>;
   };
 
   const stockNav = useRowNav(paginatedProducts.length, (i) => openStockCardDialog(paginatedProducts[i]));

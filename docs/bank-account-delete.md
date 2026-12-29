@@ -63,3 +63,5 @@ summary, and checkout's known-bank check.
   - after retiring, the default moved, the ledger account is closed, set-default is refused, a second delete is a
     no-op, and reactivate works.
 - **Playwright 101:** both cases on the accounts page, then "กลับมาใช้".
+- **Playwright 35** (POS transfer choice) now compares against the active accounts. A retired account from 101 stays
+  in `GET /bank-accounts`, but the POS correctly does not offer it.

@@ -15,8 +15,9 @@ Before, `POST /purchase-orders/:id/cancel` refused any PO with goods received or
    `quantityReceived` of the PO's own `StockBatch` rows, in base units. A bundle was received as its parts, so the
    parts go out.
    - Its own batches are used first, then the oldest (FIFO).
-   - Each product gets a stock-card line: `STOCK_ADJUST_SUB`, `referenceType: 'PO'`, reason "ยกเลิกใบสั่งซื้อ … (ตัดสต็อก
-     ที่รับเข้าออก)".
+   - Each product gets a stock-card line of its own type, `STOCK_OUT_PO_CANCEL` (chip "ยกเลิก PO"), with
+     `referenceType: 'PO'` and the reason "ยกเลิกใบสั่งซื้อ … (ตัดสต็อกที่รับเข้าออก)". It is not a write-off: the P&L
+     write-offs count only `STOCK_ADJUST_SUB`.
    - One `PO_CANCEL_RECEIVED` audit line is written for the PO.
 3. The PO becomes `CANCELLED` with `remainingPayable = 0`, and the note "ยกเลิก: <reason>" is added.
    - The payables list only shows live statuses, so the bill leaves the payables.
@@ -50,3 +51,9 @@ Before, `POST /purchase-orders/:id/cancel` refused any PO with goods received or
   - a PO whose goods were sold (stock set below what it brought in) is refused and stays COMPLETED.
 - **Playwright 100:** a received PO is cancelled from its window. The warning shows, the stock goes back, the status is
   CANCELLED, and the PO is not in the payables.
+
+## Layout fix found by the tests
+
+The stock card's "ประเภท" chip was one line, so long labels ("คืนสต็อก (ยกเลิกบิล)") with this round's data made the
+movements table 15 px too wide at 1093×614 (Playwright 39). The chip now wraps below `xl` (`inventory/page.tsx`
+`getMovementBadge`).

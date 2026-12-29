@@ -1848,6 +1848,9 @@ d('store flow (e2e)', () => {
       expect(cancelled.notes).toContain('ยกเลิก: รับผิดใบ');
       expect(await stockOf()).toBe(3);
       expect(await billOf(po.id)).toBeUndefined();
+      const moves = (await api('get', `/inventory/movements/page?page=1&limit=50&productId=${prod.id}`, A).expect(200)).body;
+      const out = (moves.data || moves.items || moves).find((m: any) => m.type === 'OUT_PO_CANCEL');
+      expect(out).toMatchObject({ quantityChange: -5, referenceNo: po.poNumber }); // its own type, not a write-off
       await api('post', `/purchase-orders/${po.id}/cancel`, A).expect(201); // again: nothing changes
       expect(await stockOf()).toBe(3);
 

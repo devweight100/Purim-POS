@@ -388,9 +388,10 @@ export class PurchaseOrdersService {
         const p = byId.get(productId);
         await tx.auditLog.create({
           data: {
-            action: 'STOCK_ADJUST_SUB', entity: 'Product', entityId: productId,
+            // its own movement type: not a write-off (P&L) and not a manual adjustment
+            action: 'STOCK_OUT_PO_CANCEL', entity: 'Product', entityId: productId,
             details: {
-              productId, sku: p?.sku, productName: name, unitName: p?.unit || 'ชิ้น', type: 'ADJUST_SUB',
+              productId, sku: p?.sku, productName: name, unitName: p?.unit || 'ชิ้น', type: 'OUT_PO_CANCEL',
               quantityChange: -qty, previousStock, currentStock: qn((toHund(previousStock) - needH) / 100),
               referenceType: 'PO', referenceNo: po.poNumber, reason: `ยกเลิกใบสั่งซื้อ ${po.poNumber} (ตัดสต็อกที่รับเข้าออก)`, userName,
             },

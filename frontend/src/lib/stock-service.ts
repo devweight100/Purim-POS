@@ -5,6 +5,7 @@ import { ApiError } from './api-error';
 
 export type StockMovementType = 
   | 'IN_PO'       // รับเข้าจากใบสั่งซื้อ PO
+  | 'OUT_PO_CANCEL' // ตัดสต็อกที่รับเข้าออก เมื่อยกเลิก PO ที่รับของแล้ว
   | 'OUT_POS'     // ขายออกหน้าร้าน POS
   | 'OUT_CLAIM'   // ตัดสต็อกจ่ายเปลี่ยนสินค้าเคลม (Claim Replacement)
   | 'IN_VOID'     // คืนสต็อกจากการยกเลิกบิล Void
