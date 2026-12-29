@@ -9,7 +9,6 @@ import { usePosController } from '@/lib/pos/use-pos-controller';
 import { PosDialogs } from '@/components/pos/PosDialogs';
 import { PosUnknownScanAlert } from '@/components/pos/PosUnknownScanAlert';
 import { OnlineOrderWatcher } from '@/components/online-orders/OnlineOrderWatcher';
-import { OnlineOrderCartBanner } from '@/components/online-orders/PosOnlineOrders';
 import { PosOnlineOrderAlert } from '@/components/online-orders/PosOnlineOrderAlert';
 import { PosStockShortWatcher } from '@/components/pos/PosStockShortWatcher';
 import { PosLineChatAlert } from '@/components/pos/PosLineChatAlert';
@@ -64,7 +63,8 @@ export default function POSPage() {
       {/* customers' LINE OA chats waiting for an answer (docs/pos-line-chat-alert.md) */}
       <PosLineChatAlert />
       <PosStockShortWatcher />
-      <OnlineOrderCartBanner />
+      {/* no "ออเดอร์ออนไลน์" bar over an opened online order (owner 2026-12-29: it took screen space); the order number
+          is in the bill note, the picking state in the held-bills list (docs/pos-online-order-banner-removed.md) */}
       <PosUnknownScanAlert onDismissRefocus={() => focusScanBox()} />
 
       {/* --- MAIN CONTENT --- */}

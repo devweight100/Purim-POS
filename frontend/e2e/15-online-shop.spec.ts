@@ -254,8 +254,9 @@ test('cashier opens the online order from the POS held bills and takes cash; the
     // the admin is still picking it: a warning, not a block
     await expect(row.getByTestId('picking-note')).toContainText('ยังไม่ได้จัดของ · กำลังจัดโดย');
     await row.getByRole('button', { name: 'เปิดบิล' }).click();
-    await expect(page.getByTestId('pos-online-banner')).toContainText(state.orderNo!);
-    await expect(page.getByTestId('pos-online-banner').getByTestId('picking-note')).toContainText('ยังไม่ได้จัดของ');
+    // no green bar over the opened order (owner 2026-12-29); the bill note names it
+    await expect(page.getByTestId('pos-online-banner')).toHaveCount(0);
+    await expect(page.getByPlaceholder('ระบุโน้ต')).toHaveValue(new RegExp(`ออเดอร์ออนไลน์ ${state.orderNo}`));
     await expect(page.locator('#pos-cart')).toContainText('ค่าส่ง');
     await page.getByRole('button', { name: 'ชำระเงิน' }).last().click();
     const pay = page.getByRole('dialog').filter({ hasText: 'เลือกช่องทางการชำระเงิน' });

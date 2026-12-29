@@ -991,6 +991,11 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   `unitPrice`.
 - Fix: the picker prices at the order's level (`shownUnitPrice`, POS rule; packs included). e2e 97.
 
+## 2026-12-29 POS: green online-order bar removed (docs/pos-online-order-banner-removed.md)
+
+- Owner: the green strip on top of the POS when an online order is opened as the bill wastes space.
+- Removed `OnlineOrderCartBanner`. The order number stays in the bill note, the picking state in the held-bills list.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

@@ -175,5 +175,6 @@ test('pickup ready and unpaid: the next step is รับเงิน (focused),
   // Enter = open as the POS bill (goes to the POS with the order in the cart)
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/pos/);
-  await expect(page.getByTestId('pos-online-banner')).toContainText(o.pickup.orderNo);
+  await expect(page.getByPlaceholder('ระบุโน้ต')).toHaveValue(new RegExp(o.pickup.orderNo));
+  await expect(page.getByTestId('pos-online-banner')).toHaveCount(0); // no green bar over the order (owner 2026-12-29)
 });

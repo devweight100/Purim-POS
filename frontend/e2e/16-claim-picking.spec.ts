@@ -363,7 +363,9 @@ test('A presses "เริ่มจัดของ" then "จัดของเ�
   await page.setViewportSize({ width: 1366, height: 768 });
   if (OUT) save('pos-held-bills-picked-1366x768.png', await page.screenshot());
   await row.getByRole('button', { name: 'เปิดบิล' }).click();
-  await expect(page.getByTestId('pos-online-banner').getByTestId('picking-note')).toContainText(`จัดโดย ${HOLDER}`);
+  // opened: no green bar (owner 2026-12-29); the bill note names the order
+  await expect(page.getByTestId('pos-online-banner')).toHaveCount(0);
+  await expect(page.getByPlaceholder('ระบุโน้ต')).toHaveValue(new RegExp(orders.short.orderNo));
   await page.getByRole('button', { name: 'ชำระเงิน' }).last().click();
   const pay = page.getByRole('dialog').filter({ hasText: 'เลือกช่องทางการชำระเงิน' });
   await expect(pay).toContainText('1,617.50'); // 3 x 165.50 + 12 x 89.25 + ค่าส่ง 50
@@ -375,7 +377,7 @@ test('A presses "เริ่มจัดของ" then "จัดของเ�
   const d = await api<{ status: string; posOrder: { totalAmount: number } | null; picked: { name: string } | null; claim: unknown }>('GET', `/online-shop/orders/${orders.short.id}`, adminToken);
   expect(d).toMatchObject({ status: 'READY', posOrder: { totalAmount: 1617.5 }, picked: { name: HOLDER }, claim: null });
   await page.getByRole('button', { name: 'ปิดหน้าต่าง (เริ่มออเดอร์ใหม่)' }).click();
-  await expect(page.getByTestId('pos-online-banner')).toHaveCount(0); // the cart starts empty
+  await expect(page.getByPlaceholder('ระบุโน้ต')).toHaveValue(''); // the cart starts empty
 
   // B hands it over: delivery steps need no claim
   await page.goto('/online-orders');
