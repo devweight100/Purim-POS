@@ -629,6 +629,21 @@ export const useCartStore = create<CartStore>()(persist((set, get) => ({
       heldAt: new Date().toISOString(),
     };
 
+    // an online order / บิลสั่งของ: the edits go back to that order (it is listed under บิลพัก → ออเดอร์ออนไลน์),
+    // not into a second, local held bill (owner 2026-12-29, docs/pos-hold-online-order.md). The cart clears at
+    // once; a refused save (claimed by someone else, offline, …) keeps the bill here as before, so nothing is lost.
+    if (state.onlineOrderId) {
+      const orderId = state.onlineOrderId;
+      set({ ...EMPTY_BILL });
+      void import('../pos/online-order-hold')
+        .then(async (m) => m.saveHeldOnlineOrder(orderId, bill.items, (await import('./product-store')).useProductStore.getState().products))
+        .catch(() => false)
+        .then((saved) => {
+          if (!saved) set((s) => ({ heldBills: [...s.heldBills, bill] }));
+        });
+      return;
+    }
+
     set((s) => ({ ...EMPTY_BILL, heldBills: [...s.heldBills, bill] }));
   },
 

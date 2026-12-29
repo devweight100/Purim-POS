@@ -23,8 +23,9 @@ const EMPTY_CART_WARNING = 'ยังไม่มีสินค้าในต�
 export function holdBillOrToggleHeld(setShowHeldBills: (update: (prev: boolean) => boolean) => void) {
   const cart = useCartStore.getState();
   if (cart.items.length > 0) {
+    const online = !!cart.onlineOrderId; // an online order: holdBill saves it back and says so itself
     cart.holdBill();
-    toast.success(`📌 พักบิลเรียบร้อยแล้ว (มีบิลพักค้างไว้ ${useCartStore.getState().heldBills.length} ใบ)`);
+    if (!online) toast.success(`📌 พักบิลเรียบร้อยแล้ว (มีบิลพักค้างไว้ ${useCartStore.getState().heldBills.length} ใบ)`);
   } else {
     setShowHeldBills((prev) => !prev);
   }

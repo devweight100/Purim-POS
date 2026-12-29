@@ -996,6 +996,12 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - Owner: the green strip on top of the POS when an online order is opened as the bill wastes space.
 - Removed `OnlineOrderCartBanner`. The order number stays in the bill note, the picking state in the held-bills list.
 
+## 2026-12-29 POS: holding an online order saves it back (docs/pos-hold-online-order.md)
+
+- Owner: an online order opened at the POS, edited, then held, became a second held bill; the order kept its old lines.
+- `holdBill` on a cart with `onlineOrderId` now PATCHes the order (cart prices, packs, discounts, picks, line notes
+  kept) and adds no local held bill. A refused save keeps the local held bill as before.
+
 ## Production Readiness Work In Progress
 
 ### Product Data

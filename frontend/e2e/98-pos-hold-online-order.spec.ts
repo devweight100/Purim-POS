@@ -1,0 +1,75 @@
+import { expect, test } from '@playwright/test';
+import { ADMIN } from './env';
+import { api, apiLogin, cartItems, expectCartQty, scan, uiLogin } from './helpers';
+
+/**
+ * Owner 2026-12-29 (docs/pos-hold-online-order.md): "เวลาเรียกบิลออนไลน์มาเปิดหน้า POS พอแก้ไขรายการแล้วกดพักบิล
+ * กลายเป็นเพิ่มมาอีกบิลนึงไม่ได้บันทึกทับอันเก่า". Holding a cart opened from an online order kept it as a second,
+ * local held bill while the order (listed under บิลพัก → ออเดอร์ออนไลน์) stayed unchanged. Holding now saves the
+ * edits back to that order, at the cart's prices, and adds no local held bill.
+ */
+test.describe.configure({ mode: 'serial' });
+
+const TAG = String(Date.now()).slice(-5);
+const FIRST = `HOLD-A-${TAG}`;
+const ADDED = `HOLD-B-${TAG}`;
+let A = '';
+let orderId = '';
+let orderNo = '';
+let firstId = '';
+let addedId = '';
+
+test.beforeAll(async () => {
+  A = await apiLogin(ADMIN);
+  firstId = (await api<{ id: string }>('POST', '/products', A, { sku: FIRST, name: `สีพักบิล ${TAG}`, unit: 'กระป๋อง', basePrice: 300, priceLevel1: 300, priceLevel2: 270, costPrice: 200 })).id;
+  addedId = (await api<{ id: string }>('POST', '/products', A, { sku: ADDED, name: `แปรงพักบิล ${TAG}`, unit: 'อัน', basePrice: 60, priceLevel1: 60, priceLevel2: 50, costPrice: 30 })).id;
+  for (const id of [firstId, addedId]) await api('POST', '/inventory/adjust', A, { productId: id, type: 'ADD', amount: 50, reason: 'ปรับยอดเริ่มต้น' });
+  const member = await api<{ id: string }>('POST', '/customers', A, { name: `สมาชิกพักบิล ${TAG}`, phone: `08${TAG}772`, priceLevel: 2 });
+  const o = await api<{ id: string; orderNo: string }>('POST', '/online-shop/backoffice-orders', A, {
+    customerId: member.id, contactName: `สมาชิกพักบิล ${TAG}`, fulfillment: 'PICKUP', deliveryFee: 0,
+    items: [{ productId: firstId, unitId: null, quantity: 2, note: 'สีขาวด้าน' }],
+  });
+  orderId = o.id;
+  orderNo = o.orderNo;
+});
+
+test('open an online order in the POS, add a line, hold: the order is updated, no second held bill', async ({ page }) => {
+  await uiLogin(page, ADMIN.username, ADMIN.password);
+  await expect(page).toHaveURL(/\/pos/);
+  await page.evaluate(() => localStorage.removeItem('purim-pos-cart'));
+  await page.reload();
+  // a fresh database has no open shift: skip the drawer count (not part of this check)
+  const skip = page.getByRole('button', { name: 'ข้ามการเปิดกะ' });
+  await skip.waitFor({ timeout: 5000 }).then(() => skip.click(), () => undefined);
+  // empty cart: the held-bills button opens the sheet with the online orders waiting for payment
+  await page.getByTestId('pos-held-btn').click();
+  const sheet = page.getByRole('dialog').filter({ hasText: 'ออเดอร์ออนไลน์ (LINE) รอชำระ' });
+  await sheet.getByTestId('pos-online-order').filter({ hasText: orderNo }).getByRole('button', { name: 'เปิดบิล' }).click();
+  await expectCartQty(page, FIRST, 2);
+  await scan(page, ADDED);
+  await expectCartQty(page, ADDED, 1);
+  await page.keyboard.press('F10'); // hold
+  await expect(page.getByText(`บันทึกการแก้ไขลงออเดอร์ ${orderNo} แล้ว`)).toBeVisible();
+  expect(await cartItems(page)).toEqual([]);
+  // no local held bill (was: a second bill beside the order)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('purim-pos-cart') || '{}').state?.heldBills?.length ?? 0)).toBe(0);
+  const d = await api<{ priceLevel: number; totalAmount: number; items: { productId: string; quantity: number; unitPrice: number; note?: string }[] }>('GET', `/online-shop/orders/${orderId}`, A);
+  expect(d.priceLevel).toBe(2);
+  expect(d.items.map((i) => [i.productId, i.quantity, i.unitPrice, i.note ?? null])).toEqual([
+    [firstId, 2, 270, 'สีขาวด้าน'], // the customer's line note is kept
+    [addedId, 1, 50, null], // added at the member's price
+  ]);
+  expect(d.totalAmount).toBe(590);
+
+  // opened again: the saved lines come back, one order in the list
+  await page.getByTestId('pos-held-btn').click();
+  const rows = sheet.getByTestId('pos-online-order').filter({ hasText: orderNo });
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('฿590');
+  await rows.getByRole('button', { name: 'เปิดบิล' }).click();
+  await expectCartQty(page, ADDED, 1);
+  // held again unchanged: nothing to write, still no local held bill
+  await page.keyboard.press('F10');
+  await expect(page.getByText(`พักออเดอร์ ${orderNo} แล้ว`)).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('purim-pos-cart') || '{}').state?.heldBills?.length ?? 0)).toBe(0);
+});

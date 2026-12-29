@@ -1018,8 +1018,9 @@ export function PosListLayout({
             data-testid="pos-held-btn"
             onClick={() => {
               if (cart.items.length > 0) {
+                const online = !!cart.onlineOrderId; // saved back to the order, holdBill says so
                 cart.holdBill();
-                toast.success('📌 พักบิลปัจจุบันเรียบร้อยแล้ว');
+                if (!online) toast.success('📌 พักบิลปัจจุบันเรียบร้อยแล้ว');
               } else {
                 onOpenHoldBills();
               }
