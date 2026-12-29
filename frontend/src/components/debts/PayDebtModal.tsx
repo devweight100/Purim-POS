@@ -4,7 +4,7 @@ import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { useState, useEffect, useRef } from 'react';
 import { DebtRecord, DebtPaymentInstallment, PaymentMethodType } from '@/lib/types';
 import { recordDebtPayment } from '@/lib/debt-service';
-import { fetchBankAccountsFromBackend, loadBankAccounts, type BankAccount } from '@/lib/bank-account-storage';
+import { activeBankAccounts, fetchBankAccountsFromBackend, loadBankAccounts, type BankAccount } from '@/lib/bank-account-storage';
 import { formatCurrency, formatListDateTime } from '@/lib/utils';
 import { apiFetch } from '@/lib/api';
 import { debtCashGoesToThisDrawer, kickDrawerForCashIn } from '@/lib/cash-drawer-service';
@@ -76,12 +76,12 @@ export function PayDebtModal({
   const submitting = useRef(false);
   // Bank accounts: the last server list, refreshed each time the dialog opens (the dialog is mounted
   // with the page, often before the first list arrived; offline it keeps the last list)
-  const [bankAccounts, setBankAccounts] = useState<BankAccount[]>(() => loadBankAccounts());
+  const [bankAccounts, setBankAccounts] = useState<BankAccount[]>(() => activeBankAccounts(loadBankAccounts()));
   useEffect(() => {
     if (!open) return;
     let alive = true;
     fetchBankAccountsFromBackend()
-      .then((accs) => { if (alive) setBankAccounts(accs); })
+      .then((accs) => { if (alive) setBankAccounts(activeBankAccounts(accs)); })
       .catch(() => { /* offline: keep the last list */ });
     return () => { alive = false; };
   }, [open]);

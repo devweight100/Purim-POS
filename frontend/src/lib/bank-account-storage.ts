@@ -18,6 +18,8 @@ export interface BankAccount {
   logoUrl?: string | null;
   color?: string;
   isDefault?: boolean;
+  /** false = "เลิกใช้": kept so old bills / shifts show its name, never offered for a payment (docs/bank-account-delete.md) */
+  isActive?: boolean;
 }
 
 /**
@@ -43,6 +45,7 @@ export function normalizeBankAccount(a: ApiBankAccount | null | undefined, idx =
     logoUrl: a?.logoUrl ?? null,
     color: a?.color || '#3b82f6',
     isDefault: Boolean(a?.isDefault),
+    isActive: a?.isActive !== false,
   };
 }
 
@@ -63,6 +66,11 @@ export async function fetchBankAccountsFromBackend(): Promise<BankAccount[]> {
     }
   })();
   return syncPromise;
+}
+
+/** Accounts a payment / refund may go to (retired ones are only for naming old records). */
+export function activeBankAccounts<T extends { isActive?: boolean }>(rows: T[] | null | undefined): T[] {
+  return (rows || []).filter((a) => a.isActive !== false);
 }
 
 /** Last list the server returned in this session (empty until the first successful fetch). */

@@ -37,6 +37,14 @@ export class BankAccountsController {
 
   @Roles('ADMIN', 'MANAGER')
   @RequirePermissions('MANAGE_SETTINGS')
+  @Patch(':id/reactivate')
+  reactivate(@Param('id') id: string) {
+    return this.accountsService.reactivate(id);
+  }
+
+  /** never used -> deleted; used -> "เลิกใช้" (kept for history). Returns { deleted, retired }. */
+  @Roles('ADMIN', 'MANAGER')
+  @RequirePermissions('MANAGE_SETTINGS')
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.accountsService.remove(id);

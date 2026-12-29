@@ -384,7 +384,9 @@ export const api = {
     create: (data: BankAccountWriteRequest) => apiFetch<ApiBankAccount>('/bank-accounts', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: string, data: BankAccountWriteRequest) => apiFetch<ApiBankAccount>(`/bank-accounts/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     setDefault: (id: string) => apiFetch<ApiBankAccount>(`/bank-accounts/${id}/set-default`, { method: 'PATCH' }),
-    delete: (id: string) => apiFetch<ApiBankAccount>(`/bank-accounts/${id}`, { method: 'DELETE' }),
+    /** never used -> deleted; used -> "เลิกใช้" (docs/bank-account-delete.md) */
+    delete: (id: string) => apiFetch<{ id: string; deleted: boolean; retired: boolean }>(`/bank-accounts/${id}`, { method: 'DELETE' }),
+    reactivate: (id: string) => apiFetch<ApiBankAccount>(`/bank-accounts/${id}/reactivate`, { method: 'PATCH' }),
   },
 
   // 12. Settings & Reports

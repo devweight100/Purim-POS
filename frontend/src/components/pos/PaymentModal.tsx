@@ -28,7 +28,7 @@ import { printThermalReceiptDirect } from './ThermalReceiptView';
 import { cartToPickingSlip } from '@/lib/picking-slip';
 import { productUnitLookup, withBundleParts } from '@/lib/pos/picking';
 import { getReceiptOptions } from '@/lib/receipt-options';
-import { loadBankAccounts, BankAccount } from '@/lib/bank-account-storage';
+import { activeBankAccounts, loadBankAccounts, BankAccount } from '@/lib/bank-account-storage';
 import { PromptPayQr } from '@/components/common/PromptPayQr';
 import { promptPayOf } from '@/lib/promptpay-qr';
 import { qrPaymentAmount, toDisplayPayment, usePaymentDisplay } from '@/lib/customer-display/payment-display-store';
@@ -756,7 +756,7 @@ export function PaymentModal({
   const editOrderChanged = useHasChanged(orderToEditPayment);
   if ((startKeyChanged || editOrderChanged) && open && !emptyCart) {
     setPendingReceipt(false);
-    const accs = loadBankAccounts();
+    const accs = activeBankAccounts(loadBankAccounts());
     setBankAccounts(accs);
     setSelectedBank(accs.length === 1 ? accs[0] : null); // several accounts: the cashier picks the one that received it
 
@@ -788,7 +788,8 @@ export function PaymentModal({
       onOpenChangeRef.current(false);
       return;
     }
-    void api.bankAccounts.getAll().then(accs => {
+    void api.bankAccounts.getAll().then(all => {
+      const accs = activeBankAccounts(all);
       setBankAccounts(accs);
       // one account: preselected; several: the cashier must pick the one that received the money (keeps a pick made
       // before the refresh when that account still exists)

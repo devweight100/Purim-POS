@@ -1002,6 +1002,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - `holdBill` on a cart with `onlineOrderId` now PATCHes the order (cart prices, packs, discounts, picks, line notes
   kept) and adds no local held bill. A refused save keeps the local held bill as before.
 
+## 2026-12-29 Delete a shop bank account; "เลิกใช้" when it has history (docs/bank-account-delete.md)
+
+- Owner: "ทำให้ลบ บัญชีธนาคารได้ด้วย เพราะมีบัญชีที่เลิกใช้ด้วย".
+- Never used: deleted. Used: "เลิกใช้" (its ledger account closed; balance must be 0; default moves). Old bills and
+  reports keep its name. Payment screens and the LINE shop QR no longer offer it. "กลับมาใช้" turns it back on.
+- No database change: the existing `money_accounts.is_active` flag is used.
+
 ## 2026-12-29 Cancel a received PO (docs/po-cancel-received.md)
 
 - Owner: "ทำยกเลิก PO ด้วย". A received PO can now be cancelled.

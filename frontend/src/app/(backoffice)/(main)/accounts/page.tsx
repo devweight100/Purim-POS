@@ -12,7 +12,7 @@ import {
   Dialog, DialogContent, DialogHeader,
   DialogTitle, DialogFooter
 } from '@/components/ui/dialog';
-import { Building2, Plus, QrCode, Edit, Star, Upload, ImagePlus, Trash2 } from 'lucide-react';
+import { Building2, Plus, QrCode, Edit, Star, Upload, ImagePlus, Trash2, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { PromptPayQr } from '@/components/common/PromptPayQr';
 import { promptPayOf } from '@/lib/promptpay-qr';
@@ -235,24 +235,32 @@ export default function AccountsPage() {
     }
   };
 
+  // "ลบบัญชี" (owner 2026-12-29, docs/bank-account-delete.md): never used -> deleted; used -> "เลิกใช้" (kept so
+  // old bills / shifts / statements still name it; no longer offered for payments). The server moves the default.
   const handleDelete = async (id: string) => {
-    if (accounts.length <= 1) {
-      toast.error('ต้องมีบัญชีการเงินอย่างน้อย 1 บัญชี');
-      return;
-    }
-    // deleting used to happen on one click, with no question
     const target = accounts.find(a => a.id === id);
-    if (!(await askConfirm({ title: `ต้องการลบบัญชี "${target?.bankName || ''} ${target?.accountNumber || ''}" ใช่หรือไม่?`, confirmLabel: 'ลบบัญชี', danger: true }))) return;
+    const label = `${target?.bankName || ''} ${target?.accountNumber || ''}`.trim();
+    if (!(await askConfirm({
+      title: `ต้องการลบบัญชี "${label}" ใช่หรือไม่?`,
+      description: 'ถ้าบัญชีนี้เคยรับหรือจ่ายเงินแล้ว ระบบจะ "เลิกใช้" แทนการลบ: ไม่แสดงให้เลือกตอนรับเงินอีก แต่บิลและรายงานเก่ายังแสดงชื่อบัญชีนี้ (ยอดคงเหลือในระบบต้องเป็น 0)',
+      confirmLabel: 'ลบบัญชี',
+      danger: true,
+    }))) return;
     try {
-      const deleting = accounts.find(a => a.id === id);
-      await api.bankAccounts.delete(id);
-      if (deleting?.isDefault) {
-        const next = accounts.find(a => a.id !== id);
-        if (next) await api.bankAccounts.setDefault(next.id);
-      }
-      toast.success('ลบบัญชีการเงินเรียบร้อย');
+      const res = await api.bankAccounts.delete(id);
+      toast.success(res?.retired ? `เลิกใช้บัญชี ${label} แล้ว (เก็บไว้ในประวัติ)` : `ลบบัญชี ${label} แล้ว`);
     } catch (err) {
       toast.error(errorMessage(err, 'ลบบัญชีการเงินไม่สำเร็จ'));
+    }
+    await reload();
+  };
+
+  const handleReactivate = async (id: string) => {
+    try {
+      await api.bankAccounts.reactivate(id);
+      toast.success('กลับมาใช้บัญชีนี้แล้ว');
+    } catch (err) {
+      toast.error(errorMessage(err, 'เปิดใช้บัญชีไม่สำเร็จ'));
     }
     await reload();
   };
@@ -285,13 +293,20 @@ export default function AccountsPage() {
 
       {/* Account Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {accounts.map((acc) => (
+        {[...accounts.filter((a) => a.isActive !== false), ...accounts.filter((a) => a.isActive === false)].map((acc) => (
           <div 
             key={acc.id}
+            data-testid="account-card"
+            data-retired={acc.isActive === false ? 'true' : undefined}
             className={`bg-white border-2 rounded-2xl p-5 shadow-sm transition-all flex flex-col justify-between relative ${
               acc.isDefault ? "border-sky-500 ring-2 ring-sky-500/10" : "border-slate-200 hover:border-slate-300"
-            }`}
+            } ${acc.isActive === false ? 'opacity-70 bg-slate-50' : ''}`}
           >
+            {acc.isActive === false && (
+              <Badge data-testid="account-retired" className="absolute -top-3 right-4 bg-slate-500 text-white font-bold px-3 py-0.5 shadow-sm">
+                เลิกใช้แล้ว
+              </Badge>
+            )}
             {acc.isDefault && (
               <Badge className="absolute -top-3 right-4 bg-sky-500 text-white font-bold px-3 py-0.5 shadow-sm">
                 ★ บัญชีหลัก
@@ -332,7 +347,17 @@ export default function AccountsPage() {
             </div>
 
             <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
-              {!acc.isDefault && (
+              {acc.isActive === false ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="account-reactivate"
+                  className="border-slate-300 text-slate-600 hover:bg-sky-50 hover:text-sky-600"
+                  onClick={() => handleReactivate(acc.id)}
+                >
+                  <RotateCcw className="w-3.5 h-3.5 mr-1" /> กลับมาใช้
+                </Button>
+              ) : !acc.isDefault ? (
                 <Button 
                   variant="outline" 
                   size="sm" 
@@ -341,14 +366,13 @@ export default function AccountsPage() {
                 >
                   <Star className="w-3.5 h-3.5 mr-1 text-amber-500" /> ตั้งเป็นบัญชีหลัก
                 </Button>
-              )}
-              {acc.isDefault && <div />}
+              ) : <div />}
               
               <div className="flex gap-btn">
                 <Button variant="ghost" size="icon" aria-label={`แก้ไขบัญชี ${acc.bankName}`} className="h-8 w-8 text-slate-500 hover:text-sky-600" onClick={() => handleOpenEdit(acc)}>
                   <Edit className="w-4 h-4" />
                 </Button>
-                <RowDeleteMenu label="ลบบัญชีนี้" onDelete={() => handleDelete(acc.id)} />
+                {acc.isActive !== false && <RowDeleteMenu label="ลบบัญชีนี้" onDelete={() => handleDelete(acc.id)} />}
               </div>
             </div>
           </div>

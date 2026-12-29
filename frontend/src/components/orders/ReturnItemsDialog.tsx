@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { toast } from 'sonner';
 import { RotateCcw } from 'lucide-react';
 import { addQty, formatQty, parseQty, qtyInputMode, qtyStep, subQty, useAllowDecimalQty } from '@/lib/qty';
+import { activeBankAccounts } from '@/lib/bank-account-storage';
 
 interface OrderItem { id: string; productId: string; quantity: number; baseQuantity?: number | null; unitName?: string | null; total: number | string; product?: { name: string; unit?: string | null } }
 interface OrderDetail {
@@ -18,7 +19,7 @@ interface OrderDetail {
   items: OrderItem[]; debt?: { remainingAmount: number | string } | null;
   returns?: { returnNumber: string; refundAmount: number | string; createdAt: string; items: { orderItemId: string; quantity: number }[] }[];
 }
-type BankRow = { id: string; bankName: string; accountNumber: string; isDefault?: boolean };
+type BankRow = { id: string; bankName: string; accountNumber: string; isDefault?: boolean; isActive?: boolean };
 type Method = 'CASH' | 'TRANSFER' | 'DEBT_REDUCTION';
 const newId = () => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `ret-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
 
@@ -48,7 +49,7 @@ export function ReturnItemsDialog({ orderId, onClose, onDone }: { orderId: strin
   useEffect(() => {
     if (!orderId) return;
     apiFetch(`/orders/${orderId}`).then(setOrder).catch((err: unknown) => toast.error((err as Error | undefined)?.message || 'โหลดบิลไม่สำเร็จ'));
-    api.bankAccounts.getAll().then((rows: BankRow[]) => { setBanks(rows || []); setBankAccountId(rows?.find((b) => b.isDefault)?.id || rows?.[0]?.id || ''); }).catch(() => setBanks([]));
+    api.bankAccounts.getAll().then((all: BankRow[]) => { const rows = activeBankAccounts(all); setBanks(rows || []); setBankAccountId(rows?.find((b) => b.isDefault)?.id || rows?.[0]?.id || ''); }).catch(() => setBanks([]));
   }, [orderId]);
 
   const returned = useMemo(() => {

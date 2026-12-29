@@ -660,7 +660,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   /** PromptPay of the default (else first) bank account with an ID, for an amount; null when none. */
   private async paymentFor(amount: number) {
     if (!isValidPromptPayAmount(amount)) return null;
-    const accs = await this.prisma.bankAccount.findMany({ where: { promptpayId: { not: null } }, orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }], take: 1 });
+    const accs = await this.prisma.bankAccount.findMany({ where: { promptpayId: { not: null }, OR: [{ moneyAccount: null }, { moneyAccount: { isActive: true } }] }, orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }], take: 1 });
     const a = accs[0];
     if (!a?.promptpayType || !a.promptpayId) return null;
     const n = normalizePromptPayId(a.promptpayType, a.promptpayId);

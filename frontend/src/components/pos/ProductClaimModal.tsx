@@ -13,7 +13,7 @@ import { useAuthStore } from '@/lib/store/auth-store';
 import { sellableProducts, useProductStore } from '@/lib/store/product-store';
 import { loadCustomers } from '@/lib/customer-service';
 import { usePosDataDemand } from '@/lib/pos-data-policy';
-import { BankAccount, loadBankAccounts } from '@/lib/bank-account-storage';
+import { activeBankAccounts, BankAccount, loadBankAccounts } from '@/lib/bank-account-storage';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -107,7 +107,7 @@ export function ProductClaimModal({
       setSelectedClaimUnit(null);
       setReplacementSearch('');
       setShowReplacementDropdown(false);
-      const accounts = loadBankAccounts();
+      const accounts = activeBankAccounts(loadBankAccounts());
       setBankAccounts(accounts);
       setRefundAccountId(accounts.find((account) => account.isDefault)?.id || accounts[0]?.id || '');
       // In backoffice mode, force resolution to either REPLACE_ITEM or SUPPLIER_RMA

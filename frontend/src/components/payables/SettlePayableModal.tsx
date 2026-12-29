@@ -23,7 +23,7 @@ import {
   getAvailableReturnNotesForSupplier
 } from '@/lib/supplier-return-service';
 import { SupplierReturnNote } from '@/lib/types';
-import { loadBankAccounts, BankAccount } from '@/lib/bank-account-storage';
+import { activeBankAccounts, loadBankAccounts, BankAccount } from '@/lib/bank-account-storage';
 
 interface SettlePayableModalProps {
   open: boolean;
@@ -74,7 +74,7 @@ export function SettlePayableModal({
       setSelectedNotesMap({});
       setBillDiscountStr('');
 
-      const accounts = loadBankAccounts();
+      const accounts = activeBankAccounts(loadBankAccounts());
       setBankAccounts(accounts);
       if (accounts.length > 0) {
         setSelectedBankId(accounts[0].id);

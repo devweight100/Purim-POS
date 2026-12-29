@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import * as ledger from '../finance/ledger';
 import { normalizePromptPayId, type PromptPayIdType } from '../../../shared/src/promptpay';
 import { bankLogoError, isThaiBankCode } from '../../../shared/src/thai-banks';
 
@@ -93,10 +94,16 @@ function rethrow(e: any): never {
 export class BankAccountsService {
   constructor(private prisma: PrismaService) {}
 
+  /**
+   * Every account, with `isActive` (false = "เลิกใช้": its ledger account is closed). Old bills / shifts still name a
+   * retired account, so it stays in the list; payment screens offer only active ones (docs/bank-account-delete.md).
+   */
   async getAll() {
-    return this.prisma.bankAccount.findMany({
+    const rows = await this.prisma.bankAccount.findMany({
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+      include: { moneyAccount: { select: { isActive: true } } },
     });
+    return rows.map(({ moneyAccount, ...b }) => ({ ...b, isActive: moneyAccount?.isActive !== false }));
   }
 
   async create(body: any) {
@@ -116,7 +123,9 @@ export class BankAccountsService {
     const data = cleanBankInput(body, true);
     try {
       return await this.prisma.$transaction(async (tx) => {
-        if (!(await tx.bankAccount.findUnique({ where: { id } }))) throw new NotFoundException('ไม่พบบัญชีธนาคารนี้');
+        const current = await tx.bankAccount.findUnique({ where: { id }, include: { moneyAccount: { select: { isActive: true } } } });
+        if (!current) throw new NotFoundException('ไม่พบบัญชีธนาคารนี้');
+        if (data.isDefault && current.moneyAccount?.isActive === false) throw new BadRequestException('บัญชีนี้เลิกใช้แล้ว กด "กลับมาใช้" ก่อนตั้งเป็นบัญชีหลัก');
         if (data.accountNumber && (await tx.bankAccount.findFirst({ where: { accountNumber: data.accountNumber, id: { not: id } } }))) {
           throw new ConflictException('เลขที่บัญชีนี้มีอยู่ในระบบแล้ว');
         }
@@ -131,7 +140,9 @@ export class BankAccountsService {
   async setDefault(id: string) {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        if (!(await tx.bankAccount.findUnique({ where: { id } }))) throw new NotFoundException('ไม่พบบัญชีธนาคารนี้');
+        const bank = await tx.bankAccount.findUnique({ where: { id }, include: { moneyAccount: { select: { isActive: true } } } });
+        if (!bank) throw new NotFoundException('ไม่พบบัญชีธนาคารนี้');
+        if (bank.moneyAccount?.isActive === false) throw new BadRequestException('บัญชีนี้เลิกใช้แล้ว กด "กลับมาใช้" ก่อนตั้งเป็นบัญชีหลัก');
         await tx.bankAccount.updateMany({ where: { id: { not: id } }, data: { isDefault: false } });
         return tx.bankAccount.update({ where: { id }, data: { isDefault: true } });
       });
@@ -141,8 +152,10 @@ export class BankAccountsService {
   }
 
   /**
-   * A bank account that already has money movements in the ledger cannot be deleted (the books
-   * would lose where that money is). Its ledger account is deactivated instead only when empty.
+   * "ลบบัญชี" (owner 2026-12-29, docs/bank-account-delete.md). Never used (no ledger row, expense, recurring rule,
+   * reconciliation, bill payment or return refund names it): deleted. Used: "เลิกใช้" instead, so old bills,
+   * shifts and statements keep its name: its ledger account is closed (balance must be 0, as for any closed
+   * account), it is no longer offered for payments, and the default moves to another active account.
    */
   async remove(id: string) {
     try {
@@ -150,11 +163,50 @@ export class BankAccountsService {
         const bank = await tx.bankAccount.findUnique({ where: { id }, include: { moneyAccount: { include: { _count: { select: { transactions: true, expenses: true, recurring: true, reconciliations: true } } } } } });
         if (!bank) throw new NotFoundException('ไม่พบบัญชีธนาคารนี้');
         const c = bank.moneyAccount?._count;
-        if (c && (c.transactions > 0 || c.expenses > 0 || c.recurring > 0 || c.reconciliations > 0)) {
-          throw new ConflictException('ลบบัญชีนี้ไม่ได้ เพราะมีรายการรับ-จ่ายเงินผูกอยู่ (ยกเลิกการเป็นบัญชีหลักแทนได้)');
+        const [payments, refunds] = await Promise.all([
+          tx.payment.count({ where: { bankAccountId: id } }),
+          tx.orderReturn.count({ where: { bankAccountId: id } }),
+        ]);
+        const used = payments > 0 || refunds > 0 || !!(c && (c.transactions > 0 || c.expenses > 0 || c.recurring > 0 || c.reconciliations > 0));
+        const moveDefault = async () => {
+          if (!bank.isDefault) return;
+          const next = (await tx.bankAccount.findMany({ where: { id: { not: id } }, include: { moneyAccount: { select: { isActive: true } } }, orderBy: { createdAt: 'asc' } }))
+            .find((b) => b.moneyAccount?.isActive !== false);
+          await tx.bankAccount.update({ where: { id }, data: { isDefault: false } });
+          if (next) await tx.bankAccount.update({ where: { id: next.id }, data: { isDefault: true } });
+        };
+        if (!used) {
+          await moveDefault();
+          if (bank.moneyAccount) await tx.moneyAccount.delete({ where: { id: bank.moneyAccount.id } });
+          await tx.bankAccount.delete({ where: { id } });
+          return { id, deleted: true, retired: false };
         }
-        if (bank.moneyAccount) await tx.moneyAccount.delete({ where: { id: bank.moneyAccount.id } });
-        return tx.bankAccount.delete({ where: { id } });
+        if (bank.moneyAccount) {
+          if (!bank.moneyAccount.isActive) return { id, deleted: false, retired: true };
+          const bal = await ledger.balanceOf(tx, bank.moneyAccount.id);
+          if (Math.abs(bal) >= 0.01) {
+            throw new BadRequestException(`เลิกใช้บัญชีนี้ไม่ได้ ยังมียอดคงเหลือในระบบ ฿${bal.toFixed(2)} — ย้ายเงินออก หรือปรับยอดให้ตรงจริงที่หน้าบัญชีการเงินก่อน`);
+          }
+          await tx.moneyAccount.update({ where: { id: bank.moneyAccount.id }, data: { isActive: false } });
+        } else {
+          await tx.moneyAccount.create({ data: { name: `${bank.bankName} ${bank.accountNumber}`, type: 'BANK', bankAccountId: id, sortOrder: 20, isActive: false } });
+        }
+        await moveDefault();
+        return { id, deleted: false, retired: true };
+      });
+    } catch (e) {
+      rethrow(e);
+    }
+  }
+
+  /** "กลับมาใช้": a retired account is offered for payments again. */
+  async reactivate(id: string) {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const bank = await tx.bankAccount.findUnique({ where: { id }, include: { moneyAccount: true } });
+        if (!bank) throw new NotFoundException('ไม่พบบัญชีธนาคารนี้');
+        if (bank.moneyAccount && !bank.moneyAccount.isActive) await tx.moneyAccount.update({ where: { id: bank.moneyAccount.id }, data: { isActive: true } });
+        return { ...bank, moneyAccount: undefined, isActive: true };
       });
     } catch (e) {
       rethrow(e);

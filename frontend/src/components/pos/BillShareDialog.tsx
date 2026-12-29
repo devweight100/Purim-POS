@@ -5,7 +5,7 @@ import { Banknote, Copy, Landmark, MessageCircle } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { BankLogo } from '@/components/common/BankLogo';
-import { fetchBankAccountsFromBackend, loadBankAccounts, type BankAccount } from '@/lib/bank-account-storage';
+import { activeBankAccounts, fetchBankAccountsFromBackend, loadBankAccounts, type BankAccount } from '@/lib/bank-account-storage';
 import { closeBillShare, runBillShare, useBillShare } from '@/lib/pos/bill-image-actions';
 import { billQrKind, type BillQrKind } from '@shared/bill-share';
 import type { BillImagePayment } from './BillImageCard';
@@ -49,7 +49,7 @@ export function BillShareDialog() {
 
 function BillPaymentDialog() {
   const ctx = useBillShare((s) => s.ctx);
-  const [accounts, setAccounts] = useState<BankAccount[]>(() => loadBankAccounts());
+  const [accounts, setAccounts] = useState<BankAccount[]>(() => activeBankAccounts(loadBankAccounts()));
   const [method, setMethod] = useState<Method>('TRANSFER');
   const [bankId, setBankId] = useState<string | null>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -60,7 +60,7 @@ function BillPaymentDialog() {
   if (ctx !== seen) {
     setSeen(ctx);
     if (ctx) {
-      const now = loadBankAccounts();
+      const now = activeBankAccounts(loadBankAccounts());
       const last = lastChoice();
       setAccounts(now);
       setBankId(pickAccount(now, last.bankAccountId));
@@ -72,8 +72,9 @@ function BillPaymentDialog() {
     if (!ctx) return;
     let live = true;
     fetchBankAccountsFromBackend()
-      .then((list) => {
+      .then((all) => {
         if (!live) return;
+        const list = activeBankAccounts(all);
         setAccounts(list);
         setBankId((cur) => (cur && list.some((b) => b.id === cur) ? cur : pickAccount(list, lastChoice().bankAccountId)));
       })

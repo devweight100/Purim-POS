@@ -26,6 +26,7 @@ import { toast } from 'sonner';
 import { newOperationId } from '@/lib/order-sync-service';
 import { kickCashDrawer, getCashDrawerConfig } from '@/lib/cash-drawer-service';
 import { padField } from '@/lib/keyboard/pad-field';
+import { activeBankAccounts } from '@/lib/bank-account-storage';
 
 interface CashDrawerModalProps {
   open: boolean;
@@ -73,8 +74,9 @@ export function CashDrawerModal({
         })
         .catch(() => setExpenseCategories([]));
       api.bankAccounts.getAll()
-        .then((rows: { id: string; bankName: string; accountNumber: string; isDefault?: boolean }[]) => {
-          setBanks(rows || []);
+        .then((all: { id: string; bankName: string; accountNumber: string; isDefault?: boolean; isActive?: boolean }[]) => {
+          const rows = activeBankAccounts(all);
+          setBanks(rows);
           setBankAccountId((cur) => cur || rows?.find((b) => b.isDefault)?.id || rows?.[0]?.id || '');
         })
         .catch(() => setBanks([]));

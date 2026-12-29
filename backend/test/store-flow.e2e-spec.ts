@@ -3819,6 +3819,39 @@ d('store flow (e2e)', () => {
     });
   });
 
+  describe('bank account delete (docs/bank-account-delete.md)', () => {
+    it('never used = deleted; used = "เลิกใช้" (kept, not default, balance must be 0); กลับมาใช้; cashier 403', async () => {
+      const banks = async () => (await api('get', '/bank-accounts', A).expect(200)).body as any[];
+      const originalDefault = (await banks()).find((b) => b.isDefault);
+      const unused = (await api('post', '/bank-accounts', A, { bankName: 'กรุงไทย', accountName: 'ร้าน E2E ลบ', accountNumber: '555-0-00001-1' }).expect(201)).body;
+      expect((await banks()).find((b) => b.id === unused.id).isActive).toBe(true);
+      await api('delete', `/bank-accounts/${unused.id}`, C).expect(403);
+      expect((await api('delete', `/bank-accounts/${unused.id}`, A).expect(200)).body).toMatchObject({ deleted: true, retired: false });
+      expect((await banks()).some((b) => b.id === unused.id)).toBe(false);
+
+      const used = (await api('post', '/bank-accounts', A, { bankName: 'ออมสิน', accountName: 'ร้าน E2E เลิกใช้', accountNumber: '555-0-00002-2', isDefault: true }).expect(201)).body;
+      const money = ((await api('get', '/finance/accounts', A).expect(200)).body as any[]).find((a) => a.bankAccountId === used.id);
+      await api('post', `/finance/accounts/${money.id}/opening`, A, { clientId: randomUUID(), amount: 500 }).expect(201);
+      // money still in it: refused, nothing changes
+      expect((await api('delete', `/bank-accounts/${used.id}`, A).expect(400)).body.message).toContain('ยอดคงเหลือ');
+      expect((await banks()).find((b) => b.id === used.id)).toMatchObject({ isActive: true, isDefault: true });
+      await api('post', `/finance/accounts/${money.id}/adjust`, A, { clientId: randomUUID(), actualBalance: 0, reason: 'ปิดบัญชีที่ธนาคารแล้ว' }).expect(201);
+      expect((await api('delete', `/bank-accounts/${used.id}`, A).expect(200)).body).toMatchObject({ deleted: false, retired: true });
+      const after = await banks();
+      expect(after.find((b) => b.id === used.id)).toMatchObject({ isActive: false, isDefault: false }); // kept for old records
+      expect(after.filter((b) => b.isDefault && b.isActive)).toHaveLength(1); // the default moved to an active account
+      expect(((await api('get', '/finance/accounts', A)).body as any[]).find((a) => a.id === money.id).isActive).toBe(false);
+      expect((await api('patch', `/bank-accounts/${used.id}/set-default`, A).expect(400)).body.message).toContain('เลิกใช้');
+      expect((await api('delete', `/bank-accounts/${used.id}`, A).expect(200)).body.retired).toBe(true); // again: no change
+      await api('patch', `/bank-accounts/${used.id}/reactivate`, C).expect(403);
+      expect((await api('patch', `/bank-accounts/${used.id}/reactivate`, A).expect(200)).body.isActive).toBe(true);
+      expect((await banks()).find((b) => b.id === used.id).isActive).toBe(true);
+      // leave it retired, the original default back
+      await api('delete', `/bank-accounts/${used.id}`, A).expect(200);
+      if (originalDefault) await api('patch', `/bank-accounts/${originalDefault.id}/set-default`, A).expect(200);
+    });
+  });
+
   describe('bank account PromptPay ID (QR with the amount locked)', () => {
     it('stores a validated ID, rejects bad ones, clears it, cashier cannot set it', async () => {
       const created = (await api('post', '/bank-accounts', A, { bankName: 'พร้อมเพย์ (PromptPay)', accountName: 'ร้าน E2E', accountNumber: '999-0-00001-1', promptpayType: 'MOBILE', promptpayId: '081-234-5678' }).expect(201)).body;

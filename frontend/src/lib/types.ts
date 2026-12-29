@@ -1508,6 +1508,8 @@ export interface ApiBankAccount {
   logoUrl?: string | null;
   color?: string | null;
   isDefault?: boolean;
+  /** false = "เลิกใช้" (kept for old bills; not offered for payments; docs/bank-account-delete.md) */
+  isActive?: boolean;
 }
 
 export interface BankAccountWriteRequest {
