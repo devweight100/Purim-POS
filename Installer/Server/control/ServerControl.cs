@@ -314,7 +314,9 @@ namespace PurimPos
                 int pid;
                 if (!int.TryParse(pidText, out pid)) return false;
                 var p = Process.GetProcessById(pid);
-                return !p.HasExited;
+                // a stale pid file names a number Windows gives to other programs: only node.exe is the launcher
+                // (docs/server-update-restart.md)
+                return !p.HasExited && string.Equals(p.ProcessName, "node", StringComparison.OrdinalIgnoreCase);
             }
             catch { return false; }
         }

@@ -73,13 +73,34 @@ function pidAlive(pid) {
   }
 }
 
+/**
+ * Whether a PID is a node.exe. A pid file left behind (a forced stop, a crash, a power cut) names a number Windows
+ * soon gives to another program; trusting it alone made a start after an update think the server was already
+ * running and do nothing (owner 2026-12-29, docs/server-update-restart.md).
+ */
+function isNodeProcess(pid) {
+  if (!isWin) return true;
+  try {
+    const out = spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true }).stdout || '';
+    return /^"node(\.exe)?"/i.test(out.trim());
+  } catch {
+    return true; // cannot tell: keep the old behaviour
+  }
+}
+
 function readPid() {
   try {
     const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
-    return pid && pidAlive(pid) ? pid : null;
+    return pid && pidAlive(pid) && isNodeProcess(pid) ? pid : null;
   } catch {
     return null;
   }
+}
+
+function removePidFile() {
+  try {
+    fs.unlinkSync(pidFile);
+  } catch {}
 }
 
 function killTree(pid) {
@@ -236,6 +257,8 @@ async function main() {
     }
     freePort(FRONT_PORT);
     freePort(BACK_PORT);
+    // taskkill /F skips the launcher's exit handler: the pid file would stay and name a reused PID later
+    removePidFile();
     say('✅ หยุดเซิร์ฟเวอร์แล้ว (ฐานข้อมูลยังทำงานต่อเพื่อความปลอดภัยของข้อมูล)');
     return;
   }
@@ -251,6 +274,7 @@ async function main() {
     say(`เซิร์ฟเวอร์ทำงานอยู่แล้ว (PID ${running})`);
     return;
   }
+  removePidFile(); // stale (its process is gone or is not node)
 
   // dist/backend/src/main.js since the backend also compiles ../shared; dist/src/main.js before that
   const backendMain = [path.join('dist', 'backend', 'src', 'main.js'), path.join('dist', 'src', 'main.js')]

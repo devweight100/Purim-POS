@@ -1002,6 +1002,14 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - `holdBill` on a cart with `onlineOrderId` now PATCHes the order (cart prices, packs, discounts, picks, line notes
   kept) and adds no local held bill. A refused save keeps the local held bill as before.
 
+## 2026-12-29 Server did not start after the v1.5.44 update: stale pid file (docs/server-update-restart.md)
+
+- Not caused by v1.5.44 (no change in the update path). `purim-server.js --stop` kills by force and left
+  `logs\purim-server.pid`. During the build Windows reused that PID, so the control panel thought the server was
+  running and did not start it.
+- Fix: `--stop` and install step 5 delete the pid file. The launcher and the control panel trust it only for a
+  node.exe. The install ends with a second start if the server does not answer.
+
 ## 2026-12-29 Delete a shop bank account; "เลิกใช้" when it has history (docs/bank-account-delete.md)
 
 - Owner: "ทำให้ลบ บัญชีธนาคารได้ด้วย เพราะมีบัญชีที่เลิกใช้ด้วย".

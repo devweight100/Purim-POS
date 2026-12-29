@@ -249,6 +249,9 @@ Step '5/8' 'หยุดเซิร์ฟเวอร์ที่ทำงา�
 # the control panel holds its exe open: close it so it can be replaced (it is started again at the end)
 Get-Process -Name 'Purim POS Server' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 & $NodeExe (Join-Path $SetupDir 'purim-server.js') --stop
+# a launcher stopped by force leaves its pid file; the number is reused by other programs during the build and the
+# start at the end would think the server is running (docs/server-update-restart.md)
+Remove-Item -LiteralPath (Join-Path $LogDir 'purim-server.pid') -Force -ErrorAction SilentlyContinue
 $ControlExe = Join-Path $InstallDir 'Purim POS Server.exe'
 $ControlSrc = Join-Path $InstallDir 'Installer\Server\control\Purim POS Server.exe'
 if (Test-Path $ControlSrc) {
@@ -353,6 +356,16 @@ if (-not $NoStart) {
   for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Seconds 2
     try { $r = Invoke-WebRequest 'http://127.0.0.1:3000/login' -UseBasicParsing -TimeoutSec 3; if ($r.StatusCode -lt 500) { $up = $true; break } } catch {}
+  }
+  if (-not $up) {
+    # second try straight through the launcher (the control panel may have found nothing to do)
+    Warn 'เซิร์ฟเวอร์ยังไม่ตอบ — ลองเปิดอีกครั้ง'
+    Remove-Item -LiteralPath (Join-Path $LogDir 'purim-server.pid') -Force -ErrorAction SilentlyContinue
+    Start-Process -FilePath $StartCmd -WorkingDirectory $SetupDir -WindowStyle Minimized
+    for ($i = 0; $i -lt 60; $i++) {
+      Start-Sleep -Seconds 2
+      try { $r = Invoke-WebRequest 'http://127.0.0.1:3000/login' -UseBasicParsing -TimeoutSec 3; if ($r.StatusCode -lt 500) { $up = $true; break } } catch {}
+    }
   }
   if ($up) { Ok 'เซิร์ฟเวอร์ทำงานแล้ว' } else { Warn 'เซิร์ฟเวอร์ยังไม่ตอบ — ดู logs\backend.log / logs\frontend.log' }
 }
