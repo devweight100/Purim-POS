@@ -169,8 +169,9 @@ export function OrdersTable({
                     <TableCell className="text-center">
                       <div className="inline-flex flex-wrap items-center justify-center gap-1">
                         {isVoid ? (
+                          // short label: "ยกเลิกแล้ว" made the table 11 px too wide at 1366x768 (docs/po-revert-copy.md)
                           <StatusChip tone="danger" className="line-through">
-                            ยกเลิกแล้ว
+                            ยกเลิก
                           </StatusChip>
                         ) : isCredit ? (
                           isCreditFullySettled ? (

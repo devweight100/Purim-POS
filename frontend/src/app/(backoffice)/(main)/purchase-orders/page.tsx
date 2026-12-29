@@ -630,7 +630,6 @@ export default function PurchaseOrdersPage() {
         handleViewDetail={handleViewDetail}
         openEditDialog={openEditDialog}
         openCopyDialog={openCopyDialog}
-        revertToDraft={revertToDraft}
         openIssueConfirmDialog={openIssueConfirmDialog}
         openReceiveDialog={openReceiveDialog}
         openStatusChangeDialog={openStatusChangeDialog}

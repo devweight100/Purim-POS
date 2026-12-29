@@ -29,8 +29,6 @@ interface Props {
   openEditDialog: PoAction;
   /** "คัดลอกเป็นใบใหม่" (docs/po-revert-copy.md) */
   openCopyDialog: PoAction;
-  /** "ย้อนเป็นร่าง": issued, nothing received / paid */
-  revertToDraft: PoAction;
   openIssueConfirmDialog: PoAction;
   openReceiveDialog: PoAction;
   openStatusChangeDialog: PoAction;
@@ -40,7 +38,7 @@ interface Props {
 /** Status tabs + table of purchase orders. */
 export function PoListTable({
   statusCounts, page, setPage, total, pageSize, filteredPOs, loading, loadError, setStatusFilter, fetchPOs, handleViewDetail,
-  openEditDialog, openCopyDialog, revertToDraft, openIssueConfirmDialog, openReceiveDialog, openStatusChangeDialog, openCancelDialog,
+  openEditDialog, openCopyDialog, openIssueConfirmDialog, openReceiveDialog, openStatusChangeDialog, openCancelDialog,
 }: Props) {
   const poNav = useRowNav(filteredPOs.length, (i) => handleViewDetail(filteredPOs[i].id));
   return (

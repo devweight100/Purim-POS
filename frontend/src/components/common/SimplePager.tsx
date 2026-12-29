@@ -28,7 +28,7 @@ export function SimplePager({
         แสดง <span className="font-bold text-slate-800">{from.toLocaleString()}-{to.toLocaleString()}</span> จากทั้งหมด{' '}
         <span className="font-bold text-slate-800">{total.toLocaleString()}</span> {unit}
       </div>
-      <div className="flex items-center gap-0.5">
+      <div className="flex items-center gap-2">
         <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPage(1)} className="h-7.5 w-7.5 p-0 rounded-md" title="หน้าแรก">
           <ChevronsLeft className="w-3.5 h-3.5" />
         </Button>

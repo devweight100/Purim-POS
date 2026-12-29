@@ -58,6 +58,15 @@ Any PO (draft, issued, received, cancelled) can be copied (`po-copy-new` in the 
   บริษัท" (supplier return / credit note), as before.
 - To redo such a PO, copy it.
 
+## Layout fixes found by the new tests
+
+The new tests leave a cancelled bill and a payable PO in the data before the table-layout check (Playwright 21).
+That check showed two existing layout faults:
+
+- **หลังบ้าน บิลขาย:** the chip "ยกเลิกแล้ว" made the table 11 px too wide at 1366×768. It now reads "ยกเลิก".
+- **SimplePager** (page buttons under the payables and other lists): the buttons were 2 px apart. They now use the
+  standard gap (`gap-2`).
+
 ## Tests
 
 - **Backend e2e (store-flow):** issue → lines locked → revert with reason → edit (60) → issue again → part receipt →
