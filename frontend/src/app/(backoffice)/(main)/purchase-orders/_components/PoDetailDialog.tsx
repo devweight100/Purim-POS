@@ -236,7 +236,7 @@ export function PoDetailDialog({
                 </Button>
               )}
               {currentPo?.status !== 'CANCELLED' && (
-                <Button variant="outline" className="border-rose-300 text-rose-600 hover:bg-rose-50" onClick={() => { setIsDetailOpen(false); openCancelDialog(currentPo!); }}>
+                <Button variant="outline" data-testid="po-cancel" className="border-rose-300 text-rose-600 hover:bg-rose-50" onClick={() => { setIsDetailOpen(false); openCancelDialog(currentPo!); }}>
                   <Ban className="w-4 h-4 mr-2" /> ยกเลิกใบสั่งซื้อ
                 </Button>
               )}

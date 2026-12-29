@@ -256,10 +256,7 @@ export default function PurchaseOrdersPage() {
 
   const openCancelDialog = (po: PurchaseOrder, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    if (po.status === 'COMPLETED') {
-      toast.error("ไม่สามารถยกเลิกใบสั่งซื้อที่รับสินค้าครบแล้วได้");
-      return;
-    }
+    // a received PO can be cancelled too: its stock goes out, it leaves the payables (docs/po-cancel-received.md)
     if (po.status === 'CANCELLED') {
       toast.info("ใบสั่งซื้อนี้ถูกยกเลิกไปแล้ว");
       return;
@@ -279,8 +276,8 @@ export default function PurchaseOrdersPage() {
         method: 'POST',
         body: JSON.stringify({ reason: finalReason }),
       });
-    } catch {
-      toast.error("ยกเลิกใบสั่งซื้อไม่สำเร็จ");
+    } catch (error) {
+      toast.error(`ยกเลิกใบสั่งซื้อไม่สำเร็จ: ${(error as Error | undefined)?.message || 'เชื่อมต่อฐานข้อมูลไม่ได้'}`);
       return;
     }
 
@@ -365,7 +362,7 @@ export default function PurchaseOrdersPage() {
           body: JSON.stringify({ reason: statusChangeNote.trim() || 'เปลี่ยนสถานะเป็นยกเลิก' }),
         });
       } else {
-        toast.error('เปลี่ยนสถานะนี้ไม่ได้: รับสินค้าใช้ปุ่ม "รับสินค้า (GRN)" ส่วนสินค้าที่รับแล้วต้องทำเอกสารส่งคืนบริษัท');
+        toast.error('เปลี่ยนสถานะนี้ไม่ได้: รับสินค้าใช้ปุ่ม "รับสินค้า (GRN)"');
         return;
       }
     } catch (error) {

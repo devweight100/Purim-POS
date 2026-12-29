@@ -1002,6 +1002,12 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 - `holdBill` on a cart with `onlineOrderId` now PATCHes the order (cart prices, packs, discounts, picks, line notes
   kept) and adds no local held bill. A refused save keeps the local held bill as before.
 
+## 2026-12-29 Cancel a received PO (docs/po-cancel-received.md)
+
+- Owner: "ทำยกเลิก PO ด้วย". A received PO can now be cancelled.
+- Its received stock goes out (its own batches first, then FIFO, with a stock-card line), and it leaves the payables.
+- Refused when the PO was paid (roll the payment back first) or when its goods were sold (use the supplier return).
+
 ## 2026-12-29 Online orders: member level applied when the member is known later (docs/online-order-member-level.md)
 
 - Owner: member levels did not work for online orders, nor when the bill was opened at the POS.

@@ -121,12 +121,12 @@ export function PoStatusChangeDialog({
                 {
                   value: 'CANCELLED',
                   label: 'ยกเลิก',
-                  desc: 'ยกเลิกใบสั่งซื้อนี้ ไม่สามารถรับของเข้าคลังได้',
+                  desc: 'ยกเลิกใบสั่งซื้อนี้ ถ้ารับของแล้ว ระบบตัดสต็อกที่รับเข้าออกและลบยอดหนี้',
                   color: 'text-rose-700',
                 },
               ]
                 // Only transitions the backend supports: DRAFT -> ISSUED, issued -> DRAFT (nothing received / paid;
-                // docs/po-revert-copy.md), and cancel (nothing received / paid)
+                // docs/po-revert-copy.md), and cancel (received too: docs/po-cancel-received.md)
                 .filter((st) => st.value === targetStatusChangePo?.status || st.value === 'CANCELLED' || (st.value === 'ISSUED' && targetStatusChangePo?.status === 'DRAFT')
                   || (st.value === 'DRAFT' && ['ISSUED', 'ORDERED', 'PENDING'].includes(targetStatusChangePo?.status || '')))
                 .map((st) => (
@@ -222,6 +222,14 @@ export function PoCancelDialog({
             </div>
             <p>เมื่อยกเลิกแล้ว สถานะเอกสารจะเปลี่ยนเป็น <b>ยกเลิก</b> และไม่สามารถนำไปรับสินค้าเข้าคลังได้อีก</p>
           </div>
+          {targetCancelPo && (['PARTIALLY_RECEIVED', 'RECEIVED', 'COMPLETED'].includes(targetCancelPo.status)
+            || (targetCancelPo.items || []).some((i) => Number(i.receivedQty) > 0)) && (
+            <div data-testid="po-cancel-received-warning" className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 text-xs text-amber-900 space-y-1">
+              <div className="font-bold">ใบนี้รับสินค้าเข้าคลังแล้ว</div>
+              <p>ยกเลิกแล้ว ระบบจะ <b>ตัดสินค้าที่รับเข้าจากใบนี้ออกจากสต็อก</b> และ <b>ลบยอดหนี้ของใบนี้ออกจากหน้าเจ้าหนี้</b></p>
+              <p>ถ้าจ่ายเงินไปแล้ว ต้องย้อนการชำระเงินก่อน ถ้าสินค้าขายไปแล้วจนเหลือไม่พอ ให้ใช้ &quot;คืนสินค้าให้บริษัท&quot; แทน</p>
+            </div>
+          )}
 
           <div className="space-y-2">
             <label className="text-xs font-bold text-slate-700 block">ระบุเหตุผลการยกเลิก:</label>

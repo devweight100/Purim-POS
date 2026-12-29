@@ -54,8 +54,8 @@ Any PO (draft, issued, received, cancelled) can be copied (`po-copy-new` in the 
 
 ### Not changed
 
-- A received PO still cannot be cancelled while goods or payments are on it. Return the goods with "คืนสินค้าให้
-  บริษัท" (supplier return / credit note), as before.
+- A received PO can now be cancelled (owner 2026-12-29, docs/po-cancel-received.md). Its stock goes out and it
+  leaves the payables. It is refused while money is on it.
 - To redo such a PO, copy it.
 
 ## Layout fixes found by the new tests

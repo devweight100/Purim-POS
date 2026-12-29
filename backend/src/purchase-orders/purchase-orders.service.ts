@@ -337,28 +337,75 @@ export class PurchaseOrdersService {
     });
   }
 
-  async cancel(id: string, reason?: string) {
+  /**
+   * Cancel a PO. Nothing received: status only. Received (owner 2026-12-29, docs/po-cancel-received.md): the
+   * stock it brought in goes out again (its own batches first, then FIFO) and it leaves the payables (CANCELLED
+   * bills are not owed). Refused while money is on it (paid / an active voucher: roll the payment back first) or
+   * when the stock left is less than what it brought in (sold since: return to the supplier instead) - never clamps.
+   */
+  async cancel(id: string, reason?: string, userName = 'ผู้ใช้งาน') {
     return businessTransaction(this.prisma, async (tx) => {
     const po = await tx.purchaseOrder.findUnique({ where: { id }, include: { items: true } });
     if (!po) throw new NotFoundException('ไม่พบใบสั่งซื้อนี้');
-    if (po.status === POStatus.COMPLETED || po.items.some(item => qn(item.receivedQty) > 0) || Number(po.paidAmount) > 0) {
-      throw new BadRequestException('ไม่สามารถยกเลิกใบสั่งซื้อที่รับสินค้าหรือชำระเงินแล้วได้');
-    }
     if (po.status === POStatus.CANCELLED) {
       return po;
     }
+    const activeVouchers = await tx.paymentVoucherItem.count({ where: { purchaseOrderId: id, voucher: { status: 'ACTIVE' } } });
+    if (Number(po.paidAmount) > 0 || activeVouchers > 0 || po.paymentStatus !== PaymentStatus.UNPAID) {
+      throw new BadRequestException('ใบสั่งซื้อนี้มีการชำระเงินแล้ว ยกเลิกไม่ได้ — ย้อนสถานะการชำระเงินที่หน้าเจ้าหนี้ก่อน');
+    }
 
-    const cancelNote = reason?.trim() ? `ยกเลิก: ${reason.trim()}` : 'ยกเลิกโดยผู้ใช้งาน';
+    const cancelNote = reason?.trim() ? `ยกเลิก: ${reason.trim().slice(0, 200)}` : 'ยกเลิกโดยผู้ใช้งาน';
+    const received = po.items.some(item => qn(item.receivedQty) > 0);
+    const batches = await tx.stockBatch.findMany({ where: { purchaseOrderId: id } });
+    if (received || batches.length) {
+      // what this PO brought in, per stocked product (bundle parts were received as parts)
+      const need = new Map<string, number>();
+      for (const b of batches) need.set(b.productId, (need.get(b.productId) || 0) + toHund(b.quantityReceived));
+      const products = await tx.product.findMany({ where: { id: { in: [...need.keys()] } }, select: { id: true, sku: true, name: true, unit: true } });
+      const byId = new Map(products.map((p) => [p.id, p]));
+      for (const [productId, needH] of need) {
+        if (needH <= 0) continue;
+        const all = await tx.stockBatch.findMany({ where: { productId }, orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }] });
+        const previousStock = addQty(...all.map((b) => b.quantityRemaining));
+        const availableH = all.reduce((sum, b) => sum + Math.max(0, toHund(b.quantityRemaining)), 0);
+        const name = byId.get(productId)?.name || 'สินค้า';
+        if (availableH < needH) {
+          throw new BadRequestException(`สต็อก "${name}" เหลือ ${qn(availableH / 100)} น้อยกว่าที่รับเข้าจากใบนี้ ${qn(needH / 100)} (ขายไปแล้ว) — ยกเลิกไม่ได้ ให้ทำ "คืนสินค้าให้บริษัท" แทน`);
+        }
+        // this PO's own batches first, then the oldest
+        const order = [...all.filter((b) => b.purchaseOrderId === id), ...all.filter((b) => b.purchaseOrderId !== id)];
+        let left = needH;
+        for (const b of order) {
+          if (left <= 0) break;
+          const have = toHund(b.quantityRemaining);
+          if (have <= 0) continue;
+          const take = Math.min(have, left);
+          await tx.stockBatch.update({ where: { id: b.id }, data: { quantityRemaining: (have - take) / 100 } });
+          left -= take;
+        }
+        const qty = qn(needH / 100);
+        const p = byId.get(productId);
+        await tx.auditLog.create({
+          data: {
+            action: 'STOCK_ADJUST_SUB', entity: 'Product', entityId: productId,
+            details: {
+              productId, sku: p?.sku, productName: name, unitName: p?.unit || 'ชิ้น', type: 'ADJUST_SUB',
+              quantityChange: -qty, previousStock, currentStock: qn((toHund(previousStock) - needH) / 100),
+              referenceType: 'PO', referenceNo: po.poNumber, reason: `ยกเลิกใบสั่งซื้อ ${po.poNumber} (ตัดสต็อกที่รับเข้าออก)`, userName,
+            },
+          },
+        });
+      }
+      await tx.auditLog.create({
+        data: { action: 'PO_CANCEL_RECEIVED', entity: 'PurchaseOrder', entityId: id, details: { poNumber: po.poNumber, reason: reason?.trim() || null, products: need.size, totalAmount: Number(po.totalAmount), userName } },
+      });
+    }
     const notes = po.notes ? `${po.notes}\n${cancelNote}` : cancelNote;
-
-    return tx.purchaseOrder.update({
-      where: { id },
-      data: {
-        status: POStatus.CANCELLED,
-        notes,
-      },
-      include: { items: PO_ITEMS, supplier: true },
-    });
+    // conditional on the status we read: a receipt in between makes this change nothing
+    const n = await tx.purchaseOrder.updateMany({ where: { id, status: po.status }, data: { status: POStatus.CANCELLED, remainingPayable: 0, notes } });
+    if (!n.count) throw new BadRequestException('สถานะใบสั่งซื้อเพิ่งเปลี่ยน กรุณาลองใหม่');
+    return tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: { items: PO_ITEMS, supplier: true } });
     });
   }
 

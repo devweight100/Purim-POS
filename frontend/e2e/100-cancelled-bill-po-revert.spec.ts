@@ -72,3 +72,24 @@ test('PO: issued -> "ย้อนเป็นร่างเพื่อแก�
   const c = await api<{ items: { productId: string; quantity: number; unitCost: number }[] }>('GET', `/purchase-orders/${copy.id}`, A);
   expect(c.items.map((i) => [i.productId, Number(i.quantity), Number(i.unitCost)])).toEqual([[productId, 10, 50]]);
 });
+
+// owner 2026-12-29 "ทำยกเลิก PO ด้วย" (docs/po-cancel-received.md): a received PO can be cancelled
+test('PO: a received PO -> "ยกเลิกใบสั่งซื้อ" warns, takes its stock out again and leaves the payables', async ({ page }) => {
+  const sup = await api<{ id: string }>('POST', '/suppliers', A, { name: `ผู้จำหน่ายยกเลิกรับ ${TAG}`, creditTerms: 30 });
+  const po = await api<{ id: string; poNumber: string; items: { id: string }[] }>('POST', '/purchase-orders', A, { supplierId: sup.id, status: 'ISSUED', items: [{ productId, quantity: 4, unitCost: 50 }] });
+  const stockOf = async () => Number((await api<{ stock: number }>('GET', `/products/${productId}`, A)).stock);
+  const before = await stockOf();
+  await api('POST', `/purchase-orders/${po.id}/receive`, A, { clientReceiptId: randomUUID(), items: [{ purchaseOrderItemId: po.items[0].id, receivedQty: 4, unitCost: 50 }] });
+  expect(await stockOf()).toBe(before + 4);
+  await uiLogin(page, ADMIN.username, ADMIN.password, { start: 'stay' });
+  await page.goto('/purchase-orders');
+  await page.locator('tr', { hasText: po.poNumber }).first().click();
+  await page.getByTestId('po-cancel').click();
+  await expect(page.getByTestId('po-cancel-received-warning')).toContainText('ตัดสินค้าที่รับเข้าจากใบนี้ออกจากสต็อก');
+  await page.getByRole('button', { name: 'ยืนยันยกเลิกใบสั่งซื้อ' }).click();
+  await expect(page.getByText(`ยกเลิกใบสั่งซื้อ ${po.poNumber} เรียบร้อยแล้ว`)).toBeVisible();
+  expect((await api<{ status: string }>('GET', `/purchase-orders/${po.id}`, A)).status).toBe('CANCELLED');
+  expect(await stockOf()).toBe(before);
+  const bills = await api<{ data?: { poId: string }[] } | { poId: string }[]>('GET', `/payables/bills?supplierId=${sup.id}`, A);
+  expect((Array.isArray(bills) ? bills : bills.data || []).some((b) => b.poId === po.id)).toBe(false);
+});

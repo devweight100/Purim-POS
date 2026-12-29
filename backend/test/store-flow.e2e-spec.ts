@@ -1822,6 +1822,48 @@ d('store flow (e2e)', () => {
       // a seller without MANAGE_PURCHASES may not
       await api('post', `/purchase-orders/${po2.id}/revert`, C).expect(403);
     });
+
+    it('cancel a received PO: its stock goes out, it leaves the payables; paid or sold since = refused (docs/po-cancel-received.md)', async () => {
+      const sup = (await api('post', '/suppliers', A, { name: 'E2E Cancel Received Supplier', creditTerms: 30 })).body;
+      const prod = (await api('post', '/products', A, { name: 'E2E PO cancel item', basePrice: 20, priceLevel1: 20, costPrice: 5, unit: 'ชิ้น' }).expect(201)).body;
+      await api('post', '/inventory/adjust', A, { productId: prod.id, type: 'SET', amount: 3, reason: 'e2e po cancel' }).expect(201);
+      const stockOf = async () => Number((await api('get', `/products/${prod.id}`, A).expect(200)).body.stock);
+      const received = async (qty: number) => {
+        const po = (await api('post', '/purchase-orders', A, { supplierId: sup.id, status: 'ISSUED', items: [{ productId: prod.id, quantity: qty, unitCost: 5 }] }).expect(201)).body;
+        await api('post', `/purchase-orders/${po.id}/receive`, A, { clientReceiptId: randomUUID(), items: [{ purchaseOrderItemId: po.items[0].id, receivedQty: qty, unitCost: 5 }] }).expect(201);
+        return po;
+      };
+      const billOf = async (id: string) => {
+        const bills = (await api('get', `/payables/bills?supplierId=${sup.id}`, A)).body;
+        return (bills.data || bills).find((b: any) => b.poId === id);
+      };
+
+      const po = await received(5);
+      expect(await stockOf()).toBe(8);
+      expect(Number((await billOf(po.id)).remainingPayable)).toBe(25);
+      await api('post', `/purchase-orders/${po.id}/cancel`, C, { reason: 'x' }).expect(403); // a seller may not
+      const cancelled = (await api('post', `/purchase-orders/${po.id}/cancel`, A, { reason: 'รับผิดใบ' }).expect(201)).body;
+      expect(cancelled.status).toBe('CANCELLED');
+      expect(Number(cancelled.remainingPayable)).toBe(0);
+      expect(cancelled.notes).toContain('ยกเลิก: รับผิดใบ');
+      expect(await stockOf()).toBe(3);
+      expect(await billOf(po.id)).toBeUndefined();
+      await api('post', `/purchase-orders/${po.id}/cancel`, A).expect(201); // again: nothing changes
+      expect(await stockOf()).toBe(3);
+
+      // paid (even partly): roll the payment back first
+      const paid = await received(4);
+      await api('post', '/payables/settle-multiple', A, { clientVoucherId: randomUUID(), supplierId: sup.id, billsToSettle: [{ poId: paid.id, amountToPay: 10 }], paymentMethod: 'TRANSFER', moneyAccountId: state.bank.id }).expect(201);
+      expect((await api('post', `/purchase-orders/${paid.id}/cancel`, A).expect(400)).body.message).toContain('ชำระเงิน');
+      expect(await stockOf()).toBe(7);
+
+      // sold since: less stock left than it brought in -> refused, nothing changes
+      const sold = await received(6);
+      await api('post', '/inventory/adjust', A, { productId: prod.id, type: 'SET', amount: 2, reason: 'e2e sold' }).expect(201);
+      expect((await api('post', `/purchase-orders/${sold.id}/cancel`, A).expect(400)).body.message).toContain('คืนสินค้าให้บริษัท');
+      expect(await stockOf()).toBe(2);
+      expect((await api('get', `/purchase-orders/${sold.id}`, A)).body.status).toBe('COMPLETED');
+    });
   });
   describe('customer list: delta sync', () => {
     const sync = async (since?: string) =>

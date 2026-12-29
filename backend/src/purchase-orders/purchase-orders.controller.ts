@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { PurchaseOrdersService, withDocNames } from './purchase-orders.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -75,9 +75,10 @@ export class PurchaseOrdersController {
     return this.purchaseOrdersService.revertToDraft(id, data?.reason).then((po: any) => withDocNames(po));
   }
 
+  /** received too: its stock goes out, it leaves the payables (docs/po-cancel-received.md). Body { reason? } */
   @Post(':id/cancel')
-  cancel(@Param('id') id: string, @Body() data: { reason?: string }) {
-    return this.purchaseOrdersService.cancel(id, data?.reason).then((po: any) => withDocNames(po));
+  cancel(@Param('id') id: string, @Body() data: { reason?: string }, @Req() req: any) {
+    return this.purchaseOrdersService.cancel(id, data?.reason, req.user?.fullName || req.user?.username || 'ผู้ใช้งาน').then((po: any) => withDocNames(po));
   }
 
   @Post(':id/receive')
