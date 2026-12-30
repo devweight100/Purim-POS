@@ -27,7 +27,12 @@ export interface LinkContext {
  */
 export async function linkOnlineOrder(tx: Prisma.TransactionClient, onlineOrderId: string, posOrderId: string, ctx: LinkContext) {
   const oo = await tx.onlineOrder.findUnique({ where: { id: onlineOrderId } });
-  if (!oo) throw new BadRequestException('ไม่พบออเดอร์ออนไลน์');
+  // cancelled / gone: code ONLINE_ORDER_GONE lets the POS offer to sell the cart as a normal bill (owner 2026-12-30:
+  // a held copy of a cancelled order could not be paid at all; docs/pos-stale-build-and-online-hold.md)
+  if (!oo) throw new BadRequestException({ statusCode: 400, code: 'ONLINE_ORDER_GONE', message: 'ไม่พบออเดอร์ออนไลน์ (ถูกลบหรือยกเลิกไปแล้ว)' });
+  if (oo.status === 'CANCELLED' && !oo.posOrderId) {
+    throw new BadRequestException({ statusCode: 400, code: 'ONLINE_ORDER_GONE', message: `ออเดอร์ออนไลน์ ${oo.orderNo} ถูกยกเลิกไปแล้ว` });
+  }
   if (oo.posOrderId) throw new ConflictException(`ออเดอร์ออนไลน์ ${oo.orderNo} ชำระเงินไปแล้ว (บิลอื่น) — ล้างตะกร้านี้`);
   if (!PAYABLE.includes(oo.status)) throw new BadRequestException(`ออเดอร์ออนไลน์ ${oo.orderNo} ยังไม่ได้รับหรือถูกยกเลิกแล้ว`);
   if (oo.posTerminalId && ctx.terminalId && oo.posTerminalId !== ctx.terminalId) {

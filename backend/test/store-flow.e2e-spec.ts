@@ -3558,6 +3558,45 @@ d('store flow (e2e)', () => {
         }
       });
 
+      it('POS "พักบิล" saves to the order even when someone else picks it (this machine has the bill); a cancelled order = ONLINE_ORDER_GONE at checkout (docs/pos-stale-build-and-online-hold.md)', async () => {
+        const o = await place('pos-hold', 'DELIVERY');
+        // the picker (staff.two) claims it by accepting
+        await api('post', `/online-shop/orders/${o.id}/accept`, staff.two.token, { deliveryFee: 30 }).expect(201);
+        const here = 'e2e-hold-terminal';
+        await api('post', `/online-shop/orders/${o.id}/pos`, C, { terminalId: here }).expect(201);
+        const items = [{ productId: shop.p1.id, unitId: null, quantity: 3 }];
+        // the plain edit is the picker's (claim) ...
+        await api('patch', `/online-shop/orders/${o.id}`, C, { items, usePriceLevel: false }).expect(409);
+        // ... the hold from the machine that opened the bill is not
+        await api('post', `/online-shop/orders/${o.id}/pos-hold`, C, { terminalId: 'e2e-somewhere-else', items }).expect(409);
+        const held = (await api('post', `/online-shop/orders/${o.id}/pos-hold`, C, { terminalId: here, items, deliveryFee: 30 }).expect(201)).body;
+        expect(held.items.map((i: any) => Number(i.quantity))).toEqual([3]);
+        expect(held.claim).toMatchObject({ userId: staff.two.id }); // the picker keeps the claim
+        // without a terminal it is the normal edit (claim rules)
+        await api('post', `/online-shop/orders/${o.id}/pos-hold`, C, { items }).expect(409);
+
+        // cancelled while a copy waits at a POS: checkout says ONLINE_ORDER_GONE (the POS offers a normal bill)
+        const c = await place('pos-gone');
+        await api('post', `/online-shop/orders/${c.id}/accept`, C, {}).expect(201);
+        const pos = (await api('post', `/online-shop/orders/${c.id}/pos`, C, { terminalId: here }).expect(201)).body;
+        await api('post', `/online-shop/orders/${c.id}/reject`, C, { reason: 'ลูกค้ายกเลิก' }).expect(201); // C accepted it: C holds the claim
+        const db = new PrismaClient();
+        try {
+          let open = await db.shift.findFirst({ where: { status: 'OPEN', user: { username: 'cashier1' } } });
+          if (!open) open = (await api('post', '/shifts/open', C, { startingCash: 500, terminalId: here }).expect(201)).body.shift;
+          const gone = await api('post', '/orders/checkout', C, {
+            clientOrderId: randomUUID(), shiftId: open!.id, onlineOrderId: c.id,
+            items: pos.lines.map((l: any) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice, unitId: l.unitId, unitName: l.unitName, conversionFactor: l.factor })),
+            payments: [{ method: 'CASH', amount: pos.lines.reduce((t: number, l: any) => t + l.quantity * l.unitPrice, 0) }],
+          });
+          expect(gone.status).toBe(400);
+          expect(gone.body).toMatchObject({ code: 'ONLINE_ORDER_GONE' });
+          expect(gone.body.message).toContain('ยกเลิก');
+        } finally {
+          await db.$disconnect();
+        }
+      });
+
       describe('picking is for the picker, payment for every cashier (owner 2026-11-17)', () => {
         it('A claims and picks; B cannot edit / print / mark picked but CAN open the bill and pay; double checkout -> one bill', async () => {
           const A1 = staff.two;

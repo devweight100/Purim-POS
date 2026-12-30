@@ -738,6 +738,23 @@ export function PaymentModal({
       }
       approvalIdRef.current = null;
       if (!backendOrder && error instanceof ApiError && !isRetryableError(error)) operationId.current = null;
+      if (!backendOrder && error instanceof ApiError && error.data?.code === 'ONLINE_ORDER_GONE' && cart.onlineOrderId) {
+        // the online order was cancelled / deleted while this cart was held: sell it as a normal bill or stop
+        // (owner 2026-12-30; docs/pos-stale-build-and-online-hold.md)
+        const { askConfirm } = await import('@/lib/ask-dialog');
+        const sell = await askConfirm({
+          title: `${error.message} — ขายบิลนี้เป็นบิลปกติไหม?`,
+          description: 'บิลจะไม่ผูกกับออเดอร์ออนไลน์อีก (รายการ ราคา และลูกค้าในตะกร้าคงเดิม) ถ้าลูกค้าไม่ซื้อแล้ว กด "ยังไม่ขาย" แล้วล้างตะกร้า',
+          confirmLabel: 'ขายเป็นบิลปกติ',
+          cancelLabel: 'ยังไม่ขาย',
+        });
+        if (sell) {
+          useCartStore.setState({ onlineOrderId: null });
+          setPayError(null);
+          toast.success('ตัดการผูกออเดอร์ออนไลน์แล้ว — กดชำระเงินอีกครั้ง');
+          return;
+        }
+      }
       const msg = 'บันทึกการชำระเงินไม่ได้: ' + (error instanceof Error ? error.message : String(error));
       setPayError(msg);
       toast.error(msg);

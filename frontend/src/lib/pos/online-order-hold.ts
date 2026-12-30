@@ -3,6 +3,7 @@ import { apiFetch } from '@/lib/api';
 import type { CartItem, Product } from '@/lib/types';
 import type { VariantPick } from '@shared/variant-picks';
 import { orderUnitId } from './picking-check-order';
+import { getTerminalId } from '@/lib/terminal-id';
 
 /**
  * "พักบิล" on a cart opened from an online order / บิลสั่งของ (owner 2026-12-29): the edits are saved back to that
@@ -100,9 +101,11 @@ export async function saveHeldOnlineOrder(orderId: string, items: CartItem[], pr
     }
     if (!sameAsOrder(body, o.items, o.deliveryFee)) {
       // the order keeps its price level (usePriceLevel: false); pickup orders have no ค่าส่ง
-      await apiFetch(`/online-shop/orders/${orderId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ items: body.items, ...(o.fulfillment === 'DELIVERY' ? { deliveryFee: body.deliveryFee } : {}), usePriceLevel: false }),
+      // pos-hold: this machine opened the bill, so a picking claim held by someone else does not refuse it
+      // (owner 2026-12-30: the hold made a second bill again; docs/pos-stale-build-and-online-hold.md)
+      await apiFetch(`/online-shop/orders/${orderId}/pos-hold`, {
+        method: 'POST',
+        body: JSON.stringify({ terminalId: getTerminalId(), items: body.items, ...(o.fulfillment === 'DELIVERY' ? { deliveryFee: body.deliveryFee } : {}) }),
       });
       toast.success(`บันทึกการแก้ไขลงออเดอร์ ${o.orderNo} แล้ว — เปิดต่อได้ที่ บิลพัก → ออเดอร์ออนไลน์`);
     } else {

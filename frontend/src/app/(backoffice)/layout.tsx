@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Providers from "@/components/providers";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { ClientDbSync } from "@/components/common/ClientDbSync";
+import { StaleBuildBanner } from "@/components/common/StaleBuildBanner";
 import { GlobalDocumentSearch } from "@/components/common/GlobalDocumentSearch";
 import { UiAreaMarker } from "@/components/layout/UiAreaMarker";
 import { ManifestLink } from "@/components/common/ManifestLink";
@@ -18,6 +19,7 @@ export default function BackOfficeLayout({ children }: { children: React.ReactNo
       <ManifestLink />
       <UiAreaMarker />
       <ClientDbSync />
+      <StaleBuildBanner />
       <GlobalDocumentSearch />
       <AuthGuard>{children}</AuthGuard>
     </Providers>

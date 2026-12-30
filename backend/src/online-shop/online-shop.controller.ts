@@ -378,6 +378,13 @@ export class OnlineShopAdminController {
     return this.shop.markPicked(id, req.user);
   }
 
+  /** POS "พักบิล" of an online order open at this machine: the edits go back to it (docs/pos-stale-build-and-online-hold.md) */
+  @RequirePermissions('POS_SELL')
+  @Post('orders/:id/pos-hold')
+  posHold(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.shop.posHold(id, body, req.user);
+  }
+
   /** "คิดราคาสมาชิกใหม่": every line at the member's current level (unpaid orders; docs/online-order-member-level.md) */
   @RequirePermissions('POS_SELL')
   @Post('orders/:id/member-price')

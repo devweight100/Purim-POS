@@ -1181,6 +1181,35 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * POS "พักบิล" (F10) of an online order open as a bill at this machine (owner 2026-12-30: the hold made a second
+   * bill again). The cashier's edits go back to the order even when someone else holds the picking claim: the
+   * claim guards picking, and this machine owns the bill (posTerminalId, set by "เปิดบิล"). Without a terminal, or
+   * when the bill was moved to another machine, it is the normal edit (claim rules). The order keeps its price
+   * level. docs/pos-stale-build-and-online-hold.md
+   */
+  async posHold(id: string, body: any, user: StaffUser) {
+    if (!user?.id) throw new BadRequestException('ไม่ทราบผู้ใช้');
+    const terminalId = text(body?.terminalId, 100) || null;
+    const edits = { items: body?.items, ...(body?.deliveryFee !== undefined ? { deliveryFee: body.deliveryFee } : {}), usePriceLevel: false };
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(742091, 7)`;
+      const o = await tx.onlineOrder.findUnique({ where: { id } });
+      if (!o) throw new NotFoundException('ไม่พบออเดอร์ออนไลน์');
+      if (!(['NEW', ...PAYABLE] as string[]).includes(o.status)) throw new BadRequestException(`ออเดอร์นี้อยู่ในสถานะ "${ONLINE_STATUS_LABELS[o.status as OnlineOrderStatus]}" แก้ไขไม่ได้`);
+      if (o.posOrderId) throw new BadRequestException('ออเดอร์นี้ชำระเงินแล้ว แก้ไขไม่ได้');
+      if (o.posTerminalId && terminalId && o.posTerminalId !== terminalId) {
+        throw new ConflictException(`ออเดอร์ ${o.orderNo} ถูกย้ายไปเปิดบิลที่เครื่อง ${o.posTerminalId} แล้ว`);
+      }
+      if (!(terminalId && o.posTerminalId === terminalId)) await ensureClaim(tx, id, user);
+      await this.applyEdits(tx, o, edits);
+      if (o.status === 'READY' && Array.isArray(body?.items)) {
+        await tx.onlineOrder.update({ where: { id }, data: { status: 'ACCEPTED', pickedAt: null, pickedById: null } });
+      }
+    }, { timeout: 15000 });
+    return this.detail(id);
+  }
+
+  /**
    * "คิดราคาสมาชิกใหม่" (owner 2026-12-29: member levels did not apply to online orders): re-prices every line of an
    * unpaid order at its member's current level, e.g. the LINE account was linked after ordering, staff chose the
    * member, or the member's level was changed. Line discounts, picks and notes are kept; picking is not reset (the

@@ -984,6 +984,15 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
 - Needs a new desktop app version (clients update from the server).
 
+## 2026-12-30 Online hold made a second bill again; stale cashier pages (docs/pos-stale-build-and-online-hold.md)
+
+- Causes: pages left open across the update ran the old hold (always a local copy); the v1.5.44 hold used the claimed
+  edit, so another user's picking claim refused it and the POS kept a local copy; that copy could not be paid once
+  the order was cancelled.
+- `POST /online-shop/orders/:id/pos-hold` (the bill's terminal ignores the picking claim); checkout of a cancelled /
+  missing order = `ONLINE_ORDER_GONE` and the POS offers "ขายเป็นบิลปกติ"; `StaleBuildBanner` reloads the POS (or asks)
+  when the server build changes.
+
 ## 2026-12-29 Online order: an added product gets the member's price (docs/online-order-add-level-price.md)
 
 - Owner: an online order from a member, edited in the back office with "เพิ่มสินค้า", got the retail price.
