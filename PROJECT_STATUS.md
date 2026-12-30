@@ -984,6 +984,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
 - Needs a new desktop app version (clients update from the server).
 
+## 2026-12-30 Transfers by customer and receiving account; the account on debt receipts (docs/transfer-receipts-report.md)
+
+- รายงาน > ช่องทางชำระ: "รายการเงินโอนเข้าบัญชี" lists every transfer / QR (sales, debt receipts, refunds) with the
+  customer and the bank account + number, filter by account, search, Excel.
+- `debt_payments.bank_account_id` (backfilled from the ledger); the 80 mm slip and the A4 debt receipt print the
+  receiving account.
+
 ## 2026-12-30 New online order: bill picture with line notes in the staff LINE group (docs/online-order-staff-image.md)
 
 - The new-order group alert adds server-drawn bill pictures (`online-order-image.ts`, `@napi-rs/canvas` + bundled

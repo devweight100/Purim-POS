@@ -163,11 +163,12 @@ export class BankAccountsService {
         const bank = await tx.bankAccount.findUnique({ where: { id }, include: { moneyAccount: { include: { _count: { select: { transactions: true, expenses: true, recurring: true, reconciliations: true } } } } } });
         if (!bank) throw new NotFoundException('ไม่พบบัญชีธนาคารนี้');
         const c = bank.moneyAccount?._count;
-        const [payments, refunds] = await Promise.all([
+        const [payments, refunds, debtPayments] = await Promise.all([
           tx.payment.count({ where: { bankAccountId: id } }),
           tx.orderReturn.count({ where: { bankAccountId: id } }),
+          tx.debtPayment.count({ where: { bankAccountId: id } }), // printed on its receipt (docs/transfer-receipts-report.md)
         ]);
-        const used = payments > 0 || refunds > 0 || !!(c && (c.transactions > 0 || c.expenses > 0 || c.recurring > 0 || c.reconciliations > 0));
+        const used = payments > 0 || refunds > 0 || debtPayments > 0 || !!(c && (c.transactions > 0 || c.expenses > 0 || c.recurring > 0 || c.reconciliations > 0));
         const moveDefault = async () => {
           if (!bank.isDefault) return;
           const next = (await tx.bankAccount.findMany({ where: { id: { not: id } }, include: { moneyAccount: { select: { isActive: true } } }, orderBy: { createdAt: 'asc' } }))

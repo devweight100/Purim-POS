@@ -295,7 +295,8 @@ export default function OrdersPage() {
         {
           method: inst.paymentMethod,
           amount: inst.amountPaid,
-          referenceNo: inst.referenceNo || inst.accountLabel,
+          referenceNo: inst.referenceNo,
+        accountLabel: inst.accountLabel,
         },
       ],
     };

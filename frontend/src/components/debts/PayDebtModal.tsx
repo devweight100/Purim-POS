@@ -10,6 +10,7 @@ import { apiFetch } from '@/lib/api';
 import { debtCashGoesToThisDrawer, kickDrawerForCashIn } from '@/lib/cash-drawer-service';
 import { getTerminalId } from '@/lib/terminal-id';
 import { ApiError, errorText } from '@/lib/api-error';
+import { receivingAccountLabel } from '@/lib/receiving-account';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -191,7 +192,7 @@ export function PayDebtModal({
         numAmount,
         paymentMethod,
         {
-          accountLabel: (paymentMethod === 'TRANSFER' || paymentMethod === 'QR_PROMPTPAY') && selectedBankAccount ? bankLabel(selectedBankAccount) : undefined,
+          accountLabel: (paymentMethod === 'TRANSFER' || paymentMethod === 'QR_PROMPTPAY') && selectedBankAccount ? receivingAccountLabel(selectedBankAccount) : undefined,
           bankAccountId: (paymentMethod === 'TRANSFER' || paymentMethod === 'QR_PROMPTPAY')
             ? selectedBankAccount?.id
             : undefined,

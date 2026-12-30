@@ -1017,3 +1017,91 @@ export async function ledgerProfitRowsSql(db: Db, range: DateRange) {
     ORDER BY MIN(t.occurred_at)`);
   return rows.map((r) => ({ kind: r.kind, category: r.category, drawer: !!r.drawer, signed: num(r.signed) }));
 }
+
+/** at most this many transfer lines in the report (the newest); `truncated` says when there were more */
+export const TRANSFER_RECEIPTS_MAX = 2000;
+
+/**
+ * Every transfer / QR received in the range, one line each, with the customer and the bank account it went into
+ * (owner 2026-12-30: "แสดงมาเลยว่าลูกค้าคนไหนโอนเงินเข้าบัญชีไหนบ้าง"; docs/transfer-receipts-report.md):
+ * sales payments, debt payments, and transfer refunds (negative). The account is resolved like the per-account
+ * summary (paymentDetailsSql): the stored account, else the ledger entry, else the default account — so the
+ * lines of an account add up to its row there.
+ */
+export async function transferReceiptsSql(db: Db, range: DateRange) {
+  const rows = await db.$queryRaw<{
+    kind: 'SALE' | 'DEBT' | 'REFUND'; at: Date; doc_no: string; ref_no: string | null; order_id: string | null; customer_name: string | null;
+    method: string; bank_id: string | null; amount: number; reference: string | null; total_count: number;
+  }[]>(Prisma.sql`
+    WITH t AS (
+      SELECT 'SALE' AS kind, o.created_at AS at, o.order_number AS doc_no, NULL::text AS ref_no, o.id AS order_id, c.name AS customer_name,
+             p.method::text AS method, COALESCE(p.bank_account_id, led.bank_account_id) AS bank_id, p.amount::float8 AS amount, p.reference_no AS reference
+      FROM payments p
+      JOIN orders o ON o.id = p.order_id
+      LEFT JOIN customers c ON c.id = o.customer_id
+      LEFT JOIN LATERAL (
+        SELECT ma.bank_account_id FROM money_transactions mt JOIN money_accounts ma ON ma.id = mt.account_id
+        WHERE p.bank_account_id IS NULL AND mt.ref_type = 'ORDER' AND mt.ref_id = o.id
+          AND mt.type = 'SALE' AND mt.direction::text = 'IN' AND ma.type::text = 'BANK'
+          AND NOT EXISTS (SELECT 1 FROM money_transactions rev WHERE rev.reversal_of_id = mt.id)
+        ORDER BY mt.created_at ASC LIMIT 1
+      ) led ON true
+      WHERE ${NOT_VOID} AND p.method::text IN ('QR_PROMPTPAY', 'TRANSFER') ${sqlRange(Prisma.sql`o.created_at`, range)}
+      UNION ALL
+      SELECT 'DEBT', d.payment_date, COALESCE(d.receipt_no, d.id), o.order_number, o.id, c.name,
+             d.payment_method::text, COALESCE(d.bank_account_id, led.bank_account_id), d.amount::float8, d.reference_no
+      FROM debt_payments d
+      JOIN customer_debts cd ON cd.id = d.debt_id
+      LEFT JOIN orders o ON o.id = cd.order_id
+      LEFT JOIN customers c ON c.id = cd.customer_id
+      LEFT JOIN LATERAL (
+        SELECT ma.bank_account_id FROM money_transactions mt JOIN money_accounts ma ON ma.id = mt.account_id
+        WHERE d.bank_account_id IS NULL AND mt.ref_type = 'DEBT_PAYMENT' AND mt.ref_id = d.id
+          AND mt.type = 'DEBT_RECEIPT' AND mt.direction::text = 'IN' AND ma.type::text = 'BANK'
+          AND NOT EXISTS (SELECT 1 FROM money_transactions rev WHERE rev.reversal_of_id = mt.id)
+        ORDER BY mt.created_at ASC LIMIT 1
+      ) led ON true
+      WHERE d.cancelled_at IS NULL AND d.payment_method::text <> 'CASH' ${sqlRange(Prisma.sql`d.payment_date`, range)}
+      UNION ALL
+      SELECT 'REFUND', r.created_at, r.return_number, o.order_number, o.id, c.name,
+             'TRANSFER', COALESCE(r.bank_account_id, led.bank_account_id), -r.refund_amount::float8, NULL
+      FROM order_returns r
+      JOIN orders o ON o.id = r.order_id AND ${NOT_VOID}
+      LEFT JOIN customers c ON c.id = o.customer_id
+      LEFT JOIN LATERAL (
+        SELECT ma.bank_account_id FROM money_transactions mt JOIN money_accounts ma ON ma.id = mt.account_id
+        WHERE r.bank_account_id IS NULL AND mt.ref_type IN ('ORDER_RETURN', 'ORDER') AND mt.ref_id IN (r.id, o.id)
+          AND mt.type = 'SALE_REFUND' AND mt.direction::text = 'OUT' AND ma.type::text = 'BANK'
+          AND NOT EXISTS (SELECT 1 FROM money_transactions rev WHERE rev.reversal_of_id = mt.id)
+        ORDER BY mt.created_at DESC LIMIT 1
+      ) led ON true
+      WHERE r.refund_method = 'TRANSFER' ${sqlRange(Prisma.sql`r.created_at`, range)}
+    )
+    SELECT t.*, COUNT(*) OVER ()::int AS total_count FROM t ORDER BY t.at DESC, t.doc_no DESC LIMIT ${TRANSFER_RECEIPTS_MAX}`);
+  const banks = await db.$queryRaw<{ id: string; bank_name: string; bank_code: string | null; account_name: string; account_number: string; is_default: boolean }[]>(Prisma.sql`
+    SELECT id, bank_name, bank_code, account_name, account_number, is_default FROM bank_accounts ORDER BY is_default DESC, created_at ASC`);
+  const known = new Map(banks.map((b) => [b.id, b]));
+  const defaultId = banks.find((b) => b.is_default)?.id ?? null;
+  const lines = rows.map((r) => {
+    const id = r.bank_id || defaultId;
+    const b = id ? known.get(id) : undefined;
+    return {
+      kind: r.kind,
+      at: r.at instanceof Date ? r.at.toISOString() : String(r.at),
+      docNo: r.doc_no,
+      orderNumber: r.ref_no,
+      orderId: r.order_id,
+      customerName: r.customer_name || 'ลูกค้าทั่วไป',
+      method: r.method,
+      reference: r.reference,
+      bankAccountId: b?.id ?? null,
+      bankName: b?.bank_name ?? 'ไม่ระบุบัญชีธนาคาร',
+      bankCode: b?.bank_code ?? null,
+      accountName: b?.account_name ?? '',
+      accountNumber: b?.account_number ?? '',
+      amount: round2(r.amount),
+    };
+  });
+  const total = rows[0]?.total_count ?? 0;
+  return { lines, total, truncated: total > lines.length };
+}

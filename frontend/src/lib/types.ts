@@ -1120,6 +1120,8 @@ export interface ApiDebtPayment {
   /** cashier shift the money went into (null = not in a shift) */
   shiftId?: string | null;
   shift?: { id: string; shiftNumber: string } | null;
+  /** bank account a QR / transfer went into (docs/transfer-receipts-report.md); null = cash / not known */
+  bankAccount?: { id: string; bankName: string; bankCode?: string | null; accountName: string; accountNumber: string } | null;
 }
 
 /** GET /debts row */

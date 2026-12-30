@@ -475,28 +475,28 @@ model Supplier {
 }
 
 model PurchaseOrder {
-  id                String        @id @default(uuid())
-  poNumber          String        @unique @map("po_number")
-  supplierId        String        @map("supplier_id")
-  supplierInvoiceNo String?       @map("supplier_invoice_no") // เลขที่บิลคู่ค้า
-  supplierInvoiceDate DateTime?   @map("supplier_invoice_date") // date printed on the supplier's bill
-  billDate          DateTime      @default(now()) @map("bill_date")
-  dueDate           DateTime?     @map("due_date")
-  status            POStatus      @default(DRAFT)
-  paymentStatus     PaymentStatus @default(UNPAID) @map("payment_status")
-  billDiscountType  String        @default("baht") @map("bill_discount_type")
-  billDiscountValue Decimal       @default(0) @map("bill_discount_value") @db.Decimal(12, 2)
-  discountAmount    Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2) // line + bill discounts
-  subtotalAmount    Decimal       @default(0) @map("subtotal_amount") @db.Decimal(12, 2) // before VAT, after discounts
-  vatAmount         Decimal       @default(0) @map("vat_amount") @db.Decimal(12, 2) // purchase (input) VAT
-  totalAmount       Decimal       @default(0) @map("total_amount") @db.Decimal(12, 2) // owed to the supplier (incl. VAT)
-  paidAmount        Decimal       @default(0) @map("paid_amount") @db.Decimal(12, 2)
-  remainingPayable  Decimal       @default(0) @map("remaining_payable") @db.Decimal(12, 2)
-  notes             String?
+  id                  String        @id @default(uuid())
+  poNumber            String        @unique @map("po_number")
+  supplierId          String        @map("supplier_id")
+  supplierInvoiceNo   String?       @map("supplier_invoice_no") // เลขที่บิลคู่ค้า
+  supplierInvoiceDate DateTime?     @map("supplier_invoice_date") // date printed on the supplier's bill
+  billDate            DateTime      @default(now()) @map("bill_date")
+  dueDate             DateTime?     @map("due_date")
+  status              POStatus      @default(DRAFT)
+  paymentStatus       PaymentStatus @default(UNPAID) @map("payment_status")
+  billDiscountType    String        @default("baht") @map("bill_discount_type")
+  billDiscountValue   Decimal       @default(0) @map("bill_discount_value") @db.Decimal(12, 2)
+  discountAmount      Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2) // line + bill discounts
+  subtotalAmount      Decimal       @default(0) @map("subtotal_amount") @db.Decimal(12, 2) // before VAT, after discounts
+  vatAmount           Decimal       @default(0) @map("vat_amount") @db.Decimal(12, 2) // purchase (input) VAT
+  totalAmount         Decimal       @default(0) @map("total_amount") @db.Decimal(12, 2) // owed to the supplier (incl. VAT)
+  paidAmount          Decimal       @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  remainingPayable    Decimal       @default(0) @map("remaining_payable") @db.Decimal(12, 2)
+  notes               String?
   /// product names printed on this PO: SHOP = ชื่อร้าน, SUPPLIER = supplier's name / code, else ชื่อผู้ผลิต, else ชื่อร้าน
-  docNameMode       String        @default("SHOP") @map("doc_name_mode") @db.VarChar(10)
-  createdAt         DateTime      @default(now()) @map("created_at")
-  updatedAt         DateTime      @updatedAt @map("updated_at")
+  docNameMode         String        @default("SHOP") @map("doc_name_mode") @db.VarChar(10)
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
 
   supplier     Supplier                @relation(fields: [supplierId], references: [id])
   items        PurchaseOrderItem[]
@@ -810,14 +810,18 @@ model DebtPayment {
   // cashier shift the money went into (POS: the current shift; back office: an open shift chosen by the user);
   // null = not in any shift (back office "ไม่เข้ากะแคชเชียร์": cash to the safe, transfer / QR to the bank)
   shiftId       String?       @map("shift_id")
+  /// bank account a QR / transfer payment went into (docs/transfer-receipts-report.md); null = cash, or not known
+  bankAccountId String?       @map("bank_account_id")
   createdAt     DateTime      @default(now()) @map("created_at")
 
-  debt  CustomerDebt @relation(fields: [debtId], references: [id], onDelete: Cascade)
-  shift Shift?       @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  debt        CustomerDebt @relation(fields: [debtId], references: [id], onDelete: Cascade)
+  shift       Shift?       @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
 
   @@index([debtId])
   @@index([paymentDate])
   @@index([shiftId])
+  @@index([bankAccountId])
   @@map("debt_payments")
 }
 
@@ -1057,6 +1061,7 @@ model BankAccount {
   createdAt     DateTime         @default(now()) @map("created_at")
   updatedAt     DateTime         @updatedAt @map("updated_at")
   moneyAccount  MoneyAccount?
+  debtPayments  DebtPayment[]
 
   @@map("bank_accounts")
 }

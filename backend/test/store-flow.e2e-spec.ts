@@ -4510,6 +4510,7 @@ d('store flow (e2e)', () => {
       const tr = (await pay(A, rs.o2.id, { amount: 30, paymentMethod: 'TRANSFER', shiftChoice: 'NONE', bankAccountId: rs.bank.bankAccountId }).expect(201)).body;
       expect(cash.payment.shiftId).toBeNull();
       expect(tr.payment.shiftId).toBeNull();
+      rs.tr = tr.payment;
       expect(cash.payment.receiptNo).toMatch(/^RC\d{4}-\d{4,}$/);
       expect(await balance(rs.safe.id)).toBeCloseTo(before.safe + 70, 2);
       expect(await balance(rs.bank.id)).toBeCloseTo(before.bank + 30, 2);
@@ -4525,6 +4526,32 @@ d('store flow (e2e)', () => {
       await api('post', `/debts/payments/${cash.payment.id}/cancel`, A, { reason: 'e2e ไม่เข้ากะ' }).expect(201);
       expect(await balance(rs.safe.id)).toBeCloseTo(before.safe, 2);
       await api('post', `/shifts/${adminShift.id}/close`, A, { actualCash: 0 }).expect(201);
+    });
+
+    it('a transfer receipt names the account it went into; the payments report lists who transferred into which account (docs/transfer-receipts-report.md)', async () => {
+      const bank = (await api('get', '/bank-accounts', A).expect(200)).body.find((b: any) => b.id === rs.bank.bankAccountId);
+      expect(rs.tr.bankAccount).toEqual({ id: bank.id, bankName: bank.bankName, bankCode: bank.bankCode ?? null, accountName: bank.accountName, accountNumber: bank.accountNumber });
+      // reprint: the debt detail carries it too; a cash payment has none
+      const detail = (await api('get', `/debts/${rs.o2.id}`, A).expect(200)).body;
+      const pays = detail.payments ?? detail.debt?.payments ?? [];
+      expect(pays.find((p: any) => p.id === rs.tr.id)?.bankAccount?.accountNumber).toBe(bank.accountNumber);
+      expect(pays.filter((p: any) => p.paymentMethod === 'CASH').every((p: any) => p.bankAccount === null)).toBe(true);
+      // the report: one line per transfer, with the customer and the account; lines of an account add up to its summary row
+      const rep = (await api('get', '/reports/tabs?range=today&tab=payments', A).expect(200)).body;
+      const line = rep.transferReceipts.lines.find((l: any) => l.docNo === rs.tr.receiptNo);
+      expect(line).toMatchObject({ kind: 'DEBT', customerName: 'ลูกค้าเงินเชื่อไม่เข้ากะ e2e', orderNumber: rs.o2.orderNumber, method: 'TRANSFER', bankAccountId: bank.id, accountNumber: bank.accountNumber, amount: 30 });
+      expect(rep.transferReceipts.truncated).toBe(false);
+      for (const acc of rep.paymentDetails.transferAccounts) {
+        const sum = rep.transferReceipts.lines.filter((l: any) => l.bankAccountId === acc.bankAccountId).reduce((t: number, l: any) => t + l.amount, 0);
+        expect(sum).toBeCloseTo(acc.netTotal, 2);
+      }
+      // a cancelled receipt leaves the list
+      const extra = (await pay(A, rs.o2.id, { amount: 5, paymentMethod: 'TRANSFER', shiftChoice: 'NONE', bankAccountId: rs.bank.bankAccountId }).expect(201)).body.payment;
+      await api('post', `/debts/payments/${extra.id}/cancel`, A, { reason: 'e2e โอนผิด' }).expect(201);
+      const after = (await api('get', '/reports/tabs?range=today&tab=payments', A).expect(200)).body;
+      expect(after.transferReceipts.lines.some((l: any) => l.docNo === extra.receiptNo)).toBe(false);
+      // an account a debt payment went into is kept (เลิกใช้), never deleted
+      expect(await db.debtPayment.count({ where: { bankAccountId: bank.id } })).toBeGreaterThan(0);
     });
 
     it('no explicit shift choice -> 400 SHIFT_CHOICE_REQUIRED, nothing written (owner 2026-11-20: no default)', async () => {

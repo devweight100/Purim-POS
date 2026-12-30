@@ -2,6 +2,7 @@
 
 import { DebtRecord, DebtPaymentInstallment, PaymentMethodType, ApiDebt, ApiDebtPayment, ApiPage, DebtPayResponse } from './types';
 import { apiFetch } from './api';
+import { receivingAccountLabel } from './receiving-account';
 import { isRetryableError } from './api-error';
 import { newOperationId } from './order-sync-service';
 import { useShiftStore } from './store/shift-store';
@@ -39,6 +40,8 @@ function mapDebt(row: ApiDebt): DebtRecord {
         referenceNo: payment.referenceNo,
         cashierName: payment.cashierName,
         shiftNumber: payment.shift?.shiftNumber || undefined,
+        // printed on the receipt: which account the transfer went into
+        accountLabel: payment.paymentMethod === 'CASH' ? undefined : receivingAccountLabel(payment.bankAccount),
         note: payment.note,
         previousPaid,
         remainingAfter: Math.max(0, totalAmount - previousPaid - amountPaid),

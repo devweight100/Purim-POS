@@ -72,7 +72,8 @@ export interface ReceiptA4Data {
   vatAmount: number;
   totalAmount: number;
   paymentMethod: string;
-  payments?: { method: string; amount: number; referenceNo?: string }[];
+  /** accountLabel: the bank account a transfer went into ("เข้าบัญชี …", debt receipts) */
+  payments?: { method: string; amount: number; referenceNo?: string; accountLabel?: string }[];
   cashReceived?: number;
   changeAmount?: number;
   /** unpaid part of a credit sale */
@@ -509,7 +510,8 @@ export const ReceiptA4Document = React.forwardRef<
             <span>เอกสารฉบับนี้เป็นใบวางบิล/ใบแจ้งหนี้เพื่อเรียกเก็บเงินค่าสินค้า ยังไม่ใช่ใบเสร็จรับเงิน</span>
           </div>
         ) : (
-          o.showPaymentDetails && data.payments && data.payments.length > 0 && (
+          // a debt receipt always says which account the transfer went into (docs/transfer-receipts-report.md)
+          (o.showPaymentDetails || (isInstallment && !!data.payments?.some((p) => p.accountLabel))) && data.payments && data.payments.length > 0 && (
             <div className="border border-slate-200 rounded-xl p-2 bg-slate-50 space-y-0.5">
               <span className="font-bold text-slate-800 block text-[10.5px]">รายละเอียดการชำระเงิน:</span>
               {data.payments.map((p, i) => (
@@ -517,6 +519,7 @@ export const ReceiptA4Document = React.forwardRef<
                   <span>
                     • {paymentMethodLabel(p.method)}
                     {p.referenceNo ? ` (${p.referenceNo})` : ''}
+                    {p.accountLabel ? <span data-testid="a4-receiving-account"> · เข้าบัญชี {p.accountLabel}</span> : null}
                   </span>
                   <span className="font-mono font-bold text-slate-900">{formatCurrency(p.amount)}</span>
                 </div>

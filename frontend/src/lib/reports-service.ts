@@ -171,6 +171,32 @@ export interface ReportShiftRow {
   discrepancy: number | null;
 }
 
+/** One transfer / QR received (or refunded) with its customer and the account it went into (docs/transfer-receipts-report.md). */
+export interface TransferReceiptLine {
+  kind: 'SALE' | 'DEBT' | 'REFUND';
+  at: string;
+  docNo: string;
+  /** the bill a debt payment / refund belongs to */
+  orderNumber: string | null;
+  orderId: string | null;
+  customerName: string;
+  method: string;
+  reference: string | null;
+  bankAccountId: string | null;
+  bankName: string;
+  bankCode: string | null;
+  accountName: string;
+  accountNumber: string;
+  /** negative for a refund */
+  amount: number;
+}
+
+export interface TransferReceiptsReport {
+  lines: TransferReceiptLine[];
+  total: number;
+  truncated: boolean;
+}
+
 export interface PaymentDetailsReport {
   transferAccounts: ReportTransferAccount[];
   transferGrandTotal: number;
@@ -297,6 +323,7 @@ export interface ReportTabsResponse {
   inventory?: InventoryReport;
   payments?: PaymentsShiftsReport;
   paymentDetails?: PaymentDetailsReport;
+  transferReceipts?: TransferReceiptsReport;
   customers?: CustomerDebtsReport;
   purchases?: PurchasesClaimsReport;
   filterOptions?: ReportFilterOptions;

@@ -23,6 +23,7 @@ import {
   parseListQuery,
   paymentDetailsSql,
   paymentsTabSql,
+  transferReceiptsSql,
   REPORT_MAX_ROWS,
   reportFilterOptionsSql,
   salesTabSql,
@@ -526,9 +527,10 @@ export class ReportsService {
     }
     if (want('payments')) {
       jobs.push(
-        Promise.all([paymentsTabSql(db, range), paymentDetailsSql(db, range)]).then(([r, details]) => {
+        Promise.all([paymentsTabSql(db, range), paymentDetailsSql(db, range), transferReceiptsSql(db, range)]).then(([r, details, transfers]) => {
           out.payments = r;
           out.paymentDetails = details;
+          out.transferReceipts = transfers;
         }),
       );
     }

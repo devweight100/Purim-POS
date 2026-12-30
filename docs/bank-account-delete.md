@@ -14,7 +14,7 @@ Owner 2026-12-29: "ทำให้ลบ บัญชีธนาคารได
 
 `DELETE /bank-accounts/:id` (MANAGE_SETTINGS, ADMIN / MANAGER) returns `{ id, deleted, retired }`.
 
-- **Never used** (no ledger row, expense, recurring rule, reconciliation, bill payment or return refund names it):
+- **Never used** (no ledger row, expense, recurring rule, reconciliation, bill payment, return refund or debt receipt names it — the debt receipt since 2026-12-30, docs/transfer-receipts-report.md):
   the account and its ledger account are deleted (`deleted: true`).
 - **Used:** the account is **"เลิกใช้"** (`retired: true`). Nothing is deleted:
   - Its ledger `MoneyAccount` gets `isActive = false`. This is the same "closed account" flag the finance page

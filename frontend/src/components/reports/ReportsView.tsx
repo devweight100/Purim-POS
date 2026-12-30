@@ -9,6 +9,7 @@ import {
   fetchReportTabs,
   type ReportTabsParams,
   type PaymentDetailsReport,
+  type TransferReceiptsReport,
   EMPTY_SALES,
   EMPTY_CLAIMS_AND_VAT,
   EMPTY_BESTSELLERS,
@@ -23,6 +24,7 @@ import { pctChange } from '@/lib/mobile';
 import { loadStoreSettings } from '@/lib/store-settings-storage';
 import { formatCurrency, formatDate, formatListDateTime } from '@/lib/utils';
 import { SearchableSelect } from '@/components/common/SearchableSelect';
+import { TransferReceiptsTable } from './TransferReceiptsTable';
 import { MemberPurchasesDialog } from './MemberPurchasesDialog';
 import { Button } from '@/components/ui/button';
 import { StatusChip } from '@/components/ui/status-chip';
@@ -92,6 +94,7 @@ const TAB_TITLES: Record<ReportTabKey, string> = {
   purchases: 'รายงานยอดจัดซื้อผู้จำหน่ายและสถิติของเคลม',
 };
 
+const EMPTY_TRANSFER_RECEIPTS: TransferReceiptsReport = { lines: [], total: 0, truncated: false };
 const EMPTY_PAYMENT_DETAILS: PaymentDetailsReport = {
   transferAccounts: [],
   transferGrandTotal: 0,
@@ -1833,6 +1836,12 @@ export function ReportsView({ initialTab = 'sales' }: ReportsViewProps) {
               </Table>
             </div>
           </div>
+
+          {/* Table 2b: every transfer with its customer and receiving account (docs/transfer-receipts-report.md) */}
+          <TransferReceiptsTable
+            data={report?.transferReceipts ?? EMPTY_TRANSFER_RECEIPTS}
+            rangeLabel={timeRange === 'custom' ? `${customStartDate || 'start'}_${customEndDate || 'end'}` : timeRange}
+          />
 
           {/* Table 3: Per-Shift Cash Discrepancy Table */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden" data-testid="payments-shift-list">

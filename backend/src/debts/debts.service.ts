@@ -24,6 +24,12 @@ export async function resolveReceivingBank(tx: any, bankAccountId?: string | nul
   return bank.moneyAccount;
 }
 
+/** A debt payment with its shift and the bank account it went into (printed on the receipt). */
+export const PAYMENT_INCLUDE = {
+  shift: { select: { id: true, shiftNumber: true } },
+  bankAccount: { select: { id: true, bankName: true, bankCode: true, accountName: true, accountNumber: true } },
+} as const;
+
 /** Who receives a debt payment (req.user). */
 export interface DebtPayActor {
   id?: string;
@@ -149,7 +155,7 @@ export class DebtsService {
         include: {
           customer: { select: { id: true, name: true, phone: true, address: true, profile: true } },
           order: { select: { id: true, orderNumber: true, totalAmount: true, createdAt: true } },
-          payments: { orderBy: { paymentDate: 'desc' }, include: { shift: { select: { id: true, shiftNumber: true } } } },
+          payments: { orderBy: { paymentDate: 'desc' }, include: PAYMENT_INCLUDE },
         },
       }),
       this.prisma.customerDebt.count({ where }),
@@ -219,7 +225,7 @@ export class DebtsService {
             payments: true,
           },
         },
-        payments: { orderBy: { paymentDate: 'desc' }, include: { shift: { select: { id: true, shiftNumber: true } } } },
+        payments: { orderBy: { paymentDate: 'desc' }, include: PAYMENT_INCLUDE },
       },
     });
 
@@ -341,8 +347,10 @@ export class DebtsService {
           receiptNo,
           note: note?.trim() || null,
           shiftId: shift?.id ?? null,
+          // the receiving bank (receipt + transfer report; docs/transfer-receipts-report.md)
+          bankAccountId: receivingBank?.bankAccountId ?? null,
         },
-        include: { shift: { select: { id: true, shiftNumber: true } } },
+        include: PAYMENT_INCLUDE,
       });
 
       // 2. Update debt record
@@ -361,7 +369,7 @@ export class DebtsService {
         include: {
           customer: true,
           order: true,
-          payments: { orderBy: { paymentDate: 'desc' }, include: { shift: { select: { id: true, shiftNumber: true } } } },
+          payments: { orderBy: { paymentDate: 'desc' }, include: PAYMENT_INCLUDE },
         },
       });
 
@@ -527,7 +535,7 @@ export class DebtsService {
       const updated = await tx.customerDebt.update({
         where: { id: debt.id },
         data: { paidAmount: newPaid, remainingAmount: remaining, status },
-        include: { customer: true, order: true, payments: { orderBy: { paymentDate: 'desc' }, include: { shift: { select: { id: true, shiftNumber: true } } } } },
+        include: { customer: true, order: true, payments: { orderBy: { paymentDate: 'desc' }, include: PAYMENT_INCLUDE } },
       });
       await tx.auditLog.create({ data: { action: 'CANCEL_DEBT_PAYMENT', entity: 'DebtPayment', entityId: payment.id, userId: actor?.id ?? null, details: { amount, reason: why, receiptNo: payment.receiptNo } } });
       return { success: true, message: 'ยกเลิกใบรับชำระแล้ว ยอดหนี้กลับมาค้างชำระ', debt: updated };
