@@ -12,13 +12,20 @@ test.describe.configure({ mode: 'serial' });
 
 const TAG = String(Date.now()).slice(-6);
 const CUSTOMER = `ลูกค้าโอนเข้าบัญชี ${TAG}`;
-const ACCOUNT_NO = `903-${TAG}-7`;
+let ACCOUNT_NO = '';
+let BANK_NAME = '';
 let A = '';
 let receiptNo = '';
 
 test.beforeAll(async () => {
   A = await apiLogin(ADMIN);
-  const bank = await api<{ id: string }>('POST', '/bank-accounts', A, { bankName: 'ไทยพาณิชย์', accountName: `ร้านรับโอน ${TAG}`, accountNumber: ACCOUNT_NO });
+  // the shop's default account (one is made only on an empty database): a second active account would make the
+  // POS ask which account for every QR, which later specs (14, 32) do not expect
+  type Bank = { id: string; bankName: string; accountNumber: string; isDefault: boolean; isActive?: boolean };
+  const banks = (await api<Bank[]>('GET', '/bank-accounts', A)).filter((b) => b.isActive !== false);
+  const bank = banks.find((b) => b.isDefault) ?? banks[0] ?? (await api<Bank>('POST', '/bank-accounts', A, { bankName: 'ไทยพาณิชย์', accountName: `ร้านรับโอน ${TAG}`, accountNumber: `903-${TAG}-7` }));
+  ACCOUNT_NO = bank.accountNumber;
+  BANK_NAME = bank.bankName;
   const product = await api<{ id: string }>('POST', '/products', A, { name: `สินค้าโอน ${TAG}`, unit: 'ชิ้น', basePrice: 250, priceLevel1: 250, costPrice: 100 });
   await api('POST', '/inventory/adjust', A, { productId: product.id, type: 'ADD', amount: 20, reason: 'ปรับยอดเริ่มต้น' });
   const cust = await api<{ id: string }>('POST', '/customers', A, { name: CUSTOMER, phone: `087${TAG}1`, creditLimit: 10000, creditTerms: 30 });
@@ -42,9 +49,9 @@ test('debt receipt (slip and A4) says which account the transfer went into', asy
   await history.getByRole('button', { name: 'สลิป' }).first().click();
   const slip = page.getByRole('dialog').filter({ hasText: receiptNo });
   await expect(slip).toContainText('บัญชีรับเงิน');
-  await expect(slip).toContainText(`ไทยพาณิชย์ ${ACCOUNT_NO}`);
+  await expect(slip).toContainText(`${BANK_NAME} ${ACCOUNT_NO}`);
   await slip.getByTestId('debt-receipt-a4-btn').click();
-  await expect(page.getByTestId('a4-receiving-account').first()).toContainText(`เข้าบัญชี ไทยพาณิชย์ ${ACCOUNT_NO}`);
+  await expect(page.getByTestId('a4-receiving-account').first()).toContainText(`เข้าบัญชี ${BANK_NAME} ${ACCOUNT_NO}`);
 });
 
 test('payments report: who transferred into which account, filter by account, no sideways scroll', async ({ page }) => {
@@ -60,12 +67,15 @@ test('payments report: who transferred into which account, filter by account, no
   const select = box.getByTestId('transfer-receipts-account');
   const value = await select.locator('option', { hasText: ACCOUNT_NO }).getAttribute('value');
   await select.selectOption(value!);
-  await expect(box.getByTestId('transfer-receipt-row')).toHaveCount(1);
-  await expect(box.getByTestId('transfer-receipts-total')).toContainText('400.00');
+  const rows = box.getByTestId('transfer-receipt-row');
+  await expect(rows.filter({ hasText: receiptNo })).toHaveCount(1);
+  const n = await rows.count();
+  for (let i = 0; i < n; i++) await expect(rows.nth(i)).toContainText(ACCOUNT_NO);
   // search by customer
   await select.selectOption('');
   await box.getByTestId('transfer-receipts-search').fill(CUSTOMER);
   await expect(box.getByTestId('transfer-receipt-row')).toHaveCount(1);
+  await expect(box.getByTestId('transfer-receipts-total')).toContainText('400.00');
   for (const size of SIZES) {
     await page.setViewportSize(size);
     expect(await horizontalOverflow(page), `${size.width}x${size.height}`).toEqual([]);

@@ -73,11 +73,11 @@ export function TransferReceiptsTable({ data, rangeLabel }: { data: TransferRece
           </span>
           <p className="text-xs text-slate-500 mt-0.5">ทุกครั้งที่รับโอน / QR จากการขายและรับชำระหนี้ (โอนคืนเงินเป็นยอดติดลบ) ใช้ติ๊กกับรายการเดินบัญชีของแต่ละธนาคาร</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <div className="flex w-full sm:w-auto flex-wrap items-center gap-2 print:hidden">
           <select
             aria-label="เลือกบัญชีที่รับเงิน"
             data-testid="transfer-receipts-account"
-            className="h-9 rounded-md border border-slate-300 bg-white px-2 text-sm"
+            className="h-9 w-full sm:w-auto max-w-full sm:max-w-xs rounded-md border border-slate-300 bg-white px-2 text-sm"
             value={account}
             onChange={(e) => setAccount(e.target.value)}
           >
@@ -91,7 +91,7 @@ export function TransferReceiptsTable({ data, rangeLabel }: { data: TransferRece
           <Input
             aria-label="ค้นหาลูกค้า / เลขเอกสาร"
             data-testid="transfer-receipts-search"
-            className="h-9 w-48"
+            className="h-9 w-full sm:w-48"
             placeholder="ค้นหาลูกค้า / เลขเอกสาร"
             value={q}
             onChange={(e) => setQ(e.target.value)}
