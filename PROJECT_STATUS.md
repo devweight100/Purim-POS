@@ -984,6 +984,12 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
 - Needs a new desktop app version (clients update from the server).
 
+## 2026-12-30 New online order: bill picture with line notes in the staff LINE group (docs/online-order-staff-image.md)
+
+- The new-order group alert adds server-drawn bill pictures (`online-order-image.ts`, `@napi-rs/canvas` + bundled
+  Sarabun): every line, colour picks, the customer's line notes highlighted, totals; 15 lines a picture, at most 4.
+- Needs the https shop address (LINE loads the picture); text only otherwise. Reminders stay text.
+
 ## 2026-12-30 Online hold made a second bill again; stale cashier pages (docs/pos-stale-build-and-online-hold.md)
 
 - Causes: pages left open across the update ran the old hold (always a local copy); the v1.5.44 hold used the claimed

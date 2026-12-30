@@ -14,6 +14,8 @@ interface GroupsInfo {
   hasChannelSecret: boolean;
   webhookPath: string;
   webhookUrl: string | null;
+  /** the new-order alert can carry the bill picture (an https shop address is set) */
+  picturesReady?: boolean;
   backOfficeUrl: string;
   groups: { groupId: string; name: string | null; joinedAt: string; lastEventAt: string; left: boolean; selected: boolean }[];
 }
@@ -77,7 +79,8 @@ export function LineStaffGroupCard({ hasMessagingToken }: { hasMessagingToken: b
       </CardHeader>
       <CardContent className="space-y-4 pt-4 text-sm">
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-slate-700">
-          <p>มีออเดอร์ใหม่ ระบบส่งข้อความเข้ากลุ่มทันที ถ้ายังไม่มีคนกด “รับจัดออเดอร์” หรือ “รับออเดอร์” ใน 10 นาที จะเตือนซ้ำทุก 10 นาที (สูงสุด 6 ครั้ง)</p>
+          <p>มีออเดอร์ใหม่ ระบบส่งข้อความเข้ากลุ่มทันที พร้อมรูปบิล (ทุกรายการ สี/ลาย และโน้ตที่ลูกค้าใส่) ถ้ายังไม่มีคนกด “รับจัดออเดอร์” หรือ “รับออเดอร์” ใน 10 นาที จะเตือนซ้ำทุก 10 นาที (สูงสุด 6 ครั้ง)</p>
+          {info && !info.picturesReady && <p data-testid="staff-group-no-pictures" className="text-warn">รูปบิลจะส่งได้เมื่อใส่ “ที่อยู่เว็บร้านออนไลน์” (https) ด้านบน — ตอนนี้ส่งเป็นข้อความอย่างเดียว</p>}
           <p>
             วิธีตั้งค่า: 1) ใส่ Channel secret ด้านล่าง 2) ที่ LINE Developers ใส่ Webhook URL
             {' '}<b className="tabular-nums break-all">{info?.webhookUrl || `https://ที่อยู่เว็บร้าน${info?.webhookPath || '/api/public/line/webhook'}`}</b>{' '}

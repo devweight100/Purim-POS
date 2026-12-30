@@ -6,6 +6,10 @@ import { realtimeBus } from '../events/events.service';
 import { LineService } from './line.service';
 import { LineChatService } from './line-chat.service';
 import { round2 } from '../../../shared/src/money';
+import { renderStaffOrderImages } from './online-order-image';
+import { BILL_IMAGE_KEEP_DAYS } from './pos-bill-line.service';
+import { signValue } from './shop-session';
+import type { LineMessage } from './line.service';
 
 /**
  * LINE staff-group notifications for new online orders (owner, Round B item 10; docs/round-b.md):
@@ -16,6 +20,8 @@ import { round2 } from '../../../shared/src/money';
  *  - a new online order is pushed to the group at once; while it is still NEW and nobody claimed it, a reminder goes
  *    every 10 minutes, at most 6 reminders. The schedule lives in online_orders (staff_alert_next_at / _count), so a
  *    restart continues it; every send is logged in online_order_line_logs (shown on the order).
+ *  - the new-order alert carries pictures of the bill with every line's colour picks and note (owner 2026-12-30,
+ *    docs/online-order-staff-image.md) when the shop has an https address LINE can load them from; reminders are text.
  */
 export const STAFF_REMIND_EVERY_MS = 10 * 60 * 1000;
 export const STAFF_MAX_REMINDERS = 6;
@@ -104,6 +110,8 @@ export class LineStaffService implements OnModuleInit, OnModuleDestroy {
     return {
       staffGroupId: c.staffGroupId,
       hasChannelSecret: !!c.channelSecret,
+      // bill pictures need an https address LINE can load them from (docs/online-order-staff-image.md)
+      picturesReady: /^https:\/\//.test(c.publicBaseUrl || ''),
       webhookPath: LINE_WEBHOOK_PATH,
       webhookUrl: c.publicBaseUrl ? `${c.publicBaseUrl.replace(/\/+$/, '')}${LINE_WEBHOOK_PATH}` : null,
       backOfficeUrl: c.backOfficeUrl || lanBackOfficeUrl(),
@@ -115,7 +123,7 @@ export class LineStaffService implements OnModuleInit, OnModuleDestroy {
     const g = await this.prisma.lineGroup.findUnique({ where: { groupId } });
     if (!g) throw new NotFoundException('ไม่พบกลุ่มนี้ (ให้เชิญบอทเข้ากลุ่มก่อน)');
     const store = (await this.prisma.storeSettings.findFirst({ select: { storeName: true } }))?.storeName || 'ร้าน';
-    const r = await this.line.pushResult(groupId, [{ type: 'text', text: `ทดสอบจาก ${store}: กลุ่มนี้จะได้รับแจ้งเตือนออเดอร์ออนไลน์ใหม่ และเตือนซ้ำทุก 10 นาทีจนกว่าจะมีคนรับออเดอร์` }]);
+    const r = await this.line.pushResult(groupId, [{ type: 'text', text: `ทดสอบจาก ${store}: กลุ่มนี้จะได้รับแจ้งเตือนออเดอร์ออนไลน์ใหม่ พร้อมรูปบิลและโน้ตของลูกค้า และเตือนซ้ำทุก 10 นาทีจนกว่าจะมีคนรับออเดอร์` }]);
     return { ok: r.ok, message: r.ok ? `ส่งข้อความทดสอบไปที่กลุ่ม "${g.name || groupId}" แล้ว` : r.text };
   }
 
@@ -152,7 +160,7 @@ export class LineStaffService implements OnModuleInit, OnModuleDestroy {
       where: { staffAlertNextAt: { lte: now } },
       orderBy: { staffAlertNextAt: 'asc' },
       take: 50,
-      include: { items: { select: { id: true } } },
+      include: { items: { orderBy: { sortOrder: 'asc' }, select: { productName: true, unitName: true, quantity: true, unitPrice: true, total: true, variantPicks: true, note: true } } },
     });
     if (!due.length) return 0;
     const c = await this.line.config();
@@ -197,11 +205,50 @@ export class LineStaffService implements OnModuleInit, OnModuleDestroy {
         how,
         `เปิดในหลังบ้าน: ${base}/online-orders?id=${o.id}`,
       ].join('\n');
-      const r = await this.line.pushResult(c.staffGroupId, [{ type: 'text', text }]);
+      const pictures = kind === 'NEW' ? await this.orderPictures(o, store, c.publicBaseUrl) : [];
+      const r = await this.line.pushAll(c.staffGroupId, [{ type: 'text', text }, ...pictures]);
       if (r.status === 429) this.quotaCache = null; // ask LINE again next time
-      await this.log_(o.id, kind, c.staffGroupId, r.ok, kind === 'NEW' ? `แจ้งกลุ่มพนักงาน: ${r.text}` : `เตือนครั้งที่ ${count - 1}: ${r.text}`);
+      const withPics = pictures.length ? ` (พร้อมรูปบิล ${pictures.length} รูป)` : '';
+      await this.log_(o.id, kind, c.staffGroupId, r.ok, kind === 'NEW' ? `แจ้งกลุ่มพนักงาน${withPics}: ${r.text}` : `เตือนครั้งที่ ${count - 1}: ${r.text}`);
     }
     return handled;
+  }
+
+  /**
+   * Pictures of the new order (docs/online-order-staff-image.md), stored like the POS bill pictures and loaded by
+   * LINE through the same signed link. None without an https shop address, or when drawing fails (text only then).
+   */
+  private async orderPictures(
+    o: { orderNo: string; createdAt: Date; contactName: string; contactPhone: string; fulfillment: string; address: string | null; note: string | null; subtotal: unknown; deliveryFee: unknown; totalAmount: unknown; items: { productName: string; unitName: string; quantity: unknown; unitPrice: unknown; total: unknown; variantPicks: unknown; note: string | null }[] },
+    store: string,
+    publicBaseUrl: string | null | undefined,
+  ): Promise<LineMessage[]> {
+    if (!/^https:\/\//.test(publicBaseUrl || '')) return [];
+    try {
+      const pics = renderStaffOrderImages(
+        {
+          ...o,
+          subtotal: Number(o.subtotal),
+          deliveryFee: o.deliveryFee === null || o.deliveryFee === undefined ? null : Number(o.deliveryFee),
+          totalAmount: Number(o.totalAmount),
+          items: o.items.map((i) => ({ ...i, quantity: Number(i.quantity), unitPrice: Number(i.unitPrice), total: Number(i.total) })),
+        },
+        store,
+      );
+      if (!pics.length) return [];
+      const base = publicBaseUrl!.replace(/\/+$/, '');
+      await this.prisma.posBillImage.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - BILL_IMAGE_KEEP_DAYS * 86400_000) } } });
+      const out: LineMessage[] = [];
+      for (const p of pics) {
+        const row = await this.prisma.posBillImage.create({ data: { customerId: null, image: new Uint8Array(p.image), preview: new Uint8Array(p.preview) }, select: { id: true } });
+        const sig = signValue(`bill|${row.id}`);
+        out.push({ type: 'image', originalContentUrl: `${base}/api/public/shop/bill/${row.id}.jpg?s=${sig}`, previewImageUrl: `${base}/api/public/shop/bill/${row.id}-p.jpg?s=${sig}` });
+      }
+      return out;
+    } catch (e) {
+      this.log.warn(`order picture ${o.orderNo}: ${(e as Error)?.message || e}`);
+      return [];
+    }
   }
 
   /** Send log of one order (newest first). */

@@ -5055,7 +5055,7 @@ d('store flow (e2e)', () => {
     const GROUP = 'C' + 'a1'.repeat(16);
     const CHAT_USER = 'U' + 'c3'.repeat(16);
     const CHAT_MEMBER = 'U' + 'e7'.repeat(16);
-    const pushes: { to: string; text: string }[] = [];
+    const pushes: { to: string; text: string; messages: any[] }[] = [];
     const quota = { type: 'limited', value: 200, used: 10 };
     let lineServer: httpModule.Server;
     let staff: LineStaffService;
@@ -5081,7 +5081,7 @@ d('store flow (e2e)', () => {
           res.setHeader('content-type', 'application/json');
           if (req.url === '/v2/bot/message/push') {
             const b = JSON.parse(body);
-            pushes.push({ to: b.to, text: b.messages?.[0]?.text || '' });
+            pushes.push({ to: b.to, text: b.messages?.[0]?.text || '', messages: b.messages || [] });
             res.end('{}');
           } else if (req.url === `/v2/bot/profile/${CHAT_USER}`) {
             res.end(JSON.stringify({ userId: CHAT_USER, displayName: 'คุณแชต ทดสอบ' }));
@@ -5224,6 +5224,48 @@ d('store flow (e2e)', () => {
       expect(d.staffAlerts.log).toHaveLength(7);
       expect(d.staffAlerts.log.every((l: any) => l.ok)).toBe(true);
       expect(d.staffAlerts.log[0].result).toContain('เตือนครั้งที่ 6');
+    });
+
+    it('new order with an https shop address: the alert carries the bill picture (lines, picks, notes); reminders are text (docs/online-order-staff-image.md)', async () => {
+      const before = await db.onlineShopConfig.findUnique({ where: { id: 1 }, select: { publicBaseUrl: true } });
+      await db.onlineShopConfig.update({ where: { id: 1 }, data: { publicBaseUrl: 'https://shop.example.com' } });
+      try {
+        const product = await db.product.findFirstOrThrow({ where: { isActive: true }, select: { id: true } });
+        const o = await db.onlineOrder.create({
+          data: {
+            orderNo: `WBPIC-${Date.now()}`, lineUserId: 'U' + 'b2'.repeat(16), fulfillment: 'DELIVERY', contactName: 'ลูกค้ารูปบิล', contactPhone: '0812345678', address: '9 ถนนทดสอบ',
+            subtotal: 290, deliveryFee: 40, totalAmount: 330,
+            items: { create: [
+              { productId: product.id, productName: 'สีทาบ้าน', unitName: 'กระป๋อง', quantity: 2, unitPrice: 120, total: 240, sortOrder: 0, note: 'ขอสีเข้ม', variantPicks: [{ name: 'ขาว', qty: 1 }, { name: 'ครีม', qty: 1 }] },
+              { productId: product.id, productName: 'แปรง', unitName: 'อัน', quantity: 1, unitPrice: 50, total: 50, sortOrder: 1 },
+            ] },
+          },
+        });
+        pushes.length = 0;
+        await staff.orderPlaced(o.id);
+        await staff.runDue(new Date());
+        expect(pushes).toHaveLength(1); // one push: the text, then the picture
+        const [text, pic, ...rest] = pushes[0].messages;
+        expect(rest).toEqual([]);
+        expect(text.text).toContain(`ออเดอร์ออนไลน์ใหม่ ${o.orderNo}`);
+        expect(pic).toMatchObject({ type: 'image', originalContentUrl: expect.stringMatching(/^https:\/\/shop\.example\.com\/api\/public\/shop\/bill\/[0-9a-f-]{36}\.jpg\?s=/), previewImageUrl: expect.stringMatching(/-p\.jpg\?s=/) });
+        // LINE loads it through the signed link (a wrong signature gets nothing)
+        const url = new URL(pic.originalContentUrl);
+        const img = await request(app.getHttpServer()).get(url.pathname + url.search).expect(200);
+        expect(img.headers['content-type']).toContain('image/jpeg');
+        expect(img.body.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+        await request(app.getHttpServer()).get(url.pathname + '?s=AAAA').expect(404);
+        const log = (await api('get', `/online-shop/orders/${o.id}`, A).expect(200)).body.staffAlerts.log;
+        expect(log[0].result).toContain('พร้อมรูปบิล 1 รูป');
+        // a reminder: text only
+        await staff.runDue(new Date(Date.now() + 11 * 60_000));
+        expect(pushes).toHaveLength(2);
+        expect(pushes[1].messages).toHaveLength(1);
+        expect(pushes[1].text).toContain('เตือนครั้งที่ 1/6');
+        await db.onlineOrder.update({ where: { id: o.id }, data: { staffAlertNextAt: null } });
+      } finally {
+        await db.onlineShopConfig.update({ where: { id: 1 }, data: { publicBaseUrl: before?.publicBaseUrl ?? null } });
+      }
     });
 
     it('claimed or accepted: no more reminders; quota used up: nothing sent, logged', async () => {
