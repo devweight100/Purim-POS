@@ -16,7 +16,9 @@ const BASE = `http://${FAKE_STAFF_HOST}:${STAFF_GATEWAY_PORT}`;
 test.use({
   baseURL: BASE,
   launchOptions: { args: [`--host-resolver-rules=MAP ${FAKE_STAFF_HOST} 127.0.0.1`] },
-  extraHTTPHeaders: { 'cf-ray': '8f00dd-SIN', 'cf-connecting-ip': '203.0.113.61', 'cf-visitor': '{"scheme":"https"}' },
+  // plain http to the test gateway, so cf-visitor says http (an https visitor's page asks the browser to upgrade every
+  // request, docs/https-remote.md; this http test server cannot answer that)
+  extraHTTPHeaders: { 'cf-ray': '8f00dd-SIN', 'cf-connecting-ip': '203.0.113.61', 'cf-visitor': '{"scheme":"http"}' },
 });
 test.describe.configure({ mode: 'serial' });
 
