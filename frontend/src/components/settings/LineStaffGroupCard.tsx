@@ -103,8 +103,8 @@ export function LineStaffGroupCard({ hasMessagingToken }: { hasMessagingToken: b
           </label>
           <label className="space-y-1">
             <span className="font-semibold">ที่อยู่หลังบ้าน (ลิงก์ในข้อความแจ้งเตือน)</span>
-            <Input value={backOffice} onChange={(e) => setBackOffice(e.target.value)} placeholder="http://192.168.1.10:3000" />
-            <span className="text-xs text-slate-500">เปิดได้เฉพาะโทรศัพท์ / เครื่องที่ต่อ Wi-Fi ร้าน</span>
+            <Input value={backOffice} onChange={(e) => setBackOffice(e.target.value)} placeholder="https://pos.ชื่อร้าน.com" />
+            <span className="text-xs text-slate-500">เว้นว่าง = ใช้ที่อยู่เข้าจากนอกร้าน (https) ถ้าตั้งไว้ ไม่งั้นใช้ที่อยู่ในร้าน (http://เลขเครื่องแม่:3000) ซึ่งเปิดได้เฉพาะเครื่องที่ต่อ Wi-Fi ร้าน</span>
           </label>
         </div>
         <div className="flex flex-wrap gap-btn">

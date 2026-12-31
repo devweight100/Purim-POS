@@ -984,6 +984,16 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
 - Needs a new desktop app version (clients update from the server).
 
+## 2026-12-31 HTTPS only from outside the shop (docs/https-remote.md)
+
+- Owner: Chrome on a phone warned the site was unsafe after the Cloudflare e-mail code on pos.<domain>; "แก้โค้ดให้เป็น https ทั้งหมด".
+- Checked over real https (local https front + staff gateway): 27 pages and routes, no http request, no http
+  redirect, no mixed content. Stored picture addresses were not tried (empty test database).
+- Pages for the staff / shop host opened with https now carry `upgrade-insecure-requests` + HSTS (`proxy.ts`); LAN
+  unchanged. Staff LINE alert links default to `https://<STAFF_REMOTE_HOST>` when it is set.
+- If the warning stays: a red "Dangerous site" page = Google Safe Browsing (Search Console review); "connection is not
+  private" = Cloudflare certificate.
+
 ## 2026-12-30 Transfers by customer and receiving account; the account on debt receipts (docs/transfer-receipts-report.md)
 
 - รายงาน > ช่องทางชำระ: "รายการเงินโอนเข้าบัญชี" lists every transfer / QR (sales, debt receipts, refunds) with the

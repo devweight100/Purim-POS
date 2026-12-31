@@ -6,6 +6,7 @@ import { realtimeBus } from '../events/events.service';
 import { LineService } from './line.service';
 import { LineChatService } from './line-chat.service';
 import { round2 } from '../../../shared/src/money';
+import { staffRemoteHosts } from '../../../shared/src/cf-access';
 import { renderStaffOrderImages } from './online-order-image';
 import { BILL_IMAGE_KEEP_DAYS } from './pos-bill-line.service';
 import { signValue } from './shop-session';
@@ -42,6 +43,13 @@ export function captureLineRawBody(req: any, _res: unknown, buf: Buffer) {
 }
 
 const fmt = (n: number) => n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Link base in staff alerts when the owner set none: the staff host over https when staff remote access is on
+ *  (opens from any phone, docs/https-remote.md), else the server's LAN address (shop Wi-Fi only). */
+export function defaultBackOfficeUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const staff = staffRemoteHosts(env)[0];
+  return staff ? `https://${staff}` : lanBackOfficeUrl();
+}
 
 function lanBackOfficeUrl(): string {
   const port = process.env.POS_PORT || 3000;
@@ -114,7 +122,7 @@ export class LineStaffService implements OnModuleInit, OnModuleDestroy {
       picturesReady: /^https:\/\//.test(c.publicBaseUrl || ''),
       webhookPath: LINE_WEBHOOK_PATH,
       webhookUrl: c.publicBaseUrl ? `${c.publicBaseUrl.replace(/\/+$/, '')}${LINE_WEBHOOK_PATH}` : null,
-      backOfficeUrl: c.backOfficeUrl || lanBackOfficeUrl(),
+      backOfficeUrl: c.backOfficeUrl || defaultBackOfficeUrl(),
       groups: rows.map((g) => ({ groupId: g.groupId, name: g.name, joinedAt: g.joinedAt, lastEventAt: g.lastEventAt, left: !!g.leftAt, selected: g.groupId === c.staffGroupId })),
     };
   }
@@ -165,7 +173,7 @@ export class LineStaffService implements OnModuleInit, OnModuleDestroy {
     if (!due.length) return 0;
     const c = await this.line.config();
     const store = (await this.prisma.storeSettings.findFirst({ select: { storeName: true } }))?.storeName || 'ร้าน';
-    const base = (c.backOfficeUrl || lanBackOfficeUrl()).replace(/\/+$/, '');
+    const base = (c.backOfficeUrl || defaultBackOfficeUrl()).replace(/\/+$/, '');
     let handled = 0;
     for (const o of due) {
       // accepted / claimed / cancelled since: nothing more to send

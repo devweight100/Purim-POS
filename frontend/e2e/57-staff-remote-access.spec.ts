@@ -16,7 +16,10 @@ test.use({
   baseURL: BASE,
   launchOptions: { args: [`--host-resolver-rules=MAP ${FAKE_STAFF_HOST} 127.0.0.1`] },
   // what Cloudflare adds to every proxied request: without the staff-host rule these alone mean "shop only"
-  extraHTTPHeaders: { 'cf-ray': '8f00cc-SIN', 'cf-connecting-ip': '203.0.113.60', 'cf-visitor': '{"scheme":"https"}' },
+  // (this browser talks plain http to the gateway, so cf-visitor says http: an https visitor's page would ask the
+  // browser to upgrade every request, which this http test server cannot answer; the https headers are checked
+  // with raw requests in the last test)
+  extraHTTPHeaders: { 'cf-ray': '8f00cc-SIN', 'cf-connecting-ip': '203.0.113.60', 'cf-visitor': '{"scheme":"http"}' },
 });
 
 const key = () => fs.readFileSync(CF_ACCESS_KEY_FILE, 'utf8');
@@ -24,11 +27,11 @@ const accessCookie = (value: string) => ({ name: 'CF_Authorization', value, doma
 
 /** Raw request with any Host header (Node fetch cannot set Host). */
 function raw(port: number, path: string, headers: Record<string, string>) {
-  return new Promise<{ status: number; body: string }>((resolve, reject) => {
+  return new Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }>((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, path, headers }, (res) => {
       let body = '';
       res.on('data', (c) => (body += c));
-      res.on('end', () => resolve({ status: res.statusCode || 0, body }));
+      res.on('end', () => resolve({ status: res.statusCode || 0, body, headers: res.headers }));
     });
     req.on('error', reject);
     req.end();
@@ -96,6 +99,26 @@ test.describe('staff remote access (Cloudflare Access)', () => {
     // the shop gateway: staff paths stay 404 even for the staff host with a valid JWT
     for (const p of ['/login', '/pos', '/api/products']) {
       expect((await raw(SHOP_GATEWAY_PORT, p, { ...cf, 'cf-access-jwt-assertion': signAccessJwt(key()) })).status).toBe(404);
+    }
+    // https only from outside (owner 2026-12-31 "แก้โค้ดให้เป็น https ทั้งหมด", docs/https-remote.md): the staff host's
+    // pages and API ask the browser to fetch every http:// address over https and to remember https for the host
+    const jwt = { ...cf, 'cf-visitor': '{"scheme":"https"}', 'cf-access-jwt-assertion': signAccessJwt(key()) };
+    for (const p of ['/login', '/pos', '/products']) {
+      const r = await raw(FRONTEND_PORT, p, jwt);
+      expect(r.headers['content-security-policy'], p).toBe('upgrade-insecure-requests');
+      expect(r.headers['strict-transport-security'], p).toBe('max-age=31536000');
+    }
+    // through the staff gateway too (what cloudflared really talks to)
+    expect((await raw(STAFF_GATEWAY_PORT, '/login', jwt)).headers['content-security-policy']).toBe('upgrade-insecure-requests');
+    // the shop page (Cloudflare) gets the same; the shop's own machines (LAN, plain http) get neither
+    const shop = await raw(FRONTEND_PORT, '/shop', { host: '127.0.0.1', 'cf-ray': '8f-SIN', 'cf-visitor': '{"scheme":"https"}' });
+    expect(shop.headers['content-security-policy']).toBe('upgrade-insecure-requests');
+    // opened with plain http through Cloudflare (the browser is not on https): nothing to upgrade to, no headers
+    expect((await raw(FRONTEND_PORT, '/login', { ...jwt, 'cf-visitor': '{"scheme":"http"}' })).headers['content-security-policy']).toBeUndefined();
+    for (const p of ['/login', '/pos', '/products']) {
+      const lan = await raw(FRONTEND_PORT, p, { host: '192.168.1.10:3000' });
+      expect(lan.headers['content-security-policy'], p).toBeUndefined();
+      expect(lan.headers['strict-transport-security'], p).toBeUndefined();
     }
     // a spoofed host through Cloudflare keeps the shop-only rule at Next
     expect((await raw(FRONTEND_PORT, '/login', { ...cf, host: 'evil.example.com', 'cf-access-jwt-assertion': signAccessJwt(key()) })).status).toBe(404);

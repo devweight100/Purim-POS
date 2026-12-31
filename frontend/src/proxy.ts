@@ -15,7 +15,33 @@ import { staffAccessVerifier } from '@/lib/remote/staff-access';
  *    `x-forwarded-host`, so the backend saw every terminal as 127.0.0.1 (store monitor showed the server's address
  *    for every machine). Pass the caller's address on as `x-forwarded-for`; the backend trusts it only because the
  *    request reaches it from localhost (this server). Verified remote requests use Cloudflare's visitor address.
+ * 4. HTTPS only from outside the shop (docs/https-remote.md): a page answer to the staff or shop host that the
+ *    visitor opened with https (Cloudflare's `cf-visitor`) carries `upgrade-insecure-requests` (any http:// picture / file the page names is fetched over
+ *    https, so the browser never calls the page "not secure") and HSTS (the phone always opens that host with
+ *    https). LAN answers (http://<server IP>:3000) carry neither, so the shop's own machines keep working.
  */
+/** Headers for answers that leave the shop through Cloudflare (rule 4). */
+export const HTTPS_ONLY_HEADERS: Record<string, string> = {
+  'content-security-policy': 'upgrade-insecure-requests',
+  'strict-transport-security': 'max-age=31536000',
+};
+
+/** The visitor's browser used https: Cloudflare's `cf-visitor` says so (only meaningful off the LAN). */
+export function visitorUsedHttps(cfVisitor: string | null): boolean {
+  try {
+    return JSON.parse(cfVisitor || '{}')?.scheme === 'https';
+  } catch {
+    return false;
+  }
+}
+
+function httpsOnly(res: NextResponse, kind: string, request: NextRequest): NextResponse {
+  if (kind !== 'lan' && visitorUsedHttps(request.headers.get('cf-visitor'))) {
+    for (const [k, v] of Object.entries(HTTPS_ONLY_HEADERS)) res.headers.set(k, v);
+  }
+  return res;
+}
+
 export async function proxy(request: NextRequest) {
   const get = (n: string) => request.headers.get(n);
   const kind = classifyRequest(get, parseHosts(process.env.SHOP_PUBLIC_HOST), staffRemoteHosts(process.env));
@@ -34,12 +60,12 @@ export async function proxy(request: NextRequest) {
     }
     remoteIp = (get('cf-connecting-ip') || '').trim();
   }
-  if (!path.startsWith('/api/')) return NextResponse.next();
+  if (!path.startsWith('/api/')) return httpsOnly(NextResponse.next(), kind, request);
   const clientIp = remoteIp || (request.headers.get('x-forwarded-for') || '').split(',')[0].trim();
-  if (!clientIp) return NextResponse.next();
+  if (!clientIp) return httpsOnly(NextResponse.next(), kind, request);
   const headers = new Headers(request.headers);
   headers.set('x-forwarded-for', clientIp);
-  return NextResponse.next({ request: { headers } });
+  return httpsOnly(NextResponse.next({ request: { headers } }), kind, request);
 }
 
 // No matcher: the proxy runs for every request (public ones must be checked everywhere, static files included).
