@@ -984,6 +984,12 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
 - Needs a new desktop app version (clients update from the server).
 
+## 2027-01-01 รับงาน online orders on the POS (docs/pos-accept-online-order.md)
+
+- Owner: "ทำให้กดรับงานออนไลน์ได้ที่หน้า POS เลย".
+- The POS red bar has "รับงาน (Alt+A)": a window with the oldest new order (items, line notes, address, total; fee for
+  delivery), Enter accepts with the existing accept API. "เปิดออเดอร์ (Alt+O)" stays. Frontend only.
+
 ## 2026-12-31 HTTPS only from outside the shop (docs/https-remote.md)
 
 - Owner: Chrome on a phone warned the site was unsafe after the Cloudflare e-mail code on pos.<domain>; "แก้โค้ดให้เป็น https ทั้งหมด".

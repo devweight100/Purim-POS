@@ -8,6 +8,7 @@ import { formatCurrency } from '@/lib/utils';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { hasPermission } from '@/lib/permissions';
 import { playChime, useOnlineCounts } from '@/lib/online-orders';
+import { PosAcceptOnlineOrder } from './PosAcceptOnlineOrder';
 
 /** How often the POS chimes again while a new online order still waits to be accepted (and the alert is not closed). */
 export const POS_ONLINE_REMIND_MS = 2 * 60_000;
@@ -23,7 +24,8 @@ interface NewRow {
 /**
  * POS: a bar that stays on the sales screen while LINE / back-office orders wait in "ใหม่" (owner 2026-12-21:
  * "เพิ่มแจ้งเตือนเมื่อมีออเดอร์ออนไลน์ให้หน้าขายเห็นด้วย"; docs/pos-online-order-alert.md).
- * - Shows the count and the oldest waiting order. "เปิดออเดอร์" (Alt+O) opens it in ออเดอร์ออนไลน์.
+ * - Shows the count and the oldest waiting order. "รับงาน" (Alt+A) accepts it right here (PosAcceptOnlineOrder, owner
+ *   2027-01-01, docs/pos-accept-online-order.md); "เปิดออเดอร์" (Alt+O) opens it in ออเดอร์ออนไลน์.
  * - Goes away by itself once every new order has been accepted or rejected (on any machine).
  * - × hides it until another order comes in; the tab title shows "(N) ออเดอร์ออนไลน์ใหม่" meanwhile.
  * - Chimes again every 2 minutes while orders wait and the bar is open.
@@ -37,6 +39,7 @@ export function PosOnlineOrderAlert() {
   const [first, setFirst] = useState<NewRow | null>(null);
   // the count at which the cashier closed the bar: it comes back when more orders arrive
   const [closedAt, setClosedAt] = useState<number | null>(null);
+  const [accepting, setAccepting] = useState<string | null>(null);
   const visible = allowed && count > 0 && (closedAt === null || count > closedAt);
 
   // the oldest waiting order (list "NEW" is oldest first), fetched again whenever the count changes
@@ -83,23 +86,43 @@ export function PosOnlineOrderAlert() {
     [router, firstId],
   );
 
-  // Alt+O opens the order from anywhere on the sales screen (not while a dialog is open)
+  const acceptFirst = useCallback(() => {
+    if (firstId) setAccepting(firstId);
+  }, [firstId]);
+
+  // Alt+O opens the order, Alt+A accepts it, from anywhere on the sales screen (not while a dialog is open)
   useEffect(() => {
     if (!visible) return;
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
-      if (e.code !== 'KeyO' && e.key.toLowerCase() !== 'o') return;
+      const k = e.key.toLowerCase();
+      const open = e.code === 'KeyO' || k === 'o';
+      const take = e.code === 'KeyA' || k === 'a';
+      if (!open && !take) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       e.preventDefault();
-      openOrder();
+      if (open) openOrder();
+      else acceptFirst();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [visible, openOrder]);
+  }, [visible, openOrder, acceptFirst]);
 
-  if (!visible) return null;
+  const dialog = (
+    <PosAcceptOnlineOrder
+      orderId={accepting}
+      onClose={() => setAccepting(null)}
+      onOpenFull={(id) => {
+        setAccepting(null);
+        router.push(`/online-orders?id=${encodeURIComponent(id)}`);
+      }}
+    />
+  );
+  if (!visible) return dialog;
   const how = first?.fulfillment === 'DELIVERY' ? 'ให้ร้านไปส่ง' : first?.fulfillment === 'PICKUP' ? 'มารับเอง' : '';
   return (
+    <>
+    {dialog}
     <div
       role="alert"
       data-testid="pos-online-alert"
@@ -126,11 +149,20 @@ export function PosOnlineOrderAlert() {
       <div className="flex shrink-0 items-center gap-2">
         <button
           type="button"
+          data-testid="pos-online-alert-accept"
+          onClick={acceptFirst}
+          disabled={!firstId}
+          className="h-10 rounded-lg bg-white px-4 text-sm font-extrabold text-rose-700 shadow-sm hover:bg-rose-50 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+        >
+          รับงาน <span className="font-semibold text-rose-500">(Alt+A)</span>
+        </button>
+        <button
+          type="button"
           data-testid="pos-online-alert-open"
           onClick={openOrder}
-          className="h-10 rounded-lg bg-white px-4 text-sm font-extrabold text-rose-700 shadow-sm hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          className="h-10 rounded-lg bg-white/15 px-4 text-sm font-bold text-white hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         >
-          เปิดออเดอร์ <span className="font-semibold text-rose-500">(Alt+O)</span>
+          เปิดออเดอร์ <span className="font-semibold text-white/80">(Alt+O)</span>
         </button>
         <button
           type="button"
@@ -144,5 +176,6 @@ export function PosOnlineOrderAlert() {
         </button>
       </div>
     </div>
+    </>
   );
 }

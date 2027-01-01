@@ -234,6 +234,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 - **Latest Git tag on `origin`**: `v1.5.26` (2026-12-13 quotations / back-office orders / picking check / POS ค่าส่ง / rainbow P icon) → **Next release tag**: `v1.5.27` (2026-12-14 full-page quotation / back-office order editor + line discount: `backend/`, `frontend/`, `shared/` only, no `desktop/` change; additive migration `20261228000000_order_doc_line_discount`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-14`)**:
+  - `2027-01-01`: POS red bar "รับงาน (Alt+A)" accepts the oldest new online order on the sales screen (`PosAcceptOnlineOrder`, same `/accept` API; docs/pos-accept-online-order.md).
   - `2026-12-31`: staff / shop host pages opened with https carry `upgrade-insecure-requests` + HSTS (`proxy.ts` rule 4, LAN unchanged); staff LINE alert links default to `https://<STAFF_REMOTE_HOST>` (docs/https-remote.md).
   - `2026-12-25`: bill pictures of 12 lines + always a total/QR picture (`billPictures`, `BillPagesDialog` copies one by one), "ไลน์ร้าน" sends any bill to the staff LINE group (`PosBillLineService` `target: 'shop'`; `docs/pos-bill-image.md` §6).
   - `2026-12-30`: transfer list per customer / receiving account in the payments report (`transferReceiptsSql`, `TransferReceiptsTable`), `debt_payments.bank_account_id` printed on debt receipts (docs/transfer-receipts-report.md).

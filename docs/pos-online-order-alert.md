@@ -16,6 +16,7 @@ accepted and wait for payment.
   **ใหม่**. This covers LINE shop orders and back-office orders that wait for the shop to accept them.
   - It shows: "มีออเดอร์ออนไลน์ใหม่ N รายการ รอร้านรับ".
   - Under that, the oldest waiting order: order no. · customer · มารับเอง / ให้ร้านไปส่ง · total.
+- **"รับงาน (Alt+A)"** accepts the oldest order right on the sales screen (2027-01-01, docs/pos-accept-online-order.md).
 - **"เปิดออเดอร์ (Alt+O)"** opens that order in ออเดอร์ออนไลน์ (`/online-orders?id=…`). The cart is kept (it is
   saved locally) and is there again on return to the POS. Alt+O works anywhere on the sales screen except while a
   dialog is open.
