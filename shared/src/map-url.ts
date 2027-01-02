@@ -17,10 +17,11 @@ export function cleanMapUrl(raw: unknown): MapUrlResult {
   if (!found) return { ok: false, error: 'ลิงก์แผนที่ต้องขึ้นต้นด้วย https:// (คัดลอกจากปุ่มแชร์ใน Google Maps)' };
   const url = found[0].replace(/[),.]+$/, '');
   if (url.length > MAP_URL_MAX) return { ok: false, error: `ลิงก์แผนที่ยาวเกิน ${MAP_URL_MAX} ตัวอักษร` };
-  try {
-    const u = new URL(url);
-    if ((u.protocol !== 'https:' && u.protocol !== 'http:') || !u.hostname.includes('.')) throw new Error('bad');
-  } catch {
+  // scheme, optional user@, host name with a dot (letters, digits, - and . ; no URL class: shared code has no DOM /
+  // Node types), optional :port, then a path / query / fragment
+  const m = /^https?:\/\/(?:[^/?#@\s]*@)?([^/?#:\s]+)(?::\d{1,5})?(?:[/?#]\S*)?$/i.exec(url);
+  const host = m?.[1] ?? '';
+  if (!host.includes('.') || !/^[a-z0-9.-]+$/i.test(host) || host.startsWith('.') || host.endsWith('.') || host.includes('..')) {
     return { ok: false, error: 'ลิงก์แผนที่ไม่ถูกต้อง' };
   }
   return { ok: true, value: url };
