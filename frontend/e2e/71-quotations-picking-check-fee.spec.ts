@@ -317,6 +317,8 @@ test('บิลสั่งของ: full-page editor like the PO screen, keys,
   // Esc with unsaved changes asks first; Esc again stays in the editor
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('confirm-dialog')).toBeVisible();
+  // the second Esc belongs to the question: wait until it has the keyboard (CI pressed it while it was still opening)
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-testid="confirm-dialog"]'))).toBe(true);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('confirm-dialog')).toBeHidden();
   await expect(ed).toBeVisible();
