@@ -20,6 +20,8 @@ export interface SupplierProductRow {
   /** low-stock level: the product's own, else the shop's */
   threshold: number;
   low: boolean;
+  /** ยังไม่ได้นับ (docs/stock-uncounted.md) */
+  uncounted: boolean;
   /** base units sold in the last SOLD_DAYS days (bills not voided / refunded) */
   sold30: number;
   /** base units ordered from this supplier and not received yet (open POs) */
@@ -69,7 +71,7 @@ export async function supplierProductsReport(db: Db, opts: { supplierId: string;
        WHERE po.supplier_id = ${supplierId} AND po.status <> 'CANCELLED'
        ORDER BY i.product_id, po.bill_date DESC, po.created_at DESC, po.id DESC)
     SELECT p.id, COALESCE(NULLIF(p.name, ''), 'สินค้า') AS name, COALESCE(p.sku, '') AS sku, COALESCE(NULLIF(p.unit, ''), 'ชิ้น') AS unit,
-           d.linked, d.supplier_sku, d.supplier_product_name,
+           d.linked, d.supplier_sku, d.supplier_product_name, p.stock_uncounted AS uncounted,
            COALESCE(st.stock, 0) AS stock,
            COALESCE(p.min_stock_alert::float8, ${opts.threshold}::float8) AS threshold,
            COALESCE(sold.qty, 0) AS sold30, COALESCE(onord.qty, 0) AS on_order,
@@ -87,7 +89,8 @@ export async function supplierProductsReport(db: Db, opts: { supplierId: string;
     return {
       id: r.id, name: r.name, sku: r.sku, unit: r.unit, linked: !!r.linked,
       supplierSku: r.supplier_sku || null, supplierProductName: r.supplier_product_name || null,
-      stock, threshold, low: stock <= threshold,
+      // ยังไม่ได้นับ: its stock is not a count, so it is never "ถึงจุดสั่งซื้อ" (docs/stock-uncounted.md)
+      stock, threshold, low: !r.uncounted && stock <= threshold, uncounted: !!r.uncounted,
       sold30: Number(r.sold30) || 0, onOrder: Number(r.on_order) || 0,
       lastBought: r.po_number
         ? { date: new Date(r.bill_date).toISOString(), poNumber: r.po_number, quantity: Number(r.last_qty) || 0, unitName: r.last_unit || r.unit, unitCost: opts.canSeeCost ? Number(r.last_cost) || 0 : null }

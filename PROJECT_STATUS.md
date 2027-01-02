@@ -984,6 +984,12 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
 - Needs a new desktop app version (clients update from the server).
 
+## 2027-01-02 ยังไม่ได้นับ instead of stock 999 (docs/stock-uncounted.md)
+
+- `products.stock_uncounted`: sells without the stock check; out of stock value / low alerts; the first count is the
+  opening stock (`STOCK_OPENING`, not a P&L write-off) and clears it. Products › "ยังไม่ได้นับ" filter + a window that lists
+  the 999 products (all ticked, untick the real ones) and marks them. Migration 20270110000000_stock_uncounted.
+
 ## 2027-01-02 Disabling a product sets its stock to 0; disabled products are not listed (docs/product-disable-zero-stock.md)
 
 - ปิดการใช้งาน (single, bulk, PATCH) = SET 0 through the audited adjustment, reason "ปิดใช้งานสินค้า"; /products has no

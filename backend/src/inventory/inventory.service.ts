@@ -265,7 +265,9 @@ export class InventoryService {
     } else {
       if (rawAmount < 0) throw new BadRequestException('ยอดตรวจนับต้องไม่ติดลบ');
       deltaH = amountH - previousStockH;
-      movementType = deltaH >= 0 ? 'ADJUST_ADD' : 'ADJUST_SUB';
+      // ยังไม่ได้นับ: the first count is the opening stock (docs/stock-uncounted.md), not a gain / write-off in the P&L
+      movementType = product.stockUncounted ? 'OPENING' : deltaH >= 0 ? 'ADJUST_ADD' : 'ADJUST_SUB';
+      if (product.stockUncounted) await db.product.update({ where: { id: product.id }, data: { stockUncounted: false } });
       if (deltaH > 0) costValue = await addBatch(deltaH, dto.reason || 'ปรับยอดคงเหลือตามตรวจนับจริง');
       else if (deltaH < 0) costValue = -(await deductFifo(-deltaH));
     }

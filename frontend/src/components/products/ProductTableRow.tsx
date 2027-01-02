@@ -62,7 +62,8 @@ export function ProductTableRow({
   const stockCostOf = stockOnHandCost(p);
   const lowThreshold = lowStockThreshold(p);
   const isNegativeStock = stock < 0;
-  const isLowStock = stock > 0 && stock <= lowThreshold;
+  const uncounted = p.stockUncounted === true;
+  const isLowStock = !uncounted && stock > 0 && stock <= lowThreshold;
   const stockTone = isNegativeStock || stock === 0 ? "text-danger font-medium" : isLowStock ? "text-warn font-medium" : "text-fg";
   const pkgMults = computeMultipliers(pkgUnits);
   const category = categories.find(c => c.id === p.categoryId);
@@ -104,6 +105,9 @@ export function ProductTableRow({
               <span className="line-clamp-2 break-words" title={p.name} data-testid="product-name">{p.name}</span>
               {inactive && (
                 <StatusChip tone="neutral" data-testid="product-inactive-chip">ปิดใช้งาน</StatusChip>
+              )}
+              {uncounted && (
+                <StatusChip tone="warning" data-testid="product-uncounted-chip" title="สต็อกยังไม่ได้นับจริง: ขายได้ตามปกติ ไม่นับในมูลค่าสต็อกและการเตือนจำนวนต่ำ นับครั้งแรกแล้วหายเอง">ยังไม่ได้นับ</StatusChip>
               )}
               {p.isBundle && (
                 <span className="shrink-0 text-sub font-normal text-muted-foreground">

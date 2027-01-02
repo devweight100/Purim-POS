@@ -123,7 +123,7 @@ export function claimOverQuotaReasons(
 }
 
 /** A product (or a bundle's part) this bill takes from stock: the stock before the bill and the base units taken. */
-export interface StockUse { name: string; unit: string; had: number; need: number }
+export interface StockUse { name: string; unit: string; had: number; need: number; /** ยังไม่ได้นับ: no check (docs/stock-uncounted.md) */ uncounted?: boolean }
 
 const qtyText = (n: number) => String(Math.round(n * 100) / 100);
 
@@ -134,7 +134,7 @@ const qtyText = (n: number) => String(Math.round(n * 100) / 100);
 export function stockShortReasons(uses: Iterable<StockUse>): { code: 'STOCK_SHORT'; message: string }[] {
   const out: { code: 'STOCK_SHORT'; message: string }[] = [];
   for (const u of uses) {
-    if (!(u.need > u.had + 1e-9)) continue;
+    if (u.uncounted || !(u.need > u.had + 1e-9)) continue;
     const unit = u.unit || 'ชิ้น';
     out.push({
       code: 'STOCK_SHORT',

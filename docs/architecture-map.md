@@ -234,6 +234,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 - **Latest Git tag on `origin`**: `v1.5.26` (2026-12-13 quotations / back-office orders / picking check / POS ค่าส่ง / rainbow P icon) → **Next release tag**: `v1.5.27` (2026-12-14 full-page quotation / back-office order editor + line discount: `backend/`, `frontend/`, `shared/` only, no `desktop/` change; additive migration `20261228000000_order_doc_line_discount`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-14`)**:
+  - `2027-01-02`: ยังไม่ได้นับ (`products.stock_uncounted`; `adjustStock` OPENING on the first SET; `/products/uncounted-candidates`, `/products/mark-uncounted`, `UncountedMarkDialog`; docs/stock-uncounted.md).
   - `2027-01-02`: disabling a product sets its stock to 0 (`ProductsService.zeroStockOnDisable`); disabled products are not listed on /products or /inventory (docs/product-disable-zero-stock.md).
   - `2027-01-02`: products by supplier (`backend/src/reports/supplier-products.ts`, `/reports/suppliers`, PO `PoSupplierCatalogDialog` uses it; docs/supplier-products-report.md).
   - `2027-01-02`: online orders accept → pay (no จัดของ/ส่งของ steps; payment closes delivery too; customer LINE only accept/cancel); new orders in the POS held bills with รับงาน (`PosOnlineOrders.tsx`; docs/online-orders-accept-then-pay.md). POS history search cleared on close (docs/pos-history-search-reset.md).

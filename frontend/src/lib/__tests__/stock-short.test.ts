@@ -34,6 +34,14 @@ describe('cartStockShorts (docs/pos-stock-short.md)', () => {
     expect(cartStockShorts([line('fee', 3), line('svc', 1), line('nope', 9)], of)).toEqual([]);
   });
 
+  it('ยังไม่ได้นับ (docs/stock-uncounted.md): never short, alone or as a set part', () => {
+    const l2 = new Map<string, Product>([
+      ['u', product('u', 0, { stockUncounted: true })],
+      ['set2', product('set2', 0, { isBundle: true, bundleItems: [{ childProductId: 'u', quantity: 5 }] })],
+    ]);
+    expect(cartStockShorts([line('u', 50), line('set2', 3)], (id) => l2.get(id))).toEqual([]);
+  });
+
   it('the warning text says whether a PIN is needed', () => {
     const s: StockShort = { productId: 'a', name: 'น้ำ', unit: 'ขวด', have: 1, need: 3 };
     expect(stockShortText(s, true)).toBe('"น้ำ" เหลือในสต็อก 1 ขวด แต่ในบิล 3 ขวด · ตอนชำระเงินต้องให้ผู้จัดการใส่ PIN');

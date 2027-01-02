@@ -139,10 +139,10 @@ export class OrdersService {
 
       // stock this bill takes per product (bundle parts included): selling more than there is needs a PIN below
       const stockUse = new Map<string, StockUse>();
-      const useStock = (id: string, name: string, unit: string, had: number, qty: number) => {
+      const useStock = (id: string, name: string, unit: string, had: number, qty: number, uncounted?: boolean) => {
         const u = stockUse.get(id);
         if (u) u.need = addQty(u.need, qty);
-        else stockUse.set(id, { name, unit, had, need: qty });
+        else stockUse.set(id, { name, unit, had, need: qty, uncounted: !!uncounted });
       };
       // 3. Deduct FIFO Inventory
       for (const item of data.items) {
@@ -207,7 +207,7 @@ export class OrdersService {
             });
             const previousStock = qn(prevStockAgg._sum.quantityRemaining);
             const currentStock = subQty(previousStock, childDeductQty);
-            useStock(bi.childProductId, bi.childProduct.name, bi.childProduct.unit || '', previousStock, childDeductQty);
+            useStock(bi.childProductId, bi.childProduct.name, bi.childProduct.unit || '', previousStock, childDeductQty, (bi.childProduct as any).stockUncounted);
 
             const childFifo = await this.inventory.deductFIFO(bi.childProductId, childDeductQty, tx);
             itemCogs += childFifo.totalCost;
@@ -255,7 +255,7 @@ export class OrdersService {
           });
           const previousStock = qn(prevStockAgg._sum.quantityRemaining);
           const currentStock = subQty(previousStock, baseQuantity);
-          useStock(product.id, product.name, product.unit || '', previousStock, baseQuantity);
+          useStock(product.id, product.name, product.unit || '', previousStock, baseQuantity, (product as any).stockUncounted);
 
           const fifoResult = await this.inventory.deductFIFO(item.productId, baseQuantity, tx);
           itemCogs = fifoResult.totalCost;

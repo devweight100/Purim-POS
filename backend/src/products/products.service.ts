@@ -70,6 +70,8 @@ export function parseQtyPerPrev(value: unknown, unitName: string): number {
 }
 
 /** Who saves a product form (the stock field needs the stock adjustment permission). */
+const MAX_UNCOUNTED_MIN = 1_000_000;
+
 export interface ProductActor {
   id?: string;
   fullName?: string;
@@ -685,7 +687,7 @@ export class ProductsService {
     const limit = Math.max(1, Math.min(500, Math.floor(opts.limit || 50)));
     const stock = opts.stock || 'all';
     // instock = stock > 0, nostock = 0 or below (export filter "หมด")
-    if (!['all', 'low', 'out', 'normal', 'negative', 'reorder', 'instock', 'nostock'].includes(stock)) throw new BadRequestException('ตัวกรองสต็อกไม่ถูกต้อง');
+    if (!['all', 'low', 'out', 'normal', 'negative', 'reorder', 'instock', 'nostock', 'uncounted'].includes(stock)) throw new BadRequestException('ตัวกรองสต็อกไม่ถูกต้อง');
     const status = opts.status || 'all';
     if (!['all', 'active', 'inactive'].includes(status)) throw new BadRequestException('ตัวกรองสถานะไม่ถูกต้อง');
     const dir = opts.dir === 'desc' ? 'DESC' : 'ASC';
@@ -737,6 +739,9 @@ export class ProductsService {
     // service lines (ค่าส่ง) hold no stock: never in a stock filter
     if (stock !== 'all') conds.push(Prisma.sql`NOT x.is_service`);
     if (stock === 'out') conds.push(Prisma.sql`x.stock = 0`);
+    // ยังไม่ได้นับ (docs/stock-uncounted.md): its own filter; never in a low-stock / reorder list
+    if (stock === 'uncounted') conds.push(Prisma.sql`x.stock_uncounted`);
+    if (stock === 'low' || stock === 'reorder') conds.push(Prisma.sql`NOT x.stock_uncounted`);
     if (stock === 'low') conds.push(Prisma.sql`x.stock > 0 AND x.stock <= COALESCE(x.min_stock_alert, ${threshold})`);
     if (stock === 'normal') conds.push(Prisma.sql`x.stock > COALESCE(x.min_stock_alert, ${threshold})`);
     if (stock === 'negative') conds.push(Prisma.sql`x.stock < 0`);
@@ -756,7 +761,7 @@ export class ProductsService {
                MIN(floor(COALESCE(s.q, 0) / COALESCE(NULLIF(bi.quantity, 0), 1) + 0.000000001)) AS q
              FROM product_bundle_items bi LEFT JOIN s ON s.product_id = bi.child_product_id GROUP BY bi.bundle_product_id),
       x AS (SELECT p.id, p.name, p.sku, p.manufacturer_name, p.category_id, p.base_price, p.cost_price, p.price_level_1, p.price_level_2, p.price_level_3,
-              p.price_level_4, p.price_level_5, p.min_stock_alert, p.created_at AS pos, p.is_bundle, p.is_service, p.is_active, NULLIF(s.avg_cost, 0) AS avg_cost,
+              p.price_level_4, p.price_level_5, p.min_stock_alert, p.created_at AS pos, p.is_bundle, p.is_service, p.is_active, p.stock_uncounted, NULLIF(s.avg_cost, 0) AS avg_cost,
               CASE WHEN p.is_bundle AND bs.pid IS NOT NULL THEN bs.q ELSE COALESCE(s.q, 0) END AS stock
             FROM products p LEFT JOIN s ON s.product_id = p.id LEFT JOIN bs ON bs.pid = p.id)`;
     const rows = await this.prisma.$queryRaw<{ id: string; total: number; unit_cost: string | null }[]>`${withX}
@@ -769,9 +774,10 @@ export class ProductsService {
       // 0 for users who may not see costs
       const [r] = await this.prisma.$queryRaw<Record<string, string>[]>`${withX}
         SELECT count(*)::text AS "totalItems", COALESCE(sum(x.stock), 0)::text AS "totalBaseUnits",
-          COALESCE(sum(CASE WHEN ${!!opts.canViewCost} AND NOT x.is_bundle AND x.stock > 0
+          COALESCE(sum(CASE WHEN ${!!opts.canViewCost} AND NOT x.is_bundle AND NOT x.stock_uncounted AND x.stock > 0
             THEN x.stock * COALESCE(x.avg_cost, x.cost_price, 0) ELSE 0 END), 0)::text AS "totalValuation",
-          count(*) FILTER (WHERE NOT x.is_service AND x.stock > 0 AND x.stock <= COALESCE(x.min_stock_alert, ${threshold}))::text AS "lowStockCount",
+          count(*) FILTER (WHERE NOT x.is_service AND NOT x.stock_uncounted AND x.stock > 0 AND x.stock <= COALESCE(x.min_stock_alert, ${threshold}))::text AS "lowStockCount",
+          count(*) FILTER (WHERE x.stock_uncounted)::text AS "uncountedCount",
           count(*) FILTER (WHERE NOT x.is_service AND x.stock = 0)::text AS "outOfStockCount",
           count(*) FILTER (WHERE NOT x.is_service AND x.stock < 0)::text AS "negativeStockCount"
         FROM x ${status === 'active' ? Prisma.sql`WHERE x.is_active` : Prisma.empty}`;
@@ -862,7 +868,7 @@ export class ProductsService {
         p.price_level_1 AS "priceLevel1", p.price_level_2 AS "priceLevel2", p.price_level_3 AS "priceLevel3",
         p.price_level_4 AS "priceLevel4", p.price_level_5 AS "priceLevel5",
         p.min_stock_alert AS "minStockAlert",
-        p.unit, p.image_url AS "imageUrl", p.is_bundle AS "isBundle", p.is_service AS "isService", p.is_active AS "isActive", p.show_online AS "showOnline",
+        p.unit, p.image_url AS "imageUrl", p.is_bundle AS "isBundle", p.is_service AS "isService", p.is_active AS "isActive", p.stock_uncounted AS "stockUncounted", p.show_online AS "showOnline",
         COALESCE(p.variant_options, ARRAY[]::text[]) AS "variantOptions",
         p.created_at AS "createdAt", p.updated_at AS "updatedAt",
         COALESCE(bc.j, '[]'::json) AS barcodes, COALESCE(pu.j, '[]'::json) AS "packagingUnits",
@@ -1421,6 +1427,39 @@ export class ProductsService {
       }, tx);
     }
     return held.length;
+  }
+
+  /** Products in use that are counted, hold no stock of their own otherwise, with stock >= min (docs/stock-uncounted.md). */
+  async uncountedCandidates(min: number) {
+    if (!Number.isFinite(min) || min < 1 || min > MAX_UNCOUNTED_MIN) throw new BadRequestException('จำนวนขั้นต่ำไม่ถูกต้อง');
+    const rows = await this.prisma.$queryRaw<{ id: string; name: string; sku: string; unit: string; stock: number }[]>`
+      SELECT p.id, p.name, p.sku, COALESCE(NULLIF(p.unit, ''), 'ชิ้น') AS unit, SUM(b.quantity_remaining)::float8 AS stock
+        FROM products p JOIN stock_batches b ON b.product_id = p.id
+       WHERE p.is_active AND NOT p.is_bundle AND NOT p.is_service AND NOT p.stock_uncounted
+       GROUP BY p.id HAVING SUM(b.quantity_remaining) >= ${min}
+       ORDER BY SUM(b.quantity_remaining) DESC, p.name, p.id LIMIT 5000`;
+    const [{ n }] = await this.prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM products WHERE stock_uncounted`;
+    return { min, items: rows.map((r) => ({ ...r, stock: roundQty(Number(r.stock) || 0) })), uncountedCount: Number(n) || 0 };
+  }
+
+  async markUncounted(ids: string[], actor?: { id?: string; fullName?: string; username?: string }) {
+    const unique = [...new Set(ids)];
+    return businessTransaction(this.prisma, async (tx) => {
+      const rows = await tx.product.findMany({
+        where: { id: { in: unique }, isActive: true, isBundle: false, isService: false, stockUncounted: false },
+        select: { id: true, name: true, sku: true },
+      });
+      if (rows.length) {
+        await tx.product.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { stockUncounted: true } });
+        await tx.auditLog.createMany({
+          data: rows.map((r) => ({
+            userId: actor?.id || null, action: 'PRODUCT_MARK_UNCOUNTED', entity: 'Product', entityId: r.id,
+            details: { productId: r.id, sku: r.sku, productName: r.name, userName: actor?.fullName || actor?.username || 'ระบบ' },
+          })),
+        });
+      }
+      return { marked: rows.length, skipped: unique.length - rows.length };
+    });
   }
 
   async setActive(ids: string[], isActive: boolean, actor?: { id?: string; fullName?: string; username?: string }) {

@@ -167,6 +167,7 @@ export function SupplierProductsReportView() {
                       <div className="font-medium text-slate-900 flex flex-wrap items-center gap-1.5">
                         <span className="break-words">{r.name}</span>
                         {r.low && <StatusChip tone="warning">ถึงจุดสั่งซื้อ</StatusChip>}
+                        {r.uncounted && <StatusChip tone="neutral" title="สต็อกยังไม่ได้นับจริง">ยังไม่ได้นับ</StatusChip>}
                         {!r.linked && <StatusChip tone="neutral" title="ยังไม่ได้ผูกผู้จำหน่ายนี้ในหน้าสินค้า (เคยสั่งซื้อจากใบสั่งซื้อ)">เคยสั่งซื้อ</StatusChip>}
                       </div>
                       <div className="text-xs text-slate-500 tabular-nums">

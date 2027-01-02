@@ -122,6 +122,27 @@ export class ProductsController {
     return costFilterFor(req?.user)(await this.productsService.findByBarcode(code));
   }
 
+  /**
+   * ยังไม่ได้นับ (owner 2027-01-02, docs/stock-uncounted.md): products in use, counted, holding at least `min` (default
+   * 999, the number the shop typed while nothing was counted yet), to review before marking them.
+   */
+  @Get('uncounted-candidates')
+  @RequirePermissions('MANAGE_INVENTORY')
+  uncountedCandidates(@Query('min') min?: string) {
+    return this.productsService.uncountedCandidates(min === undefined || min === '' ? 999 : Number(min));
+  }
+
+  /** Mark the ticked products ยังไม่ได้นับ: { ids } (up to 5000). Nothing moves on their stock card. */
+  @Post('mark-uncounted')
+  @RequirePermissions('MANAGE_INVENTORY')
+  markUncounted(@Body() body: { ids?: unknown }, @Req() req?: any) {
+    const ids = body?.ids;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 5000 || ids.some((x) => typeof x !== 'string' || !x || x.length > 100)) {
+      throw new BadRequestException('รายการสินค้าไม่ถูกต้อง (1-5000 รายการ)');
+    }
+    return this.productsService.markUncounted(ids as string[], req?.user);
+  }
+
   @Get(':id/stock')
   getStock(@Param('id') id: string) {
     return this.productsService.getStock(id);

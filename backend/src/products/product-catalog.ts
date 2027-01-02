@@ -35,6 +35,7 @@ export const catalogSelect = {
   isBundle: true,
   isService: true,
   isActive: true,
+  stockUncounted: true,
   showOnline: true,
   variantOptions: true,
   createdAt: true,

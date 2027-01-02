@@ -13,6 +13,8 @@ export interface SupplierProductRow {
   stock: number;
   threshold: number;
   low: boolean;
+  /** ยังไม่ได้นับ (docs/stock-uncounted.md) */
+  uncounted?: boolean;
   sold30: number;
   onOrder: number;
   lastBought: { date: string; poNumber: string; quantity: number; unitName: string; unitCost: number | null } | null;

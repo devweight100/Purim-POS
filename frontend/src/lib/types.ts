@@ -64,6 +64,8 @@ export interface Product {
   variantOptions?: string[];
   /** shown in the LINE shop (default true; docs/online-shop-photos-home-visibility.md) */
   showOnline?: boolean;
+  /** ยังไม่ได้นับ: sells without the stock check, no low-stock alert (docs/stock-uncounted.md) */
+  stockUncounted?: boolean;
   sku: string;
   categoryId: string;
   category?: string;
@@ -858,6 +860,8 @@ export interface ApiProduct {
   variantOptions?: string[];
   /** shown in the LINE shop (default true; docs/online-shop-photos-home-visibility.md) */
   showOnline?: boolean;
+  /** ยังไม่ได้นับ (docs/stock-uncounted.md) */
+  stockUncounted?: boolean;
   sku: string;
   categoryId?: string | null;
   category?: string;

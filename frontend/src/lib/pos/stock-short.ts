@@ -27,13 +27,14 @@ export function cartStockShorts(items: readonly CartItem[], productOf: (id: stri
   };
   for (const line of items) {
     const p = productOf(line.productId);
-    if (!p || isServiceLine(p as Parameters<typeof isServiceLine>[0])) continue;
+    // ยังไม่ได้นับ (docs/stock-uncounted.md): sells without the stock check, as the server does
+    if (!p || p.stockUncounted || isServiceLine(p as Parameters<typeof isServiceLine>[0])) continue;
     const base = (Number(line.quantity) || 0) * (Number(line.conversionFactor) || 1);
     if (!(base > 0)) continue;
     if (p.isBundle && p.bundleItems && p.bundleItems.length > 0) {
       for (const bi of p.bundleItems) {
         const child = productOf(bi.childProductId) ?? bi.childProduct;
-        if (child && !isServiceLine(child as Parameters<typeof isServiceLine>[0])) add(child, base * (Number(bi.quantity) || 0));
+        if (child && !(child as Product).stockUncounted && !isServiceLine(child as Parameters<typeof isServiceLine>[0])) add(child, base * (Number(bi.quantity) || 0));
       }
     } else add(p, base);
   }

@@ -237,6 +237,9 @@ model Product {
   isActive         Boolean  @default(true) @map("is_active")
   /// shown in the LINE shop (owner 2026-12-23, docs/online-shop-photos-home-visibility.md); false = POS / back office only
   showOnline       Boolean  @default(true) @map("show_online")
+  /// ยังไม่ได้นับ (owner 2027-01-02, docs/stock-uncounted.md): sells without the stock check; left out of stock value and
+  /// low-stock alerts; the first count (SET) is its opening stock (STOCK_OPENING, not a P&L write-off) and clears it
+  stockUncounted   Boolean  @default(false) @map("stock_uncounted")
   /// colour / pattern options of this one product (same barcode, same stock), picked per bill line in the POS and
   /// the LINE shop; empty = none (docs/product-variant-options.md, shared/src/variant-picks.ts)
   variantOptions   String[] @default([]) @map("variant_options")

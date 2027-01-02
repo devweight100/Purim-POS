@@ -63,6 +63,8 @@ export interface ProductRecord {
   defaultSellingUnitId?: string | null;
   /** false = ปิดการใช้งาน */
   isActive?: boolean;
+  /** ยังไม่ได้นับ (docs/stock-uncounted.md) */
+  stockUncounted?: boolean;
 }
 
 export interface CategoryOption {
@@ -163,7 +165,7 @@ export type SetForm = (updater: (prev: ProductForm) => ProductForm) => void;
 // ─── Table ────────────────────────────────────────────────────────────
 export type SortKey = 'name' | 'stock' | 'basePrice' | 'cost' | PriceLevelKey;
 export type SortDir = 'asc' | 'desc';
-export type StockFilter = 'all' | 'low' | 'out';
+export type StockFilter = 'all' | 'low' | 'out' | 'uncounted';
 /** ใช้งาน / ปิดใช้งาน / ทั้งหมด (GET /products/page?status=) */
 export type StatusFilter = 'active' | 'inactive' | 'all';
 

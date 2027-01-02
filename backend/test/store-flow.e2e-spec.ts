@@ -4440,6 +4440,80 @@ d('store flow (e2e)', () => {
       await api('post', `/shifts/${shift.id}/close`, C, { actualCash: sum.expectedCash }).expect(201);
     });
 
+    it('ยังไม่ได้นับ (docs/stock-uncounted.md): review + mark the 999 products; sells without a PIN; no value / low alert; first count = opening stock, not a write-off; disabling one is not a write-off', async () => {
+      const p = await make('สินค้ายังไม่นับ e2e', { minStockAlert: 5000 });
+      const counted = await make('สินค้านับแล้ว 999 e2e');
+      await api('post', '/inventory/adjust', A, { productId: p.id, type: 'SET', amount: 999, reason: 'ตั้งไว้ก่อน' }).expect(201);
+      await api('post', '/inventory/adjust', A, { productId: counted.id, type: 'SET', amount: 999, reason: 'ตั้งไว้ก่อน' }).expect(201);
+      const statsNow = async () => (await api('get', '/products/page?status=active&stats=1', A).expect(200)).body.stats;
+      const valueBefore = (await statsNow()).totalValuation;
+      await api('get', '/products/uncounted-candidates', C).expect(403);
+      await api('get', '/products/uncounted-candidates?min=0', A).expect(400);
+      const cand = (await api('get', '/products/uncounted-candidates', A).expect(200)).body;
+      expect(cand.min).toBe(999);
+      expect(cand.items.map((i: any) => i.id)).toEqual(expect.arrayContaining([p.id, counted.id]));
+      expect(cand.items.find((i: any) => i.id === p.id)).toMatchObject({ stock: 999, unit: 'ชิ้น' });
+      await api('post', '/products/mark-uncounted', C, { ids: [p.id] }).expect(403);
+      await api('post', '/products/mark-uncounted', A, { ids: [] }).expect(400);
+      // the owner unticked `counted` (it really has 999): only p is marked
+      expect((await api('post', '/products/mark-uncounted', A, { ids: [p.id, 'missing-id'] }).expect(201)).body).toEqual({ marked: 1, skipped: 1 });
+      const again = (await api('get', '/products/uncounted-candidates', A).expect(200)).body;
+      expect(again.items.map((i: any) => i.id)).not.toContain(p.id);
+      expect(again.uncountedCount).toBeGreaterThanOrEqual(1);
+      expect((await api('get', `/products/${p.id}`, A).expect(200)).body.stockUncounted).toBe(true);
+      const q = encodeURIComponent('e2e');
+      const list = async (stock: string) => (await api('get', `/products/page?status=active&stock=${stock}&q=${q}&limit=500`, A).expect(200)).body.data.map((x: any) => x.id);
+      expect(await list('uncounted')).toEqual([p.id]);
+      expect(await list('reorder')).not.toContain(p.id); // 999 <= 5000 would be reorder when counted
+      expect(await list('low')).not.toContain(p.id);
+      // its 999 x 12 left the stock value
+      const stats = await statsNow();
+      expect(Math.round((valueBefore - stats.totalValuation) * 100) / 100).toBe(999 * 12);
+      expect(stats.uncountedCount).toBeGreaterThanOrEqual(1);
+      const low = (await api('get', '/inventory/low-stock', A).expect(200)).body.map((x: any) => x.id);
+      expect(low).not.toContain(p.id);
+      // nothing moved on its stock card when marked
+      const db = new PrismaClient();
+      try {
+        expect(await db.auditLog.count({ where: { entityId: p.id, action: { startsWith: 'STOCK_' } } })).toBe(1);
+        expect(await db.auditLog.count({ where: { entityId: p.id, action: 'PRODUCT_MARK_UNCOUNTED' } })).toBe(1);
+
+        // selling more than the stock needs no manager PIN while it is not counted
+        const shift = (await api('post', '/shifts/open', C, { startingCash: 0, terminalId: 'e2e-uncounted' }).expect(201)).body.shift;
+        await api('post', '/orders/checkout', C, { clientOrderId: randomUUID(), shiftId: shift.id, items: [{ productId: p.id, quantity: 1000, unitPrice: 20 }], payments: [{ method: 'CASH', amount: 20000 }] }).expect(201);
+        const sum = (await api('get', `/shifts/${shift.id}/summary`, C)).body;
+        await api('post', `/shifts/${shift.id}/close`, C, { actualCash: sum.expectedCash }).expect(201);
+        expect(Number((await api('get', `/products/${p.id}`, A).expect(200)).body.computedStock)).toBe(-1);
+
+        // first count: the opening stock, not a gain / write-off; the flag is cleared
+        const before = await db.auditLog.count({ where: { action: 'STOCK_ADJUST_SUB' } });
+        const r = (await api('post', '/inventory/adjust', A, { productId: p.id, type: 'SET', amount: 40, reason: 'นับจริง' }).expect(201)).body;
+        expect(r).toMatchObject({ previousStock: -1, newStock: 40 });
+        const opening: any = await db.auditLog.findFirst({ where: { entityId: p.id }, orderBy: { createdAt: 'desc' } });
+        expect(opening).toMatchObject({ action: 'STOCK_OPENING' });
+        expect(opening.details).toMatchObject({ type: 'OPENING', previousStock: -1, currentStock: 40 });
+        expect((await api('get', `/products/${p.id}`, A).expect(200)).body.stockUncounted).toBe(false);
+        expect(await list('reorder')).toContain(p.id); // counted now: 40 <= 5000
+        // the next count is a normal adjustment
+        await api('post', '/inventory/adjust', A, { productId: p.id, type: 'SET', amount: 38, reason: 'นับซ้ำ' }).expect(201);
+        expect(await db.auditLog.count({ where: { action: 'STOCK_ADJUST_SUB' } })).toBe(before + 1);
+
+        // disabling a product that was never counted: stock to 0 without a write-off
+        const p2 = await make('สินค้ายังไม่นับ ปิดใช้ e2e');
+        await api('post', '/inventory/adjust', A, { productId: p2.id, type: 'SET', amount: 999, reason: 'ตั้งไว้ก่อน' }).expect(201);
+        await api('post', '/products/mark-uncounted', A, { ids: [p2.id] }).expect(201);
+        const subBefore = await db.auditLog.count({ where: { action: 'STOCK_ADJUST_SUB' } });
+        expect((await api('post', '/products/set-active', A, { ids: [p2.id], isActive: false }).expect(201)).body.zeroed).toBe(1);
+        expect(await db.auditLog.count({ where: { action: 'STOCK_ADJUST_SUB' } })).toBe(subBefore);
+        const z: any = await db.auditLog.findFirst({ where: { entityId: p2.id, action: { startsWith: 'STOCK_' } }, orderBy: { createdAt: 'desc' } });
+        expect(z).toMatchObject({ action: 'STOCK_OPENING', details: expect.objectContaining({ previousStock: 999, currentStock: 0, reason: 'ปิดใช้งานสินค้า' }) });
+        // a disabled product is not offered
+        expect((await api('post', '/products/mark-uncounted', A, { ids: [p2.id] }).expect(201)).body.marked).toBe(0);
+      } finally {
+        await db.$disconnect();
+      }
+    });
+
     it('bulk delete: deletes the allowed ones, reports the rest per product, then disables them', async () => {
       const free = await make('ลบหลายรายการ ไม่มีสต็อก e2e');
       const stocked = await make('ลบหลายรายการ มีสต็อก e2e');

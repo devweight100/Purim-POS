@@ -4,6 +4,8 @@ import { SearchableSelect } from '@/components/common/SearchableSelect';
 import { CameraSearchButton } from "@/components/camera/CameraSearchButton";
 import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { useState } from "react";
+import { UncountedMarkDialog } from "./UncountedMarkDialog";
 import { focusRowNav } from "@/lib/use-row-nav";
 import type { ProductFiltersState } from "./useProductFilters";
 import type { CategoryOption, StockFilter, SupplierOption } from "./types";
@@ -12,6 +14,8 @@ const STOCK_OPTIONS: ReadonlyArray<{ key: StockFilter; label: string }> = [
   { key: "all", label: "ทั้งหมด" },
   { key: "low", label: "ใกล้หมด" },
   { key: "out", label: "หมดสต็อก" },
+  // ยังไม่ได้นับ (docs/stock-uncounted.md): the list to count, with the button that marks the 999 products
+  { key: "uncounted", label: "ยังไม่ได้นับ" },
 ];
 
 
@@ -21,12 +25,15 @@ const STOCK_OPTIONS: ReadonlyArray<{ key: StockFilter; label: string }> = [
  * Disabled products are not listed at all (owner 2027-01-02, docs/product-disable-zero-stock.md: "ไม่ต้องแสดงสินค้านั้นใน
  * รายการสินค้า"): no status filter; the list asks the server for status=active, the total counts products in use.
  */
-export function ProductFilters({ f, categories, suppliers, totalCount }: {
+export function ProductFilters({ f, categories, suppliers, totalCount, onUncountedMarked }: {
   f: ProductFiltersState;
   categories: CategoryOption[];
   suppliers: SupplierOption[];
   totalCount: number;
+  /** after products were marked ยังไม่ได้นับ: reload the list */
+  onUncountedMarked?: () => void;
 }) {
+  const [markOpen, setMarkOpen] = useState(false);
   return (
     <>
       <div className="mb-4 flex flex-wrap gap-3 items-center">
@@ -57,7 +64,14 @@ export function ProductFilters({ f, categories, suppliers, totalCount }: {
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-500">
         <span>แสดง <b className="text-slate-800">{f.filteredCount.toLocaleString()}</b> รายการ จากทั้งหมด {totalCount.toLocaleString()}</span>
         {f.categoryFilter !== "all" && <span>· <b className="text-sky-600">{categories.find(c => c.id === f.categoryFilter)?.name}</b></span>}
-        {f.stockFilter !== "all" && <span>· <b className="text-amber-600">{f.stockFilter === "out" ? "หมดสต็อก" : "ใกล้หมด"}</b></span>}
+        {f.stockFilter !== "all" && <span>· <b className="text-amber-600">{STOCK_OPTIONS.find((o) => o.key === f.stockFilter)?.label}</b></span>}
+        {f.stockFilter === "uncounted" && (
+          <button type="button" onClick={() => setMarkOpen(true)} data-testid="uncounted-mark-open"
+            className="ml-auto rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100">
+            เปลี่ยนสินค้าสต็อก 999 เป็นยังไม่ได้นับ...
+          </button>
+        )}
+        {markOpen && <UncountedMarkDialog onClose={() => setMarkOpen(false)} onDone={() => { setMarkOpen(false); onUncountedMarked?.(); }} />}
       </div>
     </>
   );

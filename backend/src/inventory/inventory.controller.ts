@@ -105,7 +105,7 @@ export class InventoryController {
     const products = await this.stockList();
     return costFilterFor(req?.user)(
       products.filter((p) => {
-        if (p.isService) return false;
+        if (p.isService || (p as any).stockUncounted) return false; // ยังไม่ได้นับ: no low-stock alert (docs/stock-uncounted.md)
         const eff = explicitThreshold ?? (p.minStockAlert !== null && p.minStockAlert !== undefined ? Number(p.minStockAlert) : defaultThreshold);
         return p.computedStock <= eff;
       }),

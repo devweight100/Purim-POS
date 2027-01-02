@@ -338,6 +338,7 @@ export function toStoreProduct(p: ApiProduct | CachedProduct): Product {
     isBundle: Boolean(p.isBundle),
     bundleItems: Array.isArray(p.bundleItems) ? p.bundleItems : [],
     isActive: p.isActive !== false,
+    stockUncounted: p.stockUncounted === true,
     minStockAlert:
       p.minStockAlert !== undefined && p.minStockAlert !== null
         ? Number(p.minStockAlert)

@@ -348,6 +348,7 @@ function inventoryCte(nowIso: string, threshold: number, canSeeCost: boolean) {
              COALESCE(NULLIF(p.unit, ''), 'ชิ้น') AS unit,
              GREATEST(0, COALESCE(st.net, 0))::float8 AS stock,
              p.min_stock_alert::float8 AS min_alert,
+             p.stock_uncounted AS uncounted,
              ${canSeeCost ? Prisma.sql`p.cost_price::float8` : Prisma.sql`0::float8`} AS fallback,
              -- price level 1 when set (also when 0: the old code read the Decimal / string, which is truthy), else base price
              COALESCE(p.price_level_1, p.base_price, 0)::float8 AS retail,
@@ -361,13 +362,14 @@ function inventoryCte(nowIso: string, threshold: number, canSeeCost: boolean) {
       LEFT JOIN sale ON sale.product_id = p.id
       WHERE NOT p.is_bundle AND NOT p.is_service),
     costed AS (
-      SELECT b.*, CASE WHEN b.stock > 0 THEN (CASE WHEN b.stock * b.avg_cost > 0 THEN b.stock * b.avg_cost ELSE b.stock * b.fallback END) ELSE 0 END AS cost_val
+      -- ยังไม่ได้นับ (docs/stock-uncounted.md): no value, never low / dead stock until its first count
+      SELECT b.*, CASE WHEN b.uncounted THEN 0 WHEN b.stock > 0 THEN (CASE WHEN b.stock * b.avg_cost > 0 THEN b.stock * b.avg_cost ELSE b.stock * b.fallback END) ELSE 0 END AS cost_val
       FROM base b),
     inv AS MATERIALIZED (
-      SELECT c.*, c.stock * c.retail AS retail_val,
+      SELECT c.*, CASE WHEN c.uncounted THEN 0 ELSE c.stock * c.retail END AS retail_val,
              CASE WHEN c.stock > 0 THEN c.cost_val / c.stock ELSE c.fallback END AS cost,
-             (c.stock > 0 AND c.days_sale >= ${DEADSTOCK_DAYS} AND c.days_recv >= ${DEADSTOCK_DAYS}) AS dead,
-             (c.stock <= COALESCE(c.min_alert, ${threshold}::float8)) AS low
+             (NOT c.uncounted AND c.stock > 0 AND c.days_sale >= ${DEADSTOCK_DAYS} AND c.days_recv >= ${DEADSTOCK_DAYS}) AS dead,
+             (NOT c.uncounted AND c.stock <= COALESCE(c.min_alert, ${threshold}::float8)) AS low
       FROM costed c)`;
 }
 
@@ -453,7 +455,7 @@ export async function inventorySnapshotSql(db: Db, threshold: number) {
              SUM(b.quantity_remaining::float8 * b.unit_cost::float8) FILTER (WHERE b.quantity_remaining > 0) AS pos_val
       FROM stock_batches b WHERE b.quantity_remaining <> 0 GROUP BY b.product_id),
     x AS (
-      SELECT (p.is_bundle OR p.is_service) AS is_bundle, GREATEST(0, COALESCE(st.net, 0))::float8 AS qty,
+      SELECT (p.is_bundle OR p.is_service) AS is_bundle, p.stock_uncounted AS unc, GREATEST(0, COALESCE(st.net, 0))::float8 AS qty,
              p.min_stock_alert::float8 AS min_alert, p.cost_price::float8 AS cost,
              COALESCE(p.price_level_1, p.base_price, 0)::float8 AS retail,
              CASE WHEN COALESCE(st.pos_qty, 0) > 0 THEN st.pos_val / st.pos_qty ELSE 0 END AS avg_cost
@@ -461,9 +463,9 @@ export async function inventorySnapshotSql(db: Db, threshold: number) {
       WHERE p.is_active)
     SELECT COUNT(*)::int AS total,
            COUNT(*) FILTER (WHERE NOT is_bundle AND qty <= 0)::int AS out_count,
-           COUNT(*) FILTER (WHERE NOT is_bundle AND qty > 0 AND qty <= COALESCE(min_alert, ${threshold}::float8))::int AS low_count,
-           COALESCE(SUM(CASE WHEN qty > 0 THEN (CASE WHEN qty * avg_cost > 0 THEN qty * avg_cost ELSE qty * cost END) ELSE 0 END) FILTER (WHERE NOT is_bundle), 0)::float8 AS cost_value,
-           COALESCE(SUM(qty * retail) FILTER (WHERE NOT is_bundle), 0)::float8 AS retail_value
+           COUNT(*) FILTER (WHERE NOT is_bundle AND NOT unc AND qty > 0 AND qty <= COALESCE(min_alert, ${threshold}::float8))::int AS low_count,
+           COALESCE(SUM(CASE WHEN qty > 0 THEN (CASE WHEN qty * avg_cost > 0 THEN qty * avg_cost ELSE qty * cost END) ELSE 0 END) FILTER (WHERE NOT is_bundle AND NOT unc), 0)::float8 AS cost_value,
+           COALESCE(SUM(qty * retail) FILTER (WHERE NOT is_bundle AND NOT unc), 0)::float8 AS retail_value
     FROM x`);
   const r = rows[0] || {};
   return {

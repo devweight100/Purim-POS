@@ -64,6 +64,8 @@ const MOVEMENT_TYPES: Record<string, { label: string; tone: ChipTone }> = {
   ADJUST_ADD: { label: 'ปรับเพิ่ม', tone: 'success' },
   ADJUST_SUB: { label: 'ปรับลด (ชำรุด / หาย)', tone: 'warning' },
   ADJUST_SET: { label: 'ตรวจนับจริง', tone: 'neutral' },
+  // first count of a ยังไม่ได้นับ product (docs/stock-uncounted.md): not a gain / write-off
+  OPENING: { label: 'ยอดตั้งต้น (นับครั้งแรก)', tone: 'neutral' },
   PRODUCT_DELETE: { label: 'ลบสินค้า', tone: 'danger' },
 };
 

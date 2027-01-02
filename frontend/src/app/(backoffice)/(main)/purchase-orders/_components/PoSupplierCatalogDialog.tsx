@@ -148,6 +148,7 @@ export function PoSupplierCatalogDialog({
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="truncate text-base font-semibold text-slate-900">{product.name}</span>
                               {row?.low && <StatusChip tone="warning">ถึงจุดสั่งซื้อ</StatusChip>}
+                              {row?.uncounted && <StatusChip tone="neutral" title="สต็อกยังไม่ได้นับจริง">ยังไม่ได้นับ</StatusChip>}
                               {row && !row.linked && <StatusChip tone="neutral" title="ยังไม่ได้ผูกผู้จำหน่ายนี้ในหน้าสินค้า (เคยสั่งซื้อจากใบสั่งซื้อ)">เคยสั่งซื้อ</StatusChip>}
                             </div>
                             <SearchMatchHint product={product} query={catalogSearch} />
