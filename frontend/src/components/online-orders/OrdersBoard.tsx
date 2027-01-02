@@ -41,8 +41,8 @@ interface OnlineOrderRow {
 const FILTERS: { value: string; label: string }[] = [
   { value: 'open', label: 'ต้องจัดการ' },
   { value: 'NEW', label: 'ใหม่' },
-  { value: 'payable', label: 'รอรับเงิน' },
-  { value: 'READY', label: 'จัดเสร็จ' },
+  // no จัดเสร็จ filter: picking is not a step since 2027-01-02 (docs/online-orders-accept-then-pay.md)
+  { value: 'payable', label: 'รอรับชำระ' },
   { value: 'DONE', label: 'เสร็จแล้ว' },
   { value: 'CANCELLED', label: 'ยกเลิก' },
   { value: 'all', label: 'ทั้งหมด' },
@@ -201,7 +201,6 @@ function OrdersBoardInner({ source }: { source: 'LINE' | 'BACKOFFICE' }) {
                 {f.label}
                 {f.value === 'NEW' && counts?.new ? ` (${counts.new})` : ''}
                 {f.value === 'payable' && counts?.payable ? ` (${counts.payable})` : ''}
-                {f.value === 'READY' && counts?.statuses?.READY ? ` (${counts.statuses.READY})` : ''}
               </Button>
             ))}
             <div className="flex min-w-[260px] flex-1 gap-btn">

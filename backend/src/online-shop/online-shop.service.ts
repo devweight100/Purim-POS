@@ -1,16 +1,14 @@
 import { replacementMap } from '../products/product-replace';
 import { normalizeVariantPicks, storedVariantPicks, variantPicksNote } from '../../../shared/src/variant-picks';
 import { variantPicksOrNull } from '../common/variant-picks';
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type { Subscription } from 'rxjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProductsService } from '../products/products.service';
 import { userHasPermission } from '../auth/permissions';
 import { LineMessage, LineService, ShopConfigRow } from './line.service';
 import { LineStaffService } from './line-staff.service';
 import { issueLinkToken, issueSession, issueSignupToken, LinkToken, RateLimiter, readLinkToken, readSession, readSignupToken, safeEqual, ShopSession, SignupToken, signValue } from './shop-session';
-import { onlineOrderPaid$ } from './online-order-payment';
 import { qrPng } from './qr-png';
 import { CLAIMABLE, claimRefusal, claimTime, ensureClaim, isManager, RELEASED, StaffUser, tryClaim, UNCLAIMED } from './online-order-claim';
 import {
@@ -103,7 +101,7 @@ function variantView(raw: unknown): { variantPicks?: { name: string; qty: number
 }
 
 @Injectable()
-export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
+export class OnlineShopService {
   private readonly log = new Logger('OnlineShop');
   private readonly ipLimiter = new RateLimiter(240, 60_000);
   /**
@@ -120,7 +118,6 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
   /** "สมัครสมาชิก" QR page: its own budget (each try may make a member) */
   private readonly signupLimiter = new RateLimiter(20, 10 * 60_000);
   private categoryCache: { at: number; rows: unknown[] } | null = null;
-  private paidSub?: Subscription;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -129,16 +126,6 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     private readonly staffAlerts: LineStaffService,
     private readonly home: ShopHomeService,
   ) {}
-
-  onModuleInit() {
-    this.paidSub = onlineOrderPaid$.subscribe(({ onlineOrderId, done }) => {
-      if (done) void this.notify(onlineOrderId, 'DONE');
-    });
-  }
-
-  onModuleDestroy() {
-    this.paidSub?.unsubscribe();
-  }
 
   // ───────────────────────── rate limits / identity ─────────────────────────
 
@@ -631,7 +618,6 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
     this.orderUserLimiter.take(s.sub);
     // remember the contact for next time
     await this.prisma.shopVisitor.update({ where: { lineUserId: s.sub }, data: { contactName, contactPhone, address: address || undefined } }).catch(() => undefined);
-    void this.notify(order.id, 'NEW');
     // staff LINE group: alert now, reminders every 10 min while nobody accepts / claims it (line-staff.service.ts)
     await this.staffAlerts.orderPlaced(order.id).catch((e) => this.log.warn(`staff alert: ${e?.message || e}`));
     return this.customerView(order);
@@ -724,13 +710,15 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
 
   // ───────────────────────── LINE notifications ─────────────────────────
 
-  private async notify(orderId: string, kind: OnlineOrderStatus) {
+  /**
+   * LINE message to the customer: only when the shop accepts the order (total + PromptPay QR) and when it is
+   * cancelled (owner 2027-01-02: "ไม่ต้องส่งข้อความหาลูกค้าทุกสถานะ ... มีแค่รับออเดอร์"; docs/online-orders-accept-then-pay.md).
+   */
+  private async notify(orderId: string, kind: 'ACCEPTED' | 'CANCELLED') {
     try {
       const o = await this.prisma.onlineOrder.findUnique({ where: { id: orderId }, include: { items: true } });
       // back-office orders (บิลสั่งของ) have no LINE account: nothing to tell
       if (!o || !o.lineUserId) return;
-      if (kind === 'DONE' && o.status !== 'DONE') return; // the payment transaction did not commit
-      if (kind === 'READY' && o.status !== 'READY') return; // changed again in between (edited -> re-pick)
       const c = await this.line.config();
       const store = (await this.prisma.storeSettings.findFirst({ select: { storeName: true } }))?.storeName || 'ร้าน';
       const base = c.publicBaseUrl && /^https:\/\//.test(c.publicBaseUrl) ? c.publicBaseUrl.replace(/\/+$/, '') : null; // QR image host
@@ -739,9 +727,7 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       const fee = o.deliveryFee === null ? null : money(o.deliveryFee);
       const how = o.fulfillment === 'PICKUP' ? 'รับเองที่ร้าน' : 'ร้านไปส่ง';
       const msgs: LineMessage[] = [];
-      if (kind === 'NEW') {
-        msgs.push({ type: 'text', text: `${store} ได้รับออเดอร์ ${o.orderNo} แล้ว\n${o.items.length} รายการ ยอดสินค้า ฿${fmt(money(o.subtotal))}\n${how}${o.fulfillment === 'DELIVERY' ? ` ค่าส่ง: ${fee === null ? 'ร้านจะแจ้ง' : '฿' + fmt(fee)}` : ''}\nร้านจะยืนยันให้เร็วที่สุด${link}` });
-      } else if (kind === 'ACCEPTED') {
+      if (kind === 'ACCEPTED') {
         const total = money(o.totalAmount);
         const pay = await this.paymentFor(total);
         msgs.push({ type: 'text', text: `${store} ยืนยันออเดอร์ ${o.orderNo} แล้ว\nยอดที่ต้องชำระ ฿${fmt(total)}${o.fulfillment === 'DELIVERY' ? ` (รวมค่าส่ง ฿${fmt(fee ?? 0)})` : ''}\n${how}${pay ? '\nโอนผ่านพร้อมเพย์ด้วย QR ด้านล่างได้เลย (ยอดเงินตั้งไว้แล้ว) หรือชำระที่ร้าน' : '\nชำระเงินที่ร้าน หรือตามที่ร้านแจ้ง'}${link}` });
@@ -751,20 +737,6 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
         }
       } else if (kind === 'CANCELLED') {
         msgs.push({ type: 'text', text: `ขออภัย ${store} ยกเลิกออเดอร์ ${o.orderNo}${o.rejectReason ? `\nเหตุผล: ${o.rejectReason}` : ''}\nสอบถามร้านได้ทาง LINE นี้` });
-      } else if (kind === 'PREPARING') {
-        msgs.push({ type: 'text', text: `${store} กำลังจัดของ ออเดอร์ ${o.orderNo}${link}` });
-      } else if (kind === 'READY') {
-        const unpaid = !o.paidAt;
-        msgs.push({
-          type: 'text',
-          text: o.fulfillment === 'PICKUP'
-            ? `${store} จัดของออเดอร์ ${o.orderNo} เสร็จแล้ว ของพร้อมแล้ว มารับที่ร้านได้เลย${unpaid ? `\nยอดชำระ ฿${fmt(money(o.totalAmount))} (ชำระที่ร้าน หรือโอนตาม QR ที่ส่งไปแล้ว)` : ''}${link}`
-            : `${store} จัดของออเดอร์ ${o.orderNo} เสร็จแล้ว รอนำไปส่ง${link}`,
-        });
-      } else if (kind === 'DELIVERING') {
-        msgs.push({ type: 'text', text: `${store} กำลังนำของไปส่ง ออเดอร์ ${o.orderNo}${link}` });
-      } else if (kind === 'DONE') {
-        msgs.push({ type: 'text', text: `ออเดอร์ ${o.orderNo} เรียบร้อยแล้ว ขอบคุณที่อุดหนุน ${store} ครับ/ค่ะ` });
       }
       if (!msgs.length) return;
       const result = await this.line.push(o.lineUserId as string, msgs);
@@ -1164,7 +1136,6 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       await ensureClaim(tx, id, user);
       await tx.onlineOrder.update({ where: { id }, data: { status: 'READY', pickedAt: new Date(), pickedById: user.id, ...UNCLAIMED } });
     });
-    void this.notify(id, 'READY');
     return this.detail(id);
   }
 
@@ -1302,7 +1273,6 @@ export class OnlineShopService implements OnModuleInit, OnModuleDestroy {
       if (to === 'DONE' && !o.posOrderId && body?.unpaidOk !== true) throw new ConflictException({ statusCode: 409, code: 'NOT_PAID', message: 'ออเดอร์นี้ยังไม่ได้รับเงินในหน้าขาย ยืนยันปิดออเดอร์โดยไม่รับเงิน?' });
       await tx.onlineOrder.update({ where: { id }, data: { status: to, ...(to === 'DONE' ? { doneAt: new Date(), ...RELEASED } : to === 'DELIVERING' ? UNCLAIMED : {}) } });
     });
-    void this.notify(id, to);
     return this.detail(id);
   }
 

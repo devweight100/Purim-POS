@@ -3,8 +3,8 @@
  * indicator, a one-line hint, the list's "what to do now" text and the state of the always-visible รับเงิน button.
  * Pure: used by the online orders list, the full-screen detail and the POS held-bills sheet.
  *
- * Server rules are unchanged (shared/src/online-shop.ts nextStatuses + accept / picked / pos): this only picks the
- * normal path. ใหม่ -> รับงาน -> จัดของ -> จัดเสร็จ -> (กำลังส่ง: delivery) -> เสร็จ.
+ * Server rules: shared/src/online-shop.ts nextStatuses + accept / pos. Path since 2027-01-02: ใหม่ -> รับงาน (รอรับชำระ)
+ * -> เสร็จ (the POS payment closes it).
  */
 import type { Fulfillment, OnlineOrderStatus } from '@shared/online-shop';
 
@@ -36,77 +36,45 @@ export interface StepInfo {
   payment: { state: 'disabled'; reason: string } | { state: 'available' } | { state: 'paid' } | { state: 'hidden' };
 }
 
-const STEPS_PICKUP: FlowStep[] = [
+// owner 2027-01-02 (docs/online-orders-accept-then-pay.md): "เอาสถานะออก มีแค่รับออเดอร์ หลังจากนั้นรอรับชำระเลย" —
+// ใหม่ -> รับงาน (รอรับชำระ) -> เสร็จ, closed by the POS payment (pickup and delivery). Orders still in the old
+// steps (PREPARING / READY / DELIVERING) show as รอรับชำระ too.
+const STEPS: FlowStep[] = [
   { key: 'NEW', label: 'ใหม่' },
-  { key: 'ACCEPTED', label: 'รับงาน' },
-  { key: 'PREPARING', label: 'จัดของ' },
-  { key: 'READY', label: 'จัดเสร็จ' },
+  { key: 'ACCEPTED', label: 'รับงาน · รอชำระ' },
   { key: 'DONE', label: 'เสร็จ' },
 ];
-const STEPS_DELIVERY: FlowStep[] = [...STEPS_PICKUP.slice(0, 4), { key: 'DELIVERING', label: 'กำลังส่ง' }, STEPS_PICKUP[4]];
 
 export const PAY_BEFORE_ACCEPT = 'รับงานก่อนจึงรับเงินได้';
 
 export function onlineOrderStep({ status, fulfillment, paid }: StepInput): StepInfo {
   const delivery = fulfillment === 'DELIVERY';
-  const steps = delivery ? STEPS_DELIVERY : STEPS_PICKUP;
-  const current = status === 'CANCELLED' ? -1 : steps.findIndex((s) => s.key === status);
-  const open = status !== 'DONE' && status !== 'CANCELLED';
+  const steps = STEPS;
+  const waiting = status === 'ACCEPTED' || status === 'PREPARING' || status === 'READY' || status === 'DELIVERING';
+  const current = status === 'CANCELLED' ? -1 : waiting ? 1 : steps.findIndex((s) => s.key === status);
   const payment: StepInfo['payment'] = paid
     ? { state: 'paid' }
     : status === 'NEW'
       ? { state: 'disabled', reason: PAY_BEFORE_ACCEPT }
-      : open
+      : waiting
         ? { state: 'available' }
         : { state: 'hidden' };
-  const unpaid = !paid ? ' · ยังไม่รับเงิน' : '';
-  switch (status) {
-    case 'NEW':
-      return {
-        steps, current, payment,
-        primary: { action: 'accept', label: 'รับงาน' },
-        hint: delivery ? 'ตรวจรายการ ใส่ค่าส่ง แล้วกดรับงาน' : 'ตรวจรายการ แล้วกดรับงาน',
-        todo: 'รอรับงาน',
-      };
-    case 'ACCEPTED':
-      return {
-        steps, current, payment,
-        primary: { action: 'prepare', label: 'เริ่มจัดของ' },
-        hint: 'กดเริ่มจัดของ แล้วไปหยิบของตามรายการ (พิมพ์ใบจัดของได้)',
-        todo: 'รอจัดของ',
-      };
-    case 'PREPARING':
-      return {
-        steps, current, payment,
-        primary: { action: 'picked', label: 'จัดของเสร็จ' },
-        hint: 'หยิบของครบทุกรายการแล้ว กดจัดของเสร็จ',
-        todo: 'กำลังจัดของ',
-      };
-    case 'READY':
-      if (delivery) {
-        return {
-          steps, current, payment,
-          primary: { action: 'deliver', label: 'ออกไปส่ง' },
-          hint: paid ? 'ของพร้อมแล้ว นำของออกไปส่งแล้วกดออกไปส่ง' : 'ของพร้อมแล้ว นำของออกไปส่งแล้วกดออกไปส่ง (รับเงินก่อนหรือเก็บปลายทางก็ได้)',
-          todo: 'รอส่ง' + unpaid,
-        };
-      }
-      // pickup: closed by its payment; a paid pickup still READY (rare) is closed by hand
-      return paid
-        ? { steps, current, payment, primary: { action: 'done', label: 'ส่งมอบแล้ว' }, hint: 'ลูกค้ารับของแล้ว กดส่งมอบแล้ว', todo: 'รอส่งมอบ' }
-        : { steps, current, payment, primary: { action: 'pay', label: 'รับเงิน' }, hint: 'ของพร้อมแล้ว รอลูกค้ามารับ: กดรับเงิน (เปิดบิลที่หน้าขาย) ออเดอร์จะเสร็จเอง', todo: 'รอรับเงิน' };
-    case 'DELIVERING':
-      return {
-        steps, current, payment,
-        primary: { action: 'done', label: 'ส่งเสร็จ' },
-        hint: paid ? 'ส่งของถึงลูกค้าแล้ว กดส่งเสร็จ' : 'ส่งถึงแล้ว: รับเงิน (เปิดบิลที่หน้าขาย) แล้วกดส่งเสร็จ',
-        todo: 'กำลังส่ง' + unpaid,
-      };
-    case 'DONE':
-      return { steps, current, payment, primary: null, hint: 'ออเดอร์นี้เสร็จแล้ว', todo: 'เสร็จแล้ว' };
-    default:
-      return { steps, current, payment, primary: null, hint: 'ออเดอร์นี้ถูกยกเลิก', todo: 'ยกเลิกแล้ว' };
+  if (status === 'NEW') {
+    return {
+      steps, current, payment,
+      primary: { action: 'accept', label: 'รับงาน' },
+      hint: delivery ? 'ตรวจรายการ ใส่ค่าส่ง แล้วกดรับงาน' : 'ตรวจรายการ แล้วกดรับงาน',
+      todo: 'รอรับงาน',
+    };
   }
+  if (waiting) {
+    // paid but still open: only orders paid before 2027-01-02 (a delivery payment did not close the order then)
+    return paid
+      ? { steps, current, payment, primary: { action: 'done', label: 'ปิดออเดอร์' }, hint: 'รับเงินแล้ว กดปิดออเดอร์', todo: 'รับเงินแล้ว · รอปิด' }
+      : { steps, current, payment, primary: { action: 'pay', label: 'รับเงิน' }, hint: 'รอรับชำระ: กดรับเงิน (เปิดบิลที่หน้าขาย) ชำระแล้วออเดอร์เสร็จเอง', todo: 'รอรับชำระ' };
+  }
+  if (status === 'DONE') return { steps, current, payment, primary: null, hint: 'ออเดอร์นี้เสร็จแล้ว', todo: 'เสร็จแล้ว' };
+  return { steps, current, payment, primary: null, hint: 'ออเดอร์นี้ถูกยกเลิก', todo: 'ยกเลิกแล้ว' };
 }
 
 /** Picking steps are under the claim lock (another staff member's claim disables them). */

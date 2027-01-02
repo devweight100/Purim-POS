@@ -226,16 +226,17 @@ export const ONLINE_STATUS_CUSTOMER: Record<OnlineOrderStatus, string> = {
 };
 
 /**
- * Status changes staff may make with the status buttons (accept / reject / "จัดของเสร็จ" -> READY have their own
- * actions). Flow: NEW -> ACCEPTED -> (PREPARING) -> READY -> (DELIVERING) -> DONE, CANCELLED from any open status.
+ * Status changes staff may make with the status buttons (accept / reject have their own actions). Since 2027-01-02
+ * (owner: "เอาสถานะออก มีแค่รับออเดอร์ หลังจากนั้นรอรับชำระเลย"; docs/online-orders-accept-then-pay.md) the flow is
+ * NEW -> ACCEPTED (รอรับชำระ) -> DONE, closed by the POS payment; staff may also close it by hand (ปิดออเดอร์, the
+ * server asks before closing an unpaid one) or cancel it. Orders still in the old steps (PREPARING / READY /
+ * DELIVERING) get the same two.
  */
-export function nextStatuses(status: OnlineOrderStatus, fulfillment: Fulfillment): OnlineOrderStatus[] {
+export function nextStatuses(status: OnlineOrderStatus, _fulfillment: Fulfillment): OnlineOrderStatus[] {
   switch (status) {
     case 'ACCEPTED':
-      return fulfillment === 'DELIVERY' ? ['PREPARING', 'DELIVERING', 'DONE', 'CANCELLED'] : ['PREPARING', 'DONE', 'CANCELLED'];
     case 'PREPARING':
     case 'READY':
-      return fulfillment === 'DELIVERY' ? ['DELIVERING', 'DONE', 'CANCELLED'] : ['DONE', 'CANCELLED'];
     case 'DELIVERING':
       return ['DONE', 'CANCELLED'];
     default:

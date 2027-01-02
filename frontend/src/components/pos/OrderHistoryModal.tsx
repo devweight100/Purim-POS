@@ -196,11 +196,14 @@ export function OrderHistoryModal({ open, onOpenChange, onOpenPaymentModal }: Or
   };
 
   // Opening shows the first page with a loading state, then loads the bills from the server
+  // Closing clears the search (owner 2027-01-02: the old search was still there when the window was opened again;
+  // docs/pos-history-search-reset.md)
   const openChanged = useHasChanged(open);
   if (openChanged && open) {
     setCurrentPage(1);
     setLoading(true);
   }
+  if (openChanged && !open && search) setSearch('');
   useEffect(() => {
     if (!open) return;
     const load = async () => {

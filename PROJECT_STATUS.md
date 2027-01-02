@@ -984,6 +984,13 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
 - Needs a new desktop app version (clients update from the server).
 
+## 2027-01-02 Online orders: accept then pay, new orders in the POS held bills (docs/online-orders-accept-then-pay.md)
+
+- Owner: no LINE message for every status; only รับออเดอร์ then รอรับชำระ; new orders straight into บิลพัก with รับงาน.
+- Steps ใหม่ → รับงาน · รอชำระ → เสร็จ; the POS payment closes delivery orders too; customer LINE: accept + cancel only.
+
+## 2027-01-02 POS sales history search cleared on close (docs/pos-history-search-reset.md)
+
 ## 2027-01-02 Member address + Google Maps link (docs/member-address-map-link.md)
 
 - Owner: "ในหน้าเพิ่มสมาชิกด่วน ให้มีช่องสำหรับที่อยู่ และ url location ด้วย จะเอาไว้ใส่ลิงค์ google map".

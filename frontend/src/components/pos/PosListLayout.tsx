@@ -96,7 +96,8 @@ export function PosListLayout({
   selectedCartIndex,
   onSelectCartIndex
 }: PosListLayoutProps) {
-  const onlinePayable = useOnlineCounts((s) => s.counts?.payable || 0);
+  // new orders (รอรับงาน) + accepted ones to collect: both are in the held-bills sheet (docs/online-orders-accept-then-pay.md)
+  const onlinePayable = useOnlineCounts((s) => (s.counts?.payable || 0) + (s.counts?.new || 0));
   const debtorCount = useDebtorCounts((s) => s.counts?.customerCount || 0);
   const cart = useCartStore();
   const heldCount = cart.heldBills.length;
@@ -1027,7 +1028,7 @@ export function PosListLayout({
             }}
             title={cart.items.length > 0
               ? 'พักบิลนี้ไว้ก่อน (F10 / Ctrl+P)'
-              : `เปิดบิลที่พักไว้${heldCount ? ` (${heldCount} บิล)` : ''} และออเดอร์ออนไลน์ที่รอรับเงิน (F10 / Ctrl+P)`}
+              : `เปิดบิลที่พักไว้${heldCount ? ` (${heldCount} บิล)` : ''} และออเดอร์ออนไลน์ที่รอรับงาน / รอรับเงิน (F10 / Ctrl+P)`}
             className="relative flex items-center gap-1.5 bg-purple-600 hover:bg-purple-700 text-white font-extrabold px-2 xl:px-3 py-2.5 min-h-[44px] rounded-lg shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap shrink-0"
           >
             <PosCountBadge count={heldCount} testId="pos-held-badge" />

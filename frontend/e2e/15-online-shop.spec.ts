@@ -201,10 +201,11 @@ test('back office: badge, order detail, delivery fee, accept; the page fits 3 wi
   await expect(detail).toContainText('ไม่ได้ส่ง LINE (โปรไฟล์ทดสอบ)');
   await expect(detail.getByRole('button', { name: 'รับเงิน', exact: true })).toBeEnabled();
   // accepting claimed the order for the admin ("กำลังจัด"); the cashier may take the payment anyway (the claim
-  // covers picking only), so it stays with the admin, whose next step is "เริ่มจัดของ"
+  // covers picking only). Next step: รับเงิน, no จัดของ / ส่งของ steps (owner 2027-01-02, docs/online-orders-accept-then-pay.md)
   await expect(page.getByTestId('claim-bar')).toContainText('คุณกำลังจัด');
-  await expect(detail.getByTestId('step-primary')).toHaveText(/เริ่มจัดของ/);
-  await expect(detail.getByTestId('step-primary')).toBeEnabled();
+  await expect(detail.getByTestId('step-primary')).toHaveCount(0);
+  await expect(detail).toContainText('ขั้นต่อไป: กด “รับเงิน”');
+  await expect(page.getByTestId('order-steps').locator('li[data-state]')).toHaveText([/ใหม่/, /รับงาน · รอชำระ/, /เสร็จ/]);
   for (const size of SIZES) {
     await page.setViewportSize(size);
     expect(await horizontalOverflow(page)).toEqual([]);
@@ -268,7 +269,7 @@ test('cashier opens the online order from the POS held bills and takes cash; the
     await expect(page.getByRole('dialog').filter({ hasText: 'ชำระเงินสำเร็จ!' })).toBeVisible();
     const detail = await api<{ posOrder: { totalAmount: number } | null; status: string }>('GET', `/online-shop/orders/${state.orderId}`, adminToken);
     expect(detail.posOrder?.totalAmount).toBe(3260);
-    expect(detail.status).toBe('ACCEPTED'); // delivery: staff close it after delivering
+    expect(detail.status).toBe('DONE'); // the payment closes a delivery order too (docs/online-orders-accept-then-pay.md)
   } finally {
     await ctx.close();
   }

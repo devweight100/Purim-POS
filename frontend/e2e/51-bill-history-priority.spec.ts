@@ -143,6 +143,17 @@ test('/orders and POS Ctrl+H: Customer, Total, and Date/Time lead columns; Bill 
     await page.waitForTimeout(150);
     expect(await horizontalOverflow(page), `POS Ctrl+H overflow at ${size.width}`).toEqual([]);
   }
+  // the search is cleared when the window closes (owner 2027-01-02, docs/pos-history-search-reset.md)
+  await page.setViewportSize(SIZES[0]);
+  const histSearch = hist.getByPlaceholder('ค้นหาชื่อลูกค้า, ค้นหาเลขที่บิล...');
+  await histSearch.fill('ไม่มีบิลนี้แน่นอน');
+  await expect(posRow).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(hist).toBeHidden();
+  await page.keyboard.press('Control+h');
+  await expect(hist).toBeVisible();
+  await expect(histSearch).toHaveValue('');
+  await expect(posRow).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(hist).toBeHidden();
 

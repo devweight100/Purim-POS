@@ -250,7 +250,8 @@ test('the holder accepts, then prints the picking slip (desktop raster job): no 
   await a.getByLabel('ค่าส่ง').fill('50');
   await a.getByTestId('step-primary').click();
   await expect(a).toContainText('รับแล้ว');
-  await expect(a.getByTestId('step-primary')).toHaveText(/เริ่มจัดของ/);
+  // after รับงาน: รอรับชำระ, no จัดของ step (owner 2027-01-02, docs/online-orders-accept-then-pay.md)
+  await expect(a.getByTestId('step-primary')).toHaveCount(0);
   const b = B.page.getByTestId('online-order-detail');
   await expect(b).toContainText('รับแล้ว');
   const job = await capturePrint(A.page, () => a.getByRole('button', { name: /^พิมพ์ใบจัดของ/ }).click());
@@ -263,11 +264,10 @@ test('the holder accepts, then prints the picking slip (desktop raster job): no 
   await expect(A.page.getByTestId('claim-bar')).toContainText('พิมพ์ใบจัดของแล้ว 1 ครั้ง');
   const again = await capturePrint(A.page, () => a.getByRole('button', { name: /^พิมพ์ใบจัดของ/ }).click());
   expect(again.html).toContain('พิมพ์ซ้ำ');
-  // picking stays A's; taking the payment does not
-  await expect(b.getByTestId('step-primary')).toHaveText(/เริ่มจัดของ/);
-  await expect(b.getByTestId('step-primary')).toBeDisabled();
+  // picking stays A's (B cannot print the slip); taking the payment does not
+  await expect(b.getByRole('button', { name: /^พิมพ์ใบจัดของ/ })).toBeDisabled();
   await expect(b.getByRole('button', { name: 'รับเงิน', exact: true })).toBeEnabled();
-  await expect(a.getByTestId('step-primary')).toBeEnabled();
+  await expect(a.getByRole('button', { name: 'รับเงิน', exact: true })).toBeEnabled();
 });
 
 test('POS: the other cashier sees "ยังไม่ได้จัดของ · กำลังจัดโดย …" and may open the bill; F8 prints the cart slip with bundle parts; history reprint', async ({ browser }) => {
@@ -325,20 +325,17 @@ test('POS: the other cashier sees "ยังไม่ได้จัดของ
   expect(fromOrders.html).toContain('พิมพ์ซ้ำ');
 });
 
-test('A presses "เริ่มจัดของ" then "จัดของเสร็จ" with Enter; B opens the bill, takes the cash and hands over (กำลังไปส่ง / เสร็จ) without any claim', async () => {
+test('A records the picking (no step button: รอรับชำระ); B opens the bill, takes the cash: the delivery order is done, no hand-over steps', async () => {
+  // since 2027-01-02 (docs/online-orders-accept-then-pay.md) picking is not a step: the record (จัดโดย …) comes from
+  // the picking check (all lines checked) or the API; here the API, as the holder
+  await api('POST', `/online-shop/orders/${orders.short.id}/picked`, await apiLogin(CASHIER));
   await A.page.goto('/online-orders');
   await A.page.getByTestId('online-order-row').filter({ hasText: orders.short.orderNo }).click();
   const a = A.page.getByTestId('online-order-detail');
   await expect(a).toContainText(orders.short.orderNo);
-  // keyboard: the next-step button has the focus, Enter does the step, the next one gets the focus
-  await expect(a.getByTestId('step-primary')).toHaveText(/เริ่มจัดของ/);
-  await expect(a.getByTestId('step-primary')).toBeFocused();
-  await A.page.keyboard.press('Enter');
-  await expect(a.getByTestId('step-primary')).toHaveText(/จัดของเสร็จ/);
-  await expect(a.getByTestId('step-primary')).toBeFocused();
-  await A.page.keyboard.press('Enter');
+  await expect(a.getByTestId('step-primary')).toHaveCount(0);
+  await expect(a.getByRole('button', { name: 'รับเงิน', exact: true })).toBeFocused();
   await expect(A.page.getByTestId('claim-bar')).toContainText(`จัดโดย ${HOLDER}`);
-  await expect(a).toContainText('จัดเสร็จ รอรับเงิน/รอส่ง');
   await expect(a.getByRole('button', { name: 'จัดของเสร็จ' })).toHaveCount(0);
   for (const size of SIZES) {
     await A.page.setViewportSize(size);
@@ -375,21 +372,19 @@ test('A presses "เริ่มจัดของ" then "จัดของเ�
   await cash.getByRole('button', { name: /ยืนยันรับเงินสด/ }).click();
   await expect(page.getByRole('dialog').filter({ hasText: 'ชำระเงินสำเร็จ!' })).toBeVisible();
   const d = await api<{ status: string; posOrder: { totalAmount: number } | null; picked: { name: string } | null; claim: unknown }>('GET', `/online-shop/orders/${orders.short.id}`, adminToken);
-  expect(d).toMatchObject({ status: 'READY', posOrder: { totalAmount: 1617.5 }, picked: { name: HOLDER }, claim: null });
+  expect(d).toMatchObject({ status: 'DONE', posOrder: { totalAmount: 1617.5 }, picked: { name: HOLDER }, claim: null });
   await page.getByRole('button', { name: 'ปิดหน้าต่าง (เริ่มออเดอร์ใหม่)' }).click();
   await expect(page.getByPlaceholder('ระบุโน้ต')).toHaveValue(''); // the cart starts empty
 
-  // B hands it over: delivery steps need no claim
+  // the order window: paid and done, no ออกไปส่ง / ส่งเสร็จ left
   await page.goto('/online-orders');
+  await page.getByRole('button', { name: 'ทั้งหมด', exact: true }).click();
+  await page.getByLabel('ค้นหาออเดอร์').fill(orders.short.orderNo);
   await page.getByTestId('online-order-row').filter({ hasText: orders.short.orderNo }).click();
   const b = page.getByTestId('online-order-detail');
   await expect(b.getByTestId('payment-paid')).toContainText('ชำระแล้ว · บิล');
-  await b.getByRole('button', { name: 'ออกไปส่ง' }).click();
-  await expect(b.getByRole('button', { name: 'ออกไปส่ง' })).toHaveCount(0);
-  await expect(b.getByText('กำลังไปส่ง', { exact: true })).toBeVisible();
-  await b.getByRole('button', { name: 'ส่งเสร็จ' }).click();
-  await expect(b.getByRole('button', { name: 'ส่งเสร็จ' })).toHaveCount(0);
-  await expect(b.getByText('เสร็จแล้ว', { exact: true })).toBeVisible();
+  for (const gone of ['ออกไปส่ง', 'ส่งเสร็จ']) await expect(b.getByRole('button', { name: gone })).toHaveCount(0);
+  await expect(b.getByTestId('step-hint')).toContainText('ออเดอร์นี้เสร็จแล้ว');
   await expect(b.getByTestId('picked-note')).toContainText(`จัดโดย ${HOLDER}`);
 });
 

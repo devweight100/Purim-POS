@@ -2913,7 +2913,8 @@ d('store flow (e2e)', () => {
       const before = lineCalls.length;
       const acc = (await api('post', `/online-shop/orders/${id}/accept`, C, {}).expect(201)).body;
       expect(acc.status).toBe('ACCEPTED');
-      expect(acc.nextStatuses).toEqual(['PREPARING', 'DELIVERING', 'DONE', 'CANCELLED']);
+      // accept -> wait for payment (owner 2027-01-02, docs/online-orders-accept-then-pay.md): no จัดของ / ส่งของ steps
+      expect(acc.nextStatuses).toEqual(['DONE', 'CANCELLED']);
       await api('post', `/online-shop/orders/${id}/accept`, C, {}).expect(400);
       // dev profiles are never pushed to LINE
       await new Promise((r) => setTimeout(r, 300));
@@ -2962,19 +2963,22 @@ d('store flow (e2e)', () => {
         expect(await db.stockBatch.count({ where: { productId: fee.productId } })).toBe(0);
         expect(await db.auditLog.count({ where: { entityId: fee.productId, action: { startsWith: 'STOCK' } } })).toBe(0);
         const paid = (await api('get', `/online-shop/orders/${id}`, C).expect(200)).body;
-        expect(paid).toMatchObject({ status: 'ACCEPTED', posOrder: { id: bill.id, totalAmount: 420 } }); // delivery: staff closes it
+        // the POS payment closes a delivery order too (owner 2027-01-02, docs/online-orders-accept-then-pay.md)
+        expect(paid).toMatchObject({ status: 'DONE', posOrder: { id: bill.id, totalAmount: 420 } });
         expect((await pub('get', `/orders/${id}`, shop.memberToken).expect(200)).body).toMatchObject({ paid: true, payment: null });
         await api('post', '/orders/checkout', C, { ...sale, clientOrderId: randomUUID() }).expect(409); // paid once
         await api('patch', `/online-shop/orders/${id}`, C, { deliveryFee: 10 }).expect(400); // paid: no edits
         // voiding the POS bill: stock back for the cement only, the online order is payable again
         await api('post', `/orders/${bill.id}/void`, A, { reason: 'e2e online void' }).expect(201);
         expect(await db.stockBatch.count({ where: { productId: fee.productId } })).toBe(0);
-        expect((await api('get', `/online-shop/orders/${id}`, C).expect(200)).body.posOrder).toBeNull();
-        // pay again, then the status flow to done
+        expect((await api('get', `/online-shop/orders/${id}`, C).expect(200)).body).toMatchObject({ posOrder: null, status: 'ACCEPTED' });
+        // the old steps are gone: กำลังส่ง / จัดของ are refused; paying again closes it
+        await api('post', `/online-shop/orders/${id}/status`, C, { status: 'DELIVERING' }).expect(400);
+        await api('post', `/online-shop/orders/${id}/status`, C, { status: 'PREPARING' }).expect(400);
         await api('post', '/orders/checkout', C, { ...sale, clientOrderId: randomUUID() }).expect(201);
+        expect((await api('get', `/online-shop/orders/${id}`, C).expect(200)).body.status).toBe('DONE');
         await api('post', `/online-shop/orders/${id}/status`, C, { status: 'NEW' }).expect(400);
-        expect((await api('post', `/online-shop/orders/${id}/status`, C, { status: 'DELIVERING' }).expect(201)).body.status).toBe('DELIVERING');
-        expect((await api('post', `/online-shop/orders/${id}/status`, C, { status: 'DONE' }).expect(201)).body.status).toBe('DONE');
+        await api('post', `/online-shop/orders/${id}/status`, C, { status: 'DONE' }).expect(400);
         // the guest's accepted order is unpaid: closing it needs a confirmation
         await api('post', `/online-shop/orders/${shop.guestDelivery.id}/status`, C, { status: 'DONE' }).expect(409);
       } finally {
@@ -3098,10 +3102,12 @@ d('store flow (e2e)', () => {
       const o = (await pub('post', '/orders', s.token, { contactName: 'สมชาย', contactPhone: '0899999999', fulfillment: 'PICKUP', items: [{ productId: shop.p1.id, unitId: null, quantity: 1 }] }, { 'cf-ray': 'abc' }).expect(201)).body;
       await api('post', `/online-shop/orders/${o.id}/accept`, C, {}).expect(201);
       await new Promise((r) => setTimeout(r, 500));
+      // only the acceptance is pushed: no "ได้รับออเดอร์" message when the customer orders (owner 2027-01-02,
+      // docs/online-orders-accept-then-pay.md)
       const pushes = lineCalls.slice(before).filter((c) => c.path === '/v2/bot/message/push');
-      expect(pushes).toHaveLength(2);
+      expect(pushes).toHaveLength(1);
       expect(pushes[0].auth).toBe('Bearer tok-' + 'x'.repeat(40) + 'WXYZ');
-      const accepted = JSON.parse(pushes[1].body);
+      const accepted = JSON.parse(pushes[0].body);
       expect(accepted.to).toBe('U1234567890abcdef');
       expect(accepted.messages[0].text).toContain('ยืนยันออเดอร์');
       expect(accepted.messages[0].text).toContain('100.00');
@@ -3476,9 +3482,10 @@ d('store flow (e2e)', () => {
         await api('post', `/online-shop/orders/${o.id}/picking-slip`, loserToken).expect(409);
         await api('post', `/online-shop/orders/${o.id}/release`, loserToken).expect(409);
         await api('post', `/online-shop/orders/${o.id}/claim`, loserToken, { takeover: true }).expect(403);
-        // the holder accepts; "เตรียมของ" / "จัดของเสร็จ" are picking steps: refused for the other cashier
+        // the holder accepts; "จัดของเสร็จ" is a picking step: refused for the other cashier (the เตรียมของ status is gone
+        // since 2027-01-02, docs/online-orders-accept-then-pay.md)
         await api('post', `/online-shop/orders/${o.id}/accept`, winnerToken, {}).expect(201);
-        await api('post', `/online-shop/orders/${o.id}/status`, loserToken, { status: 'PREPARING' }).expect(409);
+        await api('post', `/online-shop/orders/${o.id}/status`, loserToken, { status: 'PREPARING' }).expect(400);
         await api('post', `/online-shop/orders/${o.id}/picked`, loserToken).expect(409);
         // ... but opening it as a POS bill is not (owner 2026-11-17: payment is for every cashier); the claim stays
         const posOther = (await api('post', `/online-shop/orders/${o.id}/pos`, loserToken, {}).expect(201)).body;
@@ -3488,7 +3495,7 @@ d('store flow (e2e)', () => {
         await pub('post', `/orders/${o.id}/cancel`, t).expect(400);
         // the holder releases ("ปล่อยงาน"); the other may now take it
         expect((await api('post', `/online-shop/orders/${o.id}/release`, winnerToken).expect(201)).body.claim).toBeNull();
-        expect((await api('post', `/online-shop/orders/${o.id}/status`, loserToken, { status: 'PREPARING' }).expect(201)).body.claim).toMatchObject({ userId: loserToken === C ? me : staff.two.id });
+        expect((await api('post', `/online-shop/orders/${o.id}/claim`, loserToken, {}).expect(201)).body.claim).toMatchObject({ userId: loserToken === C ? me : staff.two.id });
         // reject releases the claim
         const rej = (await api('post', `/online-shop/orders/${o.id}/reject`, loserToken, { reason: 'ทดสอบ' }).expect(201)).body;
         expect(rej).toMatchObject({ status: 'CANCELLED', claim: null });
@@ -3626,7 +3633,7 @@ d('store flow (e2e)', () => {
           expect(row).toMatchObject({ claim: { userId: A1.id }, picked: null });
           // A: "จัดของเสร็จ" -> READY, picker recorded, claim ended
           const picked = (await api('post', `/online-shop/orders/${o.id}/picked`, A1.token).expect(201)).body;
-          expect(picked).toMatchObject({ status: 'READY', claim: null, picked: { userId: A1.id, name: A1.name }, nextStatuses: ['DELIVERING', 'DONE', 'CANCELLED'] });
+          expect(picked).toMatchObject({ status: 'READY', claim: null, picked: { userId: A1.id, name: A1.name }, nextStatuses: ['DONE', 'CANCELLED'] });
           expect(new Date(picked.picked.at).getTime()).toBeGreaterThan(Date.now() - 60000);
           await api('post', `/online-shop/orders/${o.id}/picked`, A1.token).expect(400); // already READY
           const listed = (await api('get', '/online-shop/orders?status=READY&limit=100', B).expect(200)).body.data.find((r: any) => r.id === o.id);
@@ -3651,19 +3658,18 @@ d('store flow (e2e)', () => {
             expect(rs.map((r) => r.status).sort()).toEqual([201, 409]);
             const ok = rs.find((r) => r.status === 201)!;
             expect(await db.order.count({ where: { clientOrderId: { in: ids } } })).toBe(1);
-            // a delivery order stays open (READY, paid); the payment does not claim it
+            // the payment closes the delivery order too (owner 2027-01-02, docs/online-orders-accept-then-pay.md); it
+            // does not claim it
             const paid = (await api('get', `/online-shop/orders/${o.id}`, A1.token).expect(200)).body;
-            expect(paid).toMatchObject({ status: 'READY', posOrder: { id: ok.body.id }, claim: null, picked: { userId: A1.id } });
+            expect(paid).toMatchObject({ status: 'DONE', posOrder: { id: ok.body.id }, claim: null, picked: { userId: A1.id } });
             expect(paid.paidAt).toBeTruthy();
             // edits after payment stay impossible, for everyone
             await api('patch', `/online-shop/orders/${o.id}`, A1.token, { note: 'x' }).expect(400);
             await api('patch', `/online-shop/orders/${o.id}`, B, { note: 'x' }).expect(400);
             // idempotent retry returns the bill
             expect((await api('post', '/orders/checkout', B, sale(ids[rs.indexOf(ok)])).expect(201)).body.id).toBe(ok.body.id);
-            // delivery steps after payment: any cashier, no claim (A claims it again first: B is still allowed)
-            await api('post', `/online-shop/orders/${o.id}/claim`, A1.token, {}).expect(201);
-            expect((await api('post', `/online-shop/orders/${o.id}/status`, B, { status: 'DELIVERING' }).expect(201)).body).toMatchObject({ status: 'DELIVERING', claim: null });
-            expect((await api('post', `/online-shop/orders/${o.id}/status`, B, { status: 'DONE' }).expect(201)).body).toMatchObject({ status: 'DONE', claim: null, picked: { userId: A1.id } });
+            // no delivery steps after it: the order is done
+            await api('post', `/online-shop/orders/${o.id}/status`, B, { status: 'DELIVERING' }).expect(400);
           } finally {
             await db.$disconnect();
           }

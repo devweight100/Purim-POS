@@ -88,8 +88,9 @@ test('list: next step per row; ↑/↓ + Enter opens a full-screen window; Enter
   await expect(detail).toContainText(o.delivery.orderNo);
   await expect(detail).toContainText('ให้ร้านไปส่ง');
   await expect(detail).toContainText(NAME);
-  // NEW: steps (delivery has กำลังส่ง), what to do now, ONE next step, รับเงิน disabled with the reason
-  await expect(page.getByTestId('order-steps').locator('li[data-state]')).toHaveText([/ใหม่/, /รับงาน/, /จัดของ/, /จัดเสร็จ/, /กำลังส่ง/, /เสร็จ/]);
+  // NEW: steps ใหม่ -> รับงาน · รอชำระ -> เสร็จ (owner 2027-01-02, docs/online-orders-accept-then-pay.md), what to do
+  // now, ONE next step, รับเงิน disabled with the reason
+  await expect(page.getByTestId('order-steps').locator('li[data-state]')).toHaveText([/ใหม่/, /รับงาน · รอชำระ/, /เสร็จ/]);
   await expect(currentStep(page)).toContainText('ใหม่');
   await expect(page.getByTestId('step-hint')).toContainText('ตรวจรายการ ใส่ค่าส่ง แล้วกดรับงาน');
   await expect(detail.getByTestId('step-primary')).toHaveCount(1);
@@ -109,53 +110,35 @@ test('list: next step per row; ↑/↓ + Enter opens a full-screen window; Enter
   await page.keyboard.type('40');
   await page.keyboard.press('Enter');
 
-  // ACCEPTED -> เริ่มจัดของ (focused), รับเงิน available, picking slip offered
+  // ACCEPTED -> รอรับชำระ: รับเงิน is the one step (focused), no จัดของ / ส่งของ steps, picking slip still offered
   await expect(currentStep(page)).toContainText('รับงาน');
-  await expect(detail.getByTestId('step-primary')).toHaveText(/เริ่มจัดของ/);
-  await expect(detail.getByTestId('step-primary')).toBeFocused();
+  await expect(detail.getByTestId('step-primary')).toHaveCount(0);
   await expect(detail.getByRole('button', { name: 'รับเงิน', exact: true })).toBeEnabled();
+  await expect(detail.getByRole('button', { name: 'รับเงิน', exact: true })).toBeFocused();
+  await expect(page.getByTestId('step-hint')).toContainText('รอรับชำระ');
+  for (const gone of ['เริ่มจัดของ', 'จัดของเสร็จ', 'ออกไปส่ง', 'ส่งเสร็จ']) await expect(detail.getByRole('button', { name: gone })).toHaveCount(0);
   await expect(detail.getByRole('button', { name: /พิมพ์ใบจัดของ/ })).toBeVisible();
-  await layoutOk(page);
-  await detail.getByTestId('step-primary').focus();
-  await page.keyboard.press('Enter');
-  // PREPARING -> จัดของเสร็จ
-  await expect(currentStep(page)).toContainText('จัดของ');
-  await expect(detail.getByTestId('step-primary')).toHaveText(/จัดของเสร็จ/);
-  await expect(detail.getByTestId('step-primary')).toBeFocused();
-  await page.keyboard.press('Enter');
-  // READY (delivery) -> ออกไปส่ง; no ส่งเสร็จ yet
-  await expect(currentStep(page)).toContainText('จัดเสร็จ');
-  await expect(detail.getByTestId('step-primary')).toHaveText(/ออกไปส่ง/);
-  await expect(detail.getByTestId('step-primary')).toBeFocused();
-  await expect(detail.getByRole('button', { name: 'ส่งเสร็จ' })).toHaveCount(0);
   await layoutOk(page);
 
   // Esc: back to the list, the same row focused, its next step updated
   await page.keyboard.press('Escape');
   await expect(detail).toHaveCount(0);
   await expect(target).toBeFocused();
-  await expect(target.getByTestId('row-next-step')).toHaveText('→ รอส่ง · ยังไม่รับเงิน');
+  await expect(target.getByTestId('row-next-step')).toHaveText('→ รอรับชำระ');
 
-  // paid at the POS: the window shows "ชำระแล้ว · บิล ..." in the payment slot; delivery still needs its steps
+  // paid at the POS: the delivery order is done at once ("ชำระแล้ว · บิล ..." in the payment slot, no step left)
   await pay(o.delivery.id);
+  expect((await api<{ status: string }>('GET', `/online-shop/orders/${o.delivery.id}`, adminToken)).status).toBe('DONE');
   await page.keyboard.press('Enter');
   await expect(detail.getByTestId('payment-paid')).toContainText('ชำระแล้ว · บิล');
   await expect(detail.getByRole('button', { name: 'รับเงิน', exact: true })).toHaveCount(0);
-  await expect(detail.getByTestId('step-primary')).toHaveText(/ออกไปส่ง/);
-  await expect(detail.getByTestId('step-primary')).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(currentStep(page)).toContainText('กำลังส่ง');
-  await expect(detail.getByTestId('step-primary')).toHaveText(/ส่งเสร็จ/);
-  await expect(detail.getByTestId('step-primary')).toBeFocused();
-  await page.keyboard.press('Enter'); // paid: no confirmation
   await expect(detail.getByTestId('step-primary')).toHaveCount(0);
   await expect(page.getByTestId('step-hint')).toContainText('ออเดอร์นี้เสร็จแล้ว');
-  expect((await api<{ status: string }>('GET', `/online-shop/orders/${o.delivery.id}`, adminToken)).status).toBe('DONE');
   await page.keyboard.press('Escape');
   await expect(detail).toHaveCount(0);
 });
 
-test('pickup ready and unpaid: the next step is รับเงิน (focused), no other step button', async ({ page }) => {
+test('an order left in an old step (picked = จัดเสร็จ) and unpaid: the next step is รับเงิน (focused), no other step button', async ({ page }) => {
   await api('POST', `/online-shop/orders/${o.pickup.id}/accept`, adminToken, {});
   await api('POST', `/online-shop/orders/${o.pickup.id}/picked`, adminToken, {});
   await uiLogin(page, ADMIN.username, ADMIN.password);
@@ -163,11 +146,11 @@ test('pickup ready and unpaid: the next step is รับเงิน (focused),
   await page.goto('/online-orders');
   await page.getByLabel('ค้นหาออเดอร์').fill(NAME);
   const row = page.locator(`[data-testid="online-order-row"][data-id="${o.pickup.id}"]`);
-  await expect(row.getByTestId('row-next-step')).toHaveText('→ รอรับเงิน');
+  await expect(row.getByTestId('row-next-step')).toHaveText('→ รอรับชำระ');
   await row.focus();
   await page.keyboard.press('Enter');
   const detail = page.getByTestId('online-order-detail');
-  await expect(page.getByTestId('order-steps').locator('li[data-state]')).toHaveText([/ใหม่/, /รับงาน/, /จัดของ/, /จัดเสร็จ/, /เสร็จ/]);
+  await expect(page.getByTestId('order-steps').locator('li[data-state]')).toHaveText([/ใหม่/, /รับงาน · รอชำระ/, /เสร็จ/]);
   await expect(detail.getByTestId('step-primary')).toHaveCount(0);
   await expect(detail.getByTestId('step-actions')).toContainText('รับเงิน');
   await expect(detail.getByRole('button', { name: 'รับเงิน', exact: true })).toBeFocused();

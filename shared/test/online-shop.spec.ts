@@ -91,15 +91,15 @@ describe('misc', () => {
     expect(levelNames({ 2: ' ส่งช่าง ', 3: '' })[2]).toBe('ส่งช่าง');
     expect(levelNames(null)[3]).toBe('ราคาส่งพิเศษ');
   });
-  it('status flow', () => {
-    expect(nextStatuses('ACCEPTED', 'PICKUP')).toEqual(['PREPARING', 'DONE', 'CANCELLED']);
-    expect(nextStatuses('PREPARING', 'DELIVERY')).toContain('DELIVERING');
-    expect(nextStatuses('DONE', 'DELIVERY')).toEqual([]);
-    expect(nextStatuses('NEW', 'DELIVERY')).toEqual([]);
-    // READY ("จัดของเสร็จ") is set by its own action, never by a status button; from READY: deliver / done
-    expect(nextStatuses('ACCEPTED', 'DELIVERY')).not.toContain('READY');
-    expect(nextStatuses('READY', 'DELIVERY')).toEqual(['DELIVERING', 'DONE', 'CANCELLED']);
-    expect(nextStatuses('READY', 'PICKUP')).toEqual(['DONE', 'CANCELLED']);
+  it('status flow: accept, then the payment (owner 2027-01-02, docs/online-orders-accept-then-pay.md)', () => {
+    for (const f of ['PICKUP', 'DELIVERY'] as const) {
+      expect(nextStatuses('ACCEPTED', f)).toEqual(['DONE', 'CANCELLED']);
+      // orders left in the old steps: the same two
+      for (const old of ['PREPARING', 'READY', 'DELIVERING'] as const) expect(nextStatuses(old, f)).toEqual(['DONE', 'CANCELLED']);
+      expect(nextStatuses('NEW', f)).toEqual([]);
+      expect(nextStatuses('DONE', f)).toEqual([]);
+      expect(nextStatuses('CANCELLED', f)).toEqual([]);
+    }
   });
   it('phones', () => {
     expect(normalizeThaiPhone('081-234-5678')).toBe('0812345678');

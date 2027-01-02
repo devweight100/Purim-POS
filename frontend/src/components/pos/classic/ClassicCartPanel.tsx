@@ -29,7 +29,8 @@ import { lineDiscountNote } from '@shared/pricing';
 export function ClassicCartPanel({ pos }: { pos: PosController }) {
   const { cart, dialogs: d, activeCustomer } = pos;
   const { selectedIndex, setSelectedIndex, cartBottomRef } = pos.selection;
-  const onlinePayable = useOnlineCounts((s) => s.counts?.payable || 0);
+  // new orders (รอรับงาน) + accepted ones to collect: both are in the held-bills sheet (docs/online-orders-accept-then-pay.md)
+  const onlinePayable = useOnlineCounts((s) => (s.counts?.payable || 0) + (s.counts?.new || 0));
   const heldCount = cart.heldBills.length;
   const listRef = useRef<HTMLDivElement>(null);
   const lastTouched = useLastTouchedRow(listRef, cartBottomRef, cart.items);

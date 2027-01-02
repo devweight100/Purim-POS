@@ -1,10 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { Subject } from 'rxjs';
 import { ONLINE_PAYABLE_STATUSES } from '../../../shared/src/online-shop';
-
-/** Online orders paid in the POS (OnlineShopService sends the LINE "done" message after the commit). */
-export const onlineOrderPaid$ = new Subject<{ onlineOrderId: string; done: boolean }>();
 
 const PAYABLE = ONLINE_PAYABLE_STATUSES as readonly string[];
 
@@ -16,7 +12,8 @@ export interface LinkContext {
 
 /**
  * Inside the checkout transaction: the POS bill pays an accepted online order. Pickup orders are finished by
- * the payment (the customer is at the counter); delivery orders stay open until staff mark them done.
+ * the payment (the customer is at the counter), and so are delivery orders since 2027-01-02 (owner: "หลังจากนั้นรอรับชำระเลย
+ * ... จัดการทุกอย่างจนจบที่หน้า POS"; docs/online-orders-accept-then-pay.md). No LINE message for it.
  *
  * One POS bill per online order: the link is ONE conditional UPDATE (`pos_order_id IS NULL`), so when two
  * terminals pay the same order at the same moment the second UPDATE (re-checked by PostgreSQL after the first
@@ -39,16 +36,10 @@ export async function linkOnlineOrder(tx: Prisma.TransactionClient, onlineOrderI
     throw new ConflictException(`ออเดอร์ออนไลน์ ${oo.orderNo} ถูกย้ายไปเปิดบิลที่เครื่อง ${oo.posTerminalId} แล้ว — ล้างตะกร้านี้`);
   }
   const now = new Date();
-  const done = oo.fulfillment === 'PICKUP';
-  const n = done
-    ? await tx.$executeRaw`UPDATE "online_orders" SET "pos_order_id" = ${posOrderId}, "paid_at" = ${now}, "status" = 'DONE', "done_at" = ${now},
+  const n = await tx.$executeRaw`UPDATE "online_orders" SET "pos_order_id" = ${posOrderId}, "paid_at" = ${now}, "status" = 'DONE', "done_at" = ${now},
         "claimed_by_id" = NULL, "claimed_at" = NULL, "pos_terminal_id" = NULL, "pos_opened_at" = NULL, "updated_at" = ${now}
-        WHERE "id" = ${oo.id} AND "pos_order_id" IS NULL AND "status"::text IN (${Prisma.join(PAYABLE)})`
-    : await tx.$executeRaw`UPDATE "online_orders" SET "pos_order_id" = ${posOrderId}, "paid_at" = ${now}, "updated_at" = ${now}
         WHERE "id" = ${oo.id} AND "pos_order_id" IS NULL AND "status"::text IN (${Prisma.join(PAYABLE)})`;
   if (!n) throw new ConflictException(`ออเดอร์ออนไลน์ ${oo.orderNo} เพิ่งถูกชำระที่เครื่องอื่น — บิลนี้ไม่ถูกบันทึก`);
-  // after the commit (the transaction may still fail): a short delay is enough, the notice is best effort
-  setTimeout(() => onlineOrderPaid$.next({ onlineOrderId: oo.id, done }), 1500);
 }
 
 /** Voiding the POS bill: the online order is unpaid again (a pickup order closed by the payment reopens). */

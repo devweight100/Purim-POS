@@ -869,7 +869,9 @@ export function OnlineOrderDetail({ id, onBack, onChanged }: { id: string; onBac
 
       <PickingCheckDialog
         onClosed={() => setTimeout(() => primaryRef.current?.focus(), 50)}
-        onAllChecked={stepAction === 'picked' && !heldByOther ? () => void picked() : undefined}
+        // every line checked = จัดโดย … (not a step any more since 2027-01-02, docs/online-orders-accept-then-pay.md:
+        // the record stays for the POS "จัดโดย" note)
+        onAllChecked={isOpen && !d.picked && !d.posOrder && (d.status === 'ACCEPTED' || d.status === 'PREPARING') && !heldByOther ? () => void picked() : undefined}
       />
       <ReasonDialog
         open={rejectOpen}
