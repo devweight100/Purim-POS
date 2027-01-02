@@ -3220,6 +3220,8 @@ d('store flow (e2e)', () => {
         await api('patch', `/products/${g.b.id}`, A, { isActive: false }).expect(200);
         expect(names(await P('get', '/favorites', g.t1).expect(200))).toEqual([g.a.name]);
         await api('patch', `/products/${g.b.id}`, A, { isActive: true }).expect(200);
+        // disabling set its stock to 0 (docs/product-disable-zero-stock.md): counted again
+        await api('post', '/inventory/adjust', A, { productId: g.b.id, type: 'SET', amount: 100, reason: 'e2e grid' }).expect(201);
         expect(names(await P('get', '/favorites', g.t1).expect(200))).toEqual([g.b.name, g.a.name]);
         // category + search narrow the list too
         expect(names(await P('get', `/favorites?q=${encodeURIComponent('ค้อนกริด')}`, g.t1).expect(200))).toEqual([g.a.name]);
@@ -5011,9 +5013,10 @@ d('store flow (e2e)', () => {
         return ((await exp(A, '/exports/products', { filters: f }, t).expect(201)).body.data as any[]).map((p) => p.id).sort();
       };
       expect(await run({ categoryIds: [cat1.id], stock: 'all', status: 'all' })).toEqual([a.id, b.id].sort());
-      expect(await run({ ...filters, stock: 'instock' })).toEqual([a.id, b.id, d2.id].sort());
+      // the disabled product's stock was set to 0 when it was disabled (docs/product-disable-zero-stock.md)
+      expect(await run({ ...filters, stock: 'instock' })).toEqual([a.id, b.id].sort());
       expect(await run({ ...filters, stock: 'low' })).toEqual([b.id]);
-      expect(await run({ ...filters, stock: 'nostock' })).toEqual([c.id]);
+      expect(await run({ ...filters, stock: 'nostock' })).toEqual([c.id, d2.id].sort());
       expect(await run({ ...filters, status: 'inactive' })).toEqual([d2.id]);
       expect(await run({ ...filters, status: 'active', stock: 'instock' })).toEqual([a.id, b.id].sort());
 
