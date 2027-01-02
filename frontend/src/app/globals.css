@@ -751,19 +751,20 @@ html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .
 }
 
 /* POS touch screen, wide view: toasts sit over the product side, never over the cart's total and pay button
-   (cart width: lg 420 px, xl 450 px). See docs/pos-touch-clean.md. */
+   (cart width: lg 420 px, xl 450 px, 2xl 500 px). ClassicCartPanel puts `pos-touch-cart` on <html> while it is shown
+   (a body:has() rule here slowed every DOM change and split fast scanner input). See docs/pos-touch-clean.md. */
 @media (min-width: 1024px) {
-  body:has(#pos-cart [data-testid='pos-action-bar']) [data-sonner-toaster][data-x-position='right'] {
+  html.pos-touch-cart [data-sonner-toaster][data-x-position='right'] {
     right: calc(420px + 1rem) !important;
   }
 }
 @media (min-width: 1280px) {
-  body:has(#pos-cart [data-testid='pos-action-bar']) [data-sonner-toaster][data-x-position='right'] {
+  html.pos-touch-cart [data-sonner-toaster][data-x-position='right'] {
     right: calc(450px + 1rem) !important;
   }
 }
 @media (min-width: 1536px) {
-  body:has(#pos-cart [data-testid='pos-action-bar']) [data-sonner-toaster][data-x-position='right'] {
+  html.pos-touch-cart [data-sonner-toaster][data-x-position='right'] {
     right: calc(500px + 1rem) !important;
   }
 }

@@ -16,7 +16,7 @@ import { formatCurrency } from '@/lib/utils';
 import { addQty, formatQty, mulQty, subQty } from '@/lib/qty';
 import type { PosController } from '@/lib/pos/use-pos-controller';
 import { useOnlineCounts } from '@/lib/online-orders';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useLastTouchedRow } from '@/lib/pos/use-last-touched-row';
 import { cartLineKey } from '@/lib/store/cart-last-touched';
 import { LastAddedLine } from '@/components/pos/LastAddedLine';
@@ -35,6 +35,11 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
   const listRef = useRef<HTMLDivElement>(null);
   const lastTouched = useLastTouchedRow(listRef, cartBottomRef, cart.items);
   const lastKey = lastTouched ? cartLineKey(lastTouched) : null;
+  // toasts move left of the cart on wide screens (globals.css `html.pos-touch-cart`, docs/pos-touch-clean.md)
+  useEffect(() => {
+    document.documentElement.classList.add('pos-touch-cart');
+    return () => document.documentElement.classList.remove('pos-touch-cart');
+  }, []);
 
   return (
     <div id="pos-cart" className="flex w-full shrink-0 flex-col bg-white lg:w-[420px] xl:w-[450px] 2xl:w-[500px]">

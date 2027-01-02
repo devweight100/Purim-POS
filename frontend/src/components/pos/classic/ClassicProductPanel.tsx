@@ -118,7 +118,7 @@ function ClassicProductCard({
 
       {/* Packaging Units Selector Buttons */}
       {units.length > 1 ? (
-        <div className="mt-auto pt-1.5 flex flex-wrap gap-1">
+        <div className="mt-auto pt-1.5 flex flex-wrap gap-btn">
           {units.map((u) => {
             const isOutOfStock = product.stock < u.factor;
             const isActive = activeUnit.unitName === u.unitName;
