@@ -56,6 +56,12 @@ test.beforeAll(async () => {
   for (let o = await oldestNew(); o; o = await oldestNew()) await api('POST', `/online-shop/orders/${o.id}/reject`, admin, { reason: 'ล้างก่อนทดสอบบิลพัก' });
 });
 
+// the pickup order stays NEW: rejected afterwards, so the POS red "new online order" bar does not follow into later specs
+// (it takes 60 px off the sales screen: e2e/17 measures the cart list at 1366x768)
+test.afterAll(async () => {
+  for (let o = await oldestNew(); o; o = await oldestNew()) await api('POST', `/online-shop/orders/${o.id}/reject`, admin, { reason: 'ล้างหลังทดสอบบิลพัก' });
+});
+
 test('a new order is in the held bills with รับงาน; accepted, it waits there for payment; paying closes it (delivery too)', async ({ page }) => {
   await uiLogin(page, CASHIER.username, CASHIER.password);
   if (!/\/pos/.test(page.url())) await page.goto('/pos');
