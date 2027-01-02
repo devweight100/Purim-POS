@@ -984,6 +984,12 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
 - Needs a new desktop app version (clients update from the server).
 
+## 2027-01-02 Touch sales screen: clean layout (docs/pos-touch-clean.md)
+
+- Touch /pos only: helper strips gone (scanner note, key strip, "เลือกอยู่" label), toolbar icons with labels where there
+  is room, auto-fit product grid (4:3 picture, 15 px names), cart lines name+total / price / buttons+stepper (40 px
+  targets), ยอดรวม + ส่วนลดท้ายบิล on one row, wider ชำระเงิน; toasts moved off the cart. Branch only.
+
 ## 2027-01-02 ยังไม่ได้นับ instead of stock 999 (docs/stock-uncounted.md)
 
 - `products.stock_uncounted`: sells without the stock check; out of stock value / low alerts; the first count is the

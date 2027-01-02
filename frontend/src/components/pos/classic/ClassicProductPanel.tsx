@@ -85,11 +85,11 @@ function ClassicProductCard({
           moveInGrid(e.currentTarget, e.key);
         }
       }}
-      className="relative flex cursor-pointer select-none flex-col rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 shadow-xs transition-all hover:border-sky-400 hover:bg-sky-50/40 hover:shadow-md group outline-none focus-visible:ring-4 focus-visible:ring-sky-400 focus-visible:border-sky-500"
+      className="relative flex cursor-pointer select-none flex-col rounded-xl border border-slate-200 bg-white p-2 transition-colors hover:border-sky-400 active:bg-sky-50 group outline-none focus-visible:ring-4 focus-visible:ring-sky-400 focus-visible:border-sky-500"
     >
       {product.isBundle && (
-        <Badge className="absolute top-2 left-2 bg-purple-50 text-purple-700 border-purple-200 text-[10px] font-bold z-10">
-          🎁 สินค้าชุด ({product.bundleItems?.length || 0})
+        <Badge className="absolute top-3 left-3 bg-purple-50 text-purple-700 border-purple-200 text-xs font-bold z-10">
+          ชุด {product.bundleItems?.length || 0}
         </Badge>
       )}
 
@@ -97,28 +97,28 @@ function ClassicProductCard({
       <Badge
         data-testid="pos-card-stock"
         variant={isLowStock ? 'destructive' : 'outline'}
-        className={`absolute top-2 right-2 z-10 text-xs font-bold ${
+        className={`absolute top-3 right-3 z-10 text-xs font-bold ${
           isLowStock ? 'bg-red-50 text-red-600 border-red-200' : 'bg-white/90 text-slate-600 border-slate-200'
         }`}
       >
         {Number(product.stock) <= 0 ? `หมด (${formatQty(product.stock || 0)})` : `${isLowStock ? 'เหลือ' : 'คงเหลือ'} ${formatQty(product.stock)}`}
       </Badge>
 
-      <div className="mb-2.5 flex aspect-square w-full items-center justify-center rounded-xl bg-slate-100 overflow-hidden group-hover:scale-102 transition-transform">
+      {/* picture 4:3; no picture = a light block with the first letter */}
+      <div className="mb-2 flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-lg bg-slate-100">
         {product.imageUrl ? (
           <img src={product.imageUrl} alt={product.name} className="w-full h-full object-cover" />
         ) : (
-          <span className="text-3xl sm:text-4xl">{product.isBundle ? '🎁' : '📦'}</span>
+          <span aria-hidden="true" className="text-3xl font-bold text-slate-300">{product.name.trim().charAt(0)}</span>
         )}
       </div>
-
-      <div className="mb-1 line-clamp-2 font-black text-sm leading-snug text-slate-900">{product.name}</div>
-      <SearchMatchHint product={product} query={searchQuery} className="mb-1" />
-      <div className="mb-2 text-xs text-slate-400 font-mono">{product.sku}</div>
+      <div className="line-clamp-2 text-[15px] font-semibold leading-tight text-slate-900">{product.name}</div>
+      <div className="truncate text-xs text-slate-400">{product.sku}</div>
+      <SearchMatchHint product={product} query={searchQuery} className="mt-0.5" />
 
       {/* Packaging Units Selector Buttons */}
       {units.length > 1 ? (
-        <div className="mt-auto pt-2 border-t border-slate-100 flex flex-wrap gap-1">
+        <div className="mt-auto pt-1.5 flex flex-wrap gap-1">
           {units.map((u) => {
             const isOutOfStock = product.stock < u.factor;
             const isActive = activeUnit.unitName === u.unitName;
@@ -136,7 +136,7 @@ function ClassicProductCard({
                     onAddToCart(product, u);
                   }
                 }}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border flex items-center gap-1 cursor-pointer ${
+                className={`min-h-9 px-2 py-1 rounded-lg text-sm font-bold transition-colors border flex items-center gap-1 cursor-pointer ${
                   isOutOfStock
                     ? 'opacity-40 bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed line-through'
                     : isActive
@@ -153,9 +153,9 @@ function ClassicProductCard({
           })}
         </div>
       ) : (
-        <div className="mt-auto flex items-end justify-between pt-1">
-          <div className="text-base font-extrabold text-sky-700 sm:text-lg">{formatCurrency(priceOf(activeUnit))}</div>
-          <div className="text-xs text-slate-500 font-bold">/{activeUnit.unitName}</div>
+        <div className="mt-auto flex items-baseline justify-between gap-1 pt-1">
+          <div className="text-lg font-bold text-sky-700">{formatCurrency(priceOf(activeUnit))}</div>
+          <div className="truncate text-sm text-slate-500">/{activeUnit.unitName}</div>
         </div>
       )}
     </div>
@@ -191,16 +191,17 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
       <PosScannerInput pos={pos} />
 
       {/* Toolbar */}
-      <div data-testid="pos-top-bar" className="flex shrink-0 flex-wrap items-center gap-btn border-b border-slate-200 bg-white px-edge py-2.5">
+      <div data-testid="pos-top-bar" className="flex shrink-0 flex-wrap items-center gap-btn border-b border-slate-200 bg-white px-edge py-2 md:flex-nowrap">
         {/* Back to the back office (the first page this user may open; none = no button) */}
         {backOfficeHome && (
           <Link
             href={backOfficeHome}
-            className="h-11 px-2.5 rounded-xl border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-2xs transition-colors"
+            className="h-11 min-w-11 px-2.5 rounded-xl border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 font-bold text-sm flex items-center justify-center gap-1.5 shrink-0 transition-colors"
             title="กลับไปเมนูหลัก (หลังร้าน)"
+            aria-label="เมนูหลัก"
           >
-            <ArrowLeft className="w-4 h-4 text-slate-500" />
-            <span className="hidden sm:inline">เมนูหลัก</span>
+            <ArrowLeft className="w-5 h-5 text-slate-500" />
+            <span className="hidden 2xl:inline">เมนูหลัก</span>
           </Link>
         )}
 
@@ -208,7 +209,7 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
         <div className="relative flex-1 min-w-[130px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <Input
-            placeholder="ค้นหาชื่อสินค้า, หมวดหมู่, SKU (พิมพ์ค้นหา)..."
+            placeholder="ค้นหาสินค้า"
             value={filter.searchQuery}
             onChange={(e) => filter.setSearchQuery(e.target.value)}
             aria-label="ค้นหาสินค้า (Enter = เพิ่มรายการแรก, ↓ = เลือกจากตาราง)"
@@ -226,7 +227,7 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
                 }
               }
             }}
-            className={`h-11 bg-white pl-9 text-xs sm:text-sm font-medium ${filter.searchQuery ? 'pr-11' : ''}`}
+            className={`h-11 bg-white pl-9 text-base font-medium ${filter.searchQuery ? 'pr-11' : ''}`}
           />
           {filter.searchQuery && (
             <button
@@ -262,29 +263,29 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
         <Button
           size="sm"
           variant="outline"
-          className="h-11 px-2.5 border-indigo-200 bg-indigo-50/80 text-indigo-900 hover:bg-indigo-100 font-bold text-xs shadow-2xs hidden sm:flex items-center gap-1"
+          className="h-11 min-w-11 px-2.5 border-slate-300 bg-white text-slate-700 hover:bg-slate-100 font-bold text-sm shrink-0 hidden sm:flex items-center justify-center gap-1.5"
           onClick={() => useDocumentSearchStore.getState().openSearch()}
+          aria-label="ค้นหาเอกสาร"
           title="ค้นหาเอกสารทั้งหมด / สแกนบาร์โค้ดใบเสร็จ (F3 เมื่อตะกร้าว่าง; มีสินค้าในตะกร้า F3 = ส่วนลดรายการ)"
         >
-          <ScanLine className="w-3.5 h-3.5 text-indigo-600 animate-pulse" />
-          <span className="hidden xl:inline">ค้นหาเอกสาร</span>
-          <span className="hidden md:inline xl:hidden">เอกสาร</span>
-          <span className="text-[10px] font-mono px-1 py-0.5 rounded bg-white text-indigo-700 border border-indigo-200 font-bold">F3</span>
+          <ScanLine className="w-5 h-5 text-slate-500" />
+          <span className="hidden 2xl:inline">ค้นหาเอกสาร</span>
         </Button>
 
         {/* Screen view: touch / list switch */}
-        <PosViewModeSwitch value={pos.viewMode} onChange={pos.changeViewMode} className="h-11" labelClassName="hidden 2xl:inline" />
+        <PosViewModeSwitch value={pos.viewMode} onChange={pos.changeViewMode} className="h-11 shrink-0" labelClassName="hidden 2xl:inline" />
 
         {/* Order History (Ctrl+H) */}
         <Button
           variant="outline"
           size="sm"
-          className="h-11 px-2.5 border-slate-300 text-slate-600 hover:text-primary font-bold text-xs hidden lg:flex items-center"
+          className="h-11 min-w-11 px-2.5 border-slate-300 text-slate-700 hover:text-primary font-bold text-sm shrink-0 flex items-center justify-center gap-1.5"
           onClick={() => d.setShowOrderHistoryModal((prev) => !prev)}
+          aria-label="ประวัติ"
           title="ประวัติการขาย (Ctrl+H)"
         >
-          <Clock className="w-3.5 h-3.5 mr-1 text-slate-400" />
-          <span>ประวัติ</span>
+          <Clock className="w-5 h-5 text-slate-500" />
+          <span className="hidden xl:inline">ประวัติ</span>
         </Button>
 
         {/* Debtors / Receive Debt Payment */}
@@ -293,24 +294,25 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
           variant="outline"
           size="sm"
           data-testid="pos-debtors-btn"
-          className="relative h-11 px-2.5 border-teal-300 bg-teal-50/80 text-teal-900 hover:bg-teal-100 font-bold text-xs flex items-center gap-1 shrink-0 shadow-2xs"
+          aria-label="ลูกหนี้"
+          className="relative h-11 min-w-11 px-2.5 border-teal-300 bg-teal-50/80 text-teal-900 hover:bg-teal-100 font-bold text-sm flex items-center justify-center gap-1.5 shrink-0"
           onClick={() => d.openDebtPay(null)}
           title={debtorCount > 0 ? `รับชำระเงินจากลูกหนี้ / ออกใบวางบิล (มีลูกหนี้ค้างชำระ ${debtorCount} ราย)` : 'รับชำระเงินจากลูกหนี้ / ออกใบวางบิล'}
         >
           <PosCountBadge count={debtorCount} testId="pos-debtors-badge" />
-          <CreditCard className="w-3.5 h-3.5 text-teal-700" />
-          <span>ลูกหนี้</span>
+          <CreditCard className="w-5 h-5 text-teal-700" />
+          <span className="hidden xl:inline">ลูกหนี้</span>
         </Button>
 
         {/* Shift Open / Close */}
         {!pos.isShiftOpen ? (
-          <Button size="sm" className="h-11 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs" onClick={() => d.setShowOpenShift(true)}>
+          <Button size="sm" className="h-11 px-3 shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm" onClick={() => d.setShowOpenShift(true)}>
             เปิดกะ
           </Button>
         ) : (
-          <Button size="sm" variant="outline" className="h-11 px-2.5 border-slate-200 text-slate-600 hover:text-rose-600 hover:bg-rose-50 font-bold text-xs" onClick={() => d.setShowCloseShift(true)} title="ปิดกะ">
-            <LogOut className="w-3.5 h-3.5 mr-1" />
-            <span className="hidden sm:inline">ปิดกะ</span>
+          <Button size="sm" variant="outline" aria-label="ปิดกะ" className="h-11 min-w-11 px-2.5 shrink-0 border-slate-300 text-slate-700 hover:text-rose-600 hover:bg-rose-50 font-bold text-sm flex items-center justify-center gap-1.5" onClick={() => d.setShowCloseShift(true)} title="ปิดกะ">
+            <LogOut className="w-5 h-5" />
+            <span className="hidden xl:inline">ปิดกะ</span>
           </Button>
         )}
 
@@ -322,27 +324,19 @@ export function ClassicProductPanel({ pos }: { pos: PosController }) {
       {/* Categories: one row + "หมวดหมู่ทั้งหมด" picker (owner 2026-12-19, docs/pos-touch-categories-cart.md) */}
       <PosCategoryBar categories={categories} active={activeCategory} onChange={filter.setActiveCategory} />
 
-      {/* Status info bar */}
-      <div className="flex flex-wrap items-center justify-between gap-btn px-edge py-2 bg-slate-100 border-b border-slate-200 text-xs text-slate-600 font-medium">
-        <span>แสดง {filter.visibleProducts.length} จากทั้งหมด {filter.filteredProducts.length} รายการ · ↓ จากช่องค้นหา = เลือกด้วยลูกศร + Enter</span>
-        <div className="flex flex-wrap items-center gap-btn">
-          <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded flex items-center gap-1 font-semibold">
-            ⚡ สแกนเนอร์บาร์โค้ดทำงานอัตโนมัติ ไม่ต้องคลิกช่องค้นหา
-          </span>
-        </div>
-      </div>
-
       {/* Product Grid */}
       <div className="flex-1 overflow-visible bg-slate-50 p-edge lg:overflow-y-auto">
-        <div data-pos-grid className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+        {/* cards ~150-200 px wide: as many columns as fit (owner 2027-01-02, docs/pos-touch-clean.md) */}
+        <div data-pos-grid className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))]">
           {filter.visibleProducts.map((p, i) => (
             <ClassicProductCard key={p.id} product={p} searchQuery={filter.searchQuery} onAddToCart={pos.addProductFromCard} tabIndex={i === 0 ? 0 : -1} />
           ))}
         </div>
 
         {/* Pagination Load More */}
+        <p className="pt-4 text-center text-sm text-slate-500" data-testid="pos-grid-count">แสดง {filter.visibleProducts.length} จากทั้งหมด {filter.filteredProducts.length} รายการ</p>
         {filter.hiddenCount > 0 && (
-          <div className="py-6 text-center">
+          <div className="py-4 text-center">
             <Button
               variant="outline"
               className="bg-white border-slate-300 text-slate-700 hover:bg-slate-100 font-bold px-6 shadow-sm"

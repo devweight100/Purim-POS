@@ -47,7 +47,7 @@ export function PosCategoryBar({ categories, active, onChange }: { categories: C
   const activeName = categories.find((c) => c.id === active)?.name;
 
   return (
-    <div className="relative shrink-0 border-b border-slate-200 bg-slate-50 px-edge py-3">
+    <div className="relative shrink-0 border-b border-slate-200 bg-white px-edge py-2">
       <div ref={rowRef} data-testid="pos-category-bar" className="flex flex-nowrap items-center gap-btn overflow-hidden" role="toolbar" aria-label="หมวดหมู่สินค้า">
         <button type="button" aria-pressed={active === null} className={`${chip} ${active === null ? chipOn : chipOff}`} onClick={() => onChange(null)}>
           ทั้งหมด

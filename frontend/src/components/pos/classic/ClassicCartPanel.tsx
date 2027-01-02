@@ -4,7 +4,7 @@ import { VariantLineNote, VariantPickButton } from '../VariantLineParts';
 import { startCartBillShare } from '@/lib/pos/bill-image-actions';
 import { toast } from 'sonner';
 import {
-  ShoppingCart, Trash2, Minus, Plus, Tag, PauseCircle, CreditCard, Percent, Coins, Image as ImageIcon, MessageCircle, Store,
+  ShoppingCart, Trash2, Minus, Plus, Tag, PauseCircle, CreditCard, Percent, Coins, Image as ImageIcon,
   ShieldAlert, ShieldCheck, Package, ClipboardList, ScanLine, Truck,
 } from 'lucide-react';
 import { openCartPickingCheck } from '@/lib/pos/picking-check-store';
@@ -37,95 +37,76 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
   const lastKey = lastTouched ? cartLineKey(lastTouched) : null;
 
   return (
-    <div id="pos-cart" className="flex w-full shrink-0 flex-col bg-white lg:w-[420px] xl:w-[450px]">
+    <div id="pos-cart" className="flex w-full shrink-0 flex-col bg-white lg:w-[420px] xl:w-[450px] 2xl:w-[500px]">
       {/* Cart Header */}
-      <div className="flex shrink-0 items-center justify-between gap-btn border-b border-slate-200 bg-white p-edge">
-        <div className="flex items-center gap-2 text-slate-700">
+      <div className="flex shrink-0 items-center justify-between gap-btn border-b border-slate-200 bg-white px-edge py-2">
+        <div className="flex shrink-0 items-center gap-2 text-slate-800">
           <ShoppingCart className="w-5 h-5 text-primary" />
-          <span className="font-bold text-base">ตะกร้าสินค้า</span>
-          <Badge variant="secondary" className="ml-2 bg-primary/10 text-primary font-bold">
+          <Badge variant="secondary" className="bg-primary/10 text-primary font-bold">
             {cart.getItemCount()} ชิ้น
           </Badge>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-btn">
+        <div className="flex items-center justify-end gap-1.5">
           <Button
             variant="outline"
             size="sm"
-            className="h-8 border-slate-300 text-slate-700 font-bold text-xs"
+            className="h-10 gap-1 px-2.5 border-slate-300 text-slate-700 font-bold text-sm"
             disabled={cart.items.length === 0}
             onClick={() => void printCartPickingSlip()}
             title="พิมพ์ใบจัดของของตะกร้านี้ (ชื่อสินค้า หน่วย จำนวน ไม่มีราคา) (F8) · บิลส่งของ มีราคา ยังไม่ชำระ: Shift+F8"
           >
-            <ClipboardList className="w-4 h-4 mr-1" />
+            <ClipboardList className="hidden xl:block w-4 h-4" />
             ใบจัดของ
           </Button>
           <Button
             variant="outline"
             size="sm"
             data-testid="pos-picking-check-btn"
-            className="h-8 border-slate-300 text-slate-700 font-bold text-xs"
+            className="h-10 gap-1 px-2.5 border-slate-300 text-slate-700 font-bold text-sm"
             disabled={cart.items.length === 0}
             onClick={() => openCartPickingCheck()}
             title="เช็คของ: ยิงสินค้าเทียบกับรายการในบิล (F6)"
           >
-            <ScanLine className="w-4 h-4 mr-1" />
+            <ScanLine className="hidden xl:block w-4 h-4" />
             เช็คของ
           </Button>
           <Button
             variant="outline"
             size="sm"
             data-testid="pos-delivery-fee-btn"
-            className="h-8 border-slate-300 text-slate-700 font-bold text-xs"
+            className="h-10 gap-1 px-2.5 border-slate-300 text-slate-700 font-bold text-sm"
             onClick={() => useDeliveryFeeDialog.getState().setOpen(true)}
             title="ใส่ค่าส่งในบิล — สมาชิกใช้ค่าส่งของสมาชิกเป็นค่าเริ่มต้น (F7)"
           >
-            <Truck className="w-4 h-4 mr-1" />
+            <Truck className="hidden xl:block w-4 h-4" />
             ค่าส่ง
           </Button>
-          <Button variant="ghost" size="sm" className="text-slate-500 hover:text-red-600" onClick={cart.clearCart}>
-            <Trash2 className="w-4 h-4 mr-1.5" />
-            ล้างตะกร้า
+          <Button variant="ghost" size="icon" aria-label="ล้างตะกร้า" title="ล้างตะกร้า" className="h-10 w-10 text-slate-500 hover:bg-red-50 hover:text-red-600" onClick={cart.clearCart}>
+            <Trash2 className="w-5 h-5" />
           </Button>
         </div>
       </div>
 
       {/* Customer Selection */}
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-edge py-3">
-        <div className="min-w-0">
-          <div className="text-sm font-bold text-slate-800 truncate">
-            {cart.customerName ? `👤 ${cart.customerName}` : '👤 ลูกค้าทั่วไป'}
-          </div>
-          {!cart.customerId && <PosLevelControl className="mt-1" />}
-          {cart.customerId && !activeCustomer && <PosLevelControl className="mt-0.5" />}
-          {activeCustomer && (
-            <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2 mt-0.5">
-              <span className="text-amber-700 font-bold">🪙 {activeCustomer.points.toLocaleString()} แต้ม</span>
-              <PosLevelControl />
-              {cart.getPointsDiscountAmount() > 0 && (
-                <span className="text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
-                  ลดแต้ม -{formatCurrency(cart.getPointsDiscountAmount())}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-2">
-        <div className="flex items-center gap-btn">
+      <div className="shrink-0 space-y-1.5 border-b border-slate-200 bg-slate-50 px-edge py-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 truncate text-base font-bold text-slate-800">{cart.customerName || 'ลูกค้าทั่วไป'}</div>
+          <div className="flex shrink-0 items-center gap-1.5">
           <Button
             size="sm"
             variant="outline"
-            className="h-8 border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 font-bold text-xs flex items-center gap-1 shadow-2xs"
+            className="h-10 px-2 border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 font-bold text-sm flex items-center gap-1"
             onClick={() => d.setShowCustomerStockModal(true)}
             title="เปิดดูคลังสินค้าลูกค้า & สิทธิ์เคลมคงเหลือ"
           >
-            <Package className="w-3.5 h-3.5 text-indigo-600" />
+            <Package className="w-4 h-4 text-indigo-600" />
             <span>สิทธิ์เคลม</span>
           </Button>
           {activeCustomer && (
             <Button
               size="sm"
               variant="outline"
-              className="h-8 border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 font-bold text-xs"
+              className="h-10 px-2 border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 font-bold text-sm"
               onClick={() => d.setShowRedeemModal(true)}
             >
               🎁 {cart.getPointsDiscountAmount() > 0 ? 'ปรับแต้ม' : 'ใช้แต้ม'}
@@ -134,12 +115,23 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
           <Button
             variant="outline"
             size="sm"
-            className="h-8 border-slate-300 bg-white text-slate-700 hover:bg-slate-100 font-medium text-xs"
+            className="h-10 px-3 border-slate-300 bg-white text-slate-800 hover:bg-slate-100 font-bold text-sm"
             onClick={() => d.setShowCustomerSelect(true)}
           >
             {cart.customerName ? 'เปลี่ยน' : 'เลือกลูกค้า'}
           </Button>
+          </div>
         </div>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs text-slate-500">
+            {activeCustomer && <span className="text-amber-700 font-bold">🪙 {activeCustomer.points.toLocaleString()} แต้ม</span>}
+            <PosLevelControl />
+            {activeCustomer && cart.getPointsDiscountAmount() > 0 && (
+              <span className="text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
+                ลดแต้ม -{formatCurrency(cart.getPointsDiscountAmount())}
+              </span>
+            )}
+          </div>
         {/* the bill as a picture for the customer (docs/pos-bill-image.md) */}
         <div data-testid="pos-bill-image-bar" className="flex items-center gap-btn">
           <Button
@@ -148,25 +140,23 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
             variant="outline"
             data-testid="pos-bill-image-copy"
             aria-label="รูปบิล"
-            className="h-8 border-slate-300 bg-white text-slate-700 hover:bg-slate-100 font-bold text-xs"
+            className="h-10 min-w-10 px-2 border-slate-300 bg-white text-slate-700 hover:bg-slate-100 font-bold text-sm"
             disabled={cart.items.length === 0}
             onClick={() => void startCartBillShare('copy')}
             title="คัดลอกรูปบิล (รายการสินค้า ราคา ยอดรวม) ไปวางในแชทลูกค้า"
           >
             {/* icon only below 1280 px: three buttons beside the customer at 1093x614 */}
-            <ImageIcon className="w-3.5 h-3.5 xl:mr-1" />
-            <span className="hidden xl:inline">รูปบิล</span>
+            <ImageIcon className="w-4 h-4" />
           </Button>
           <Button
             type="button"
             size="sm"
             data-testid="pos-bill-image-line"
-            className="h-8 bg-[#06C755] hover:bg-[#05b14c] text-white font-bold text-xs"
+            className="h-10 px-2.5 bg-[#06C755] hover:bg-[#05b14c] text-white font-bold text-sm"
             disabled={cart.items.length === 0 || !cart.customerId}
             onClick={() => void startCartBillShare('line')}
             title={cart.customerId ? `ส่งรูปบิลไปที่ LINE ของ ${cart.customerName || 'ลูกค้า'}` : 'ส่งรูปบิลทาง LINE: เลือกลูกค้าสมาชิกก่อน (Ctrl+M)'}
           >
-            <MessageCircle className="hidden xl:block w-3.5 h-3.5 mr-1" />
             ส่ง LINE
           </Button>
           <Button
@@ -174,12 +164,11 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
             size="sm"
             variant="outline"
             data-testid="pos-bill-image-shop"
-            className="h-8 border-[#06C755] bg-white text-emerald-800 hover:bg-emerald-50 font-bold text-xs"
+            className="h-10 px-2.5 border-[#06C755] bg-white text-emerald-800 hover:bg-emerald-50 font-bold text-sm"
             disabled={cart.items.length === 0}
             onClick={() => void startCartBillShare('shop')}
             title="ส่งรูปบิลเข้ากลุ่ม LINE ของร้าน แล้วส่งต่อให้ลูกค้า (ใช้ได้ทุกบิล ไม่ต้องเป็นสมาชิก)"
           >
-            <Store className="hidden xl:block w-3.5 h-3.5 mr-1" />
             ไลน์ร้าน
           </Button>
         </div>
@@ -225,32 +214,10 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
         {cart.items.length === 0 ? (
           <div className="flex h-full min-h-48 flex-col items-center justify-center text-slate-400 space-y-2">
             <ShoppingCart className="w-12 h-12 opacity-20" />
-            <p className="font-semibold text-slate-600">ไม่มีสินค้าในตะกร้า</p>
-            <p className="text-xs text-slate-400">เลือกสินค้าจากรายการ หรือยิงสแกนเนอร์บาร์โค้ด</p>
+            <p className="font-semibold text-slate-500">ยังไม่มีสินค้า</p>
           </div>
         ) : (
-          <div className="space-y-3">
-            {/* Keyboard Shortcuts Helper Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-1.5 px-3 py-1.5 bg-slate-100 rounded-lg text-xs font-semibold text-slate-700 border border-slate-200">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="bg-sky-600 text-white px-1.5 py-0.2 rounded text-[10px] font-bold">⌨️ คีย์ลัด</span>
-                <span>[↑/↓] เลือกแถว</span>
-                <span>•</span>
-                <span className="bg-white px-1 py-0.2 rounded border border-slate-300 font-bold">[F2] จำนวน</span>
-                <span>•</span>
-                <span className="bg-white px-1 py-0.2 rounded border border-slate-300 font-bold">[F3] ส่วนลด/หน่วย</span>
-                <span>•</span>
-                <span className="bg-white px-1 py-0.2 rounded border border-slate-300 font-bold">[F4] ราคา</span>
-                <span>•</span>
-                <span>[+/-] ปรับ</span>
-                <span>•</span>
-                <span>[Del] ลบ</span>
-              </div>
-              <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-slate-300 font-bold text-slate-700">
-                {selectedIndex + 1}/{cart.items.length}
-              </span>
-            </div>
-
+          <div className="space-y-2">
             {cart.items.map((item, idx) => {
               const isSelected = idx === selectedIndex;
               const hasClaim = !!item.claimQuantity && item.claimQuantity > 0;
@@ -263,9 +230,10 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                   data-line-key={lineKey}
                   data-last-added={isLast ? 'true' : undefined}
                   onClick={() => setSelectedIndex(idx)}
-                  className={`flex flex-col gap-2 rounded-xl border p-3.5 shadow-sm transition-all motion-reduce:transition-none cursor-pointer ${
+                  aria-selected={isSelected}
+                  className={`flex flex-col gap-1.5 rounded-xl border p-2.5 transition-all motion-reduce:transition-none cursor-pointer ${
                     isSelected
-                      ? `border-sky-500 bg-sky-50/60 ring-2 ring-sky-400 shadow-md${isLast ? ' pos-last-added' : ''}`
+                      ? `border-sky-500 bg-sky-50/60 ring-2 ring-sky-400${isLast ? ' pos-last-added' : ''}`
                       : isLast
                         ? 'pos-last-added border-emerald-400'
                         : 'border-slate-200 bg-white hover:border-slate-300'
@@ -273,21 +241,15 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 font-bold text-slate-900">
-                        {isSelected && (
-                          <span className="text-[10px] bg-sky-600 text-white px-2 py-0.5 rounded-md font-bold shadow-2xs shrink-0">
-                            ⚡ เลือกอยู่ [F2/F3/F4]
-                          </span>
-                        )}
-                        <span className="truncate">{item.name}</span>
+                      <div className="flex items-center gap-1.5 text-[15px] font-bold leading-tight text-slate-900">
+                        <span className="line-clamp-2">{item.name}</span>
                         {item.isBundle && (
                           <span className="text-[10px] text-purple-700 bg-purple-50 border border-purple-200 px-1 py-0.2 rounded font-bold shrink-0">🎁 ชุด</span>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
-                        <span className="font-mono">{item.sku}</span>
-                        <span>·</span>
-                        <span className="font-semibold text-slate-700">{item.unitName}</span>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-slate-500 mt-0.5">
+                        <span className="font-semibold text-slate-700">{formatCurrency(cart.getEffectivePrice(item))}/{item.unitName}</span>
+                        <span className="text-xs text-slate-400">{item.sku}</span>
                         {item.customPrice === null && !item.fixedPrice && <LineLevelNote lineLevel={item.priceLevel} />}
                         {item.customPrice !== null && <span className="text-sub text-amber-700" data-testid="pos-line-manual">ราคาที่แก้เอง</span>}
                         {lineDiscountNote(toPricingLine(item)) && (
@@ -314,23 +276,20 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                         </div>
                       )}
                     </div>
+                    <div className="shrink-0 pt-0.5 text-right text-base font-bold text-primary">{formatCurrency(cart.getItemLineTotal(item))}</div>
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-6 w-6 text-slate-400 hover:bg-red-50 hover:text-red-600 shrink-0"
+                      aria-label={`ลบ ${item.name}`}
+                      className="-mr-1 -mt-1 h-9 w-9 text-slate-400 hover:bg-red-50 hover:text-red-600 shrink-0"
                       onClick={(e) => {
                         e.stopPropagation();
                         cart.removeItem(item.productId, item.unitId);
                       }}
                       title="ลบรายการนี้ (Del)"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </Button>
-                  </div>
-
-                  <div className="flex items-center justify-between text-sm pt-1">
-                    <div className="font-bold text-slate-900">{formatCurrency(cart.getEffectivePrice(item))}</div>
-                    <div className="font-bold text-primary text-base">{formatCurrency(cart.getItemLineTotal(item))}</div>
                   </div>
 
                   {/* Free Claim Badge */}
@@ -341,12 +300,12 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-btn pt-1">
-                    <div className="flex flex-wrap items-center gap-btn">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1">
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="h-7 px-2 text-xs text-amber-800 hover:bg-amber-50"
+                        className="h-10 px-1.5 text-sm text-amber-800 hover:bg-amber-50"
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedIndex(idx);
@@ -354,14 +313,14 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                         }}
                         title="แก้ไขส่วนลดต่อหน่วย / รายละเอียดสินค้า (F3)"
                       >
-                        <Percent className="w-3.5 h-3.5 mr-1 text-amber-600" />
-                        <span>ส่วนลด/หน่วย (F3)</span>
+                        <Percent className="w-4 h-4 mr-1 text-amber-600" />
+                        <span>ส่วนลด</span>
                       </Button>
 
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="h-7 px-2 text-xs text-slate-700 hover:bg-slate-100"
+                        className="h-10 px-1.5 text-sm text-slate-700 hover:bg-slate-100"
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedIndex(idx);
@@ -369,14 +328,14 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                         }}
                         title="แก้ไขราคาขาย (F4)"
                       >
-                        <Tag className="w-3.5 h-3.5 mr-1 text-slate-500" />
-                        <span>ราคา (F4)</span>
+                        <Tag className="w-4 h-4 mr-1 text-slate-500" />
+                        <span>ราคา</span>
                       </Button>
 
                       <Button
                         variant="ghost"
                         size="sm"
-                        className={`h-7 px-2 text-xs font-semibold ${
+                        className={`h-10 px-1.5 text-sm font-semibold ${
                           hasClaim
                             ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200'
                             : 'text-indigo-600 hover:bg-indigo-50 hover:text-indigo-700'
@@ -388,12 +347,12 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                         }}
                         title="ระบุจำนวนสินค้าเคลมฟรีในรายการนี้"
                       >
-                        <ShieldCheck className="w-3.5 h-3.5 mr-1 text-indigo-600" />
+                        <ShieldCheck className="w-4 h-4 mr-1 text-indigo-600" />
                         <span>{hasClaim ? `เคลมฟรี ${item.claimQuantity}` : 'เคลม'}</span>
                       </Button>
                       <VariantPickButton item={item} onBefore={() => setSelectedIndex(idx)} />
                     </div>
-                    <div className="relative flex items-center gap-btn rounded-lg border border-slate-200 bg-slate-50 p-1">
+                    <div className="relative flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
                       {isLast && lastTouched && lastTouched.delta !== 0 && (
                         <span key={lastTouched.seq} className="pos-qty-bump" data-testid="pos-qty-bump" aria-hidden="true">
                           {lastTouched.delta > 0 ? '+' : '−'}{formatQty(Math.abs(lastTouched.delta))}
@@ -402,7 +361,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-9 w-9 text-slate-600 hover:bg-white hover:text-slate-900 shadow-sm"
+                        className="h-10 w-10 text-slate-700 hover:bg-white hover:text-slate-900"
                         aria-label={`ลดจำนวน ${item.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -410,7 +369,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                           cart.updateQuantity(item.productId, subQty(item.quantity, 1), item.unitId);
                         }}
                       >
-                        <Minus className="w-4 h-4" />
+                        <Minus className="w-5 h-5" />
                       </Button>
                       <button
                         type="button"
@@ -420,7 +379,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                           d.setQtyEditItem(item);
                         }}
                         data-qty-cell
-                        className="w-12 h-9 text-center text-sm font-bold bg-white border border-slate-200 rounded hover:border-sky-400 hover:bg-sky-50 transition-all cursor-pointer flex items-center justify-center text-slate-800 shadow-xs"
+                        className="w-12 h-10 text-center text-base font-bold bg-white border border-slate-200 rounded-md hover:border-sky-400 hover:bg-sky-50 transition-all cursor-pointer flex items-center justify-center text-slate-900"
                         title="คลิกเพื่อแก้ไขจำนวนด้วย Numpad (F2)"
                       >
                         {formatQty(item.quantity)}
@@ -428,7 +387,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-9 w-9 text-slate-600 hover:bg-white hover:text-slate-900 shadow-sm"
+                        className="h-10 w-10 text-slate-700 hover:bg-white hover:text-slate-900"
                         aria-label={`เพิ่มจำนวน ${item.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -436,7 +395,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                           cart.updateQuantity(item.productId, addQty(item.quantity, 1), item.unitId);
                         }}
                       >
-                        <Plus className="w-4 h-4" />
+                        <Plus className="w-5 h-5" />
                       </Button>
                     </div>
                   </div>
@@ -449,19 +408,19 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
       </div>
 
       {/* Cart Summary */}
-      <div className="shrink-0 space-y-2.5 border-t border-slate-200 bg-white p-edge">
-        {/* Bill Note Input (Touch Screen Mode) */}
-        <div className="flex items-center gap-2 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
-          <span className="text-xs font-bold text-slate-500 shrink-0">📝 โน้ตบิล:</span>
+      <div className="shrink-0 space-y-2 border-t border-slate-200 bg-white px-edge py-2.5">
+        {/* Bill note */}
+        <div className="relative flex items-center">
           <input
             type="text"
+            aria-label="โน้ตท้ายบิล"
             placeholder="ระบุโน้ต / หมายเหตุท้ายบิล..."
             value={cart.note || ''}
             onChange={(e) => cart.setNote(e.target.value)}
-            className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 shadow-2xs"
+            className="h-10 w-full bg-white border border-slate-200 rounded-lg px-3 pr-9 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
           />
           {cart.note && (
-            <button type="button" onClick={() => cart.setNote('')} className="text-slate-400 hover:text-red-500 text-xs px-1 font-bold" title="ล้างโน้ต">
+            <button type="button" onClick={() => cart.setNote('')} className="absolute right-1 flex h-8 w-8 items-center justify-center text-slate-400 hover:text-red-500 text-base font-bold" title="ล้างโน้ต" aria-label="ล้างโน้ต">
               &times;
             </button>
           )}
@@ -469,12 +428,13 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
 
         <LastAddedLine />
 
-        <div className="flex justify-between text-sm text-slate-600 font-medium">
-          <span>ยอดรวมสินค้า ({cart.getItemCount()} ชิ้น)</span>
+        <div className="grid grid-cols-2 gap-3">
+        <div className="flex items-center justify-between gap-2 text-sm text-slate-600 font-medium">
+          <span>ยอดรวม ({cart.getItemCount()} ชิ้น)</span>
           <span className="font-bold text-slate-900">{formatCurrency(cart.getSubtotal())}</span>
         </div>
 
-        <div className="flex justify-between items-center text-sm">
+        <div className="flex justify-between items-center gap-2 border-l border-slate-200 pl-3 text-sm">
           <button
             type="button"
             className="flex cursor-pointer items-center gap-1 border-b border-dashed border-slate-300 pb-0.5 text-slate-600 hover:text-primary font-medium"
@@ -491,6 +451,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
           <span className="text-red-600 font-bold">
             {cart.getBillDiscountAmount() > 0 ? `-${formatCurrency(cart.getBillDiscountAmount())}` : '฿0.00'}
           </span>
+        </div>
         </div>
 
         {/* Separate Points Discount Row */}
@@ -548,18 +509,18 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
           </div>
         )}
 
-        <div className="flex items-end justify-between border-t border-slate-200 pt-3">
+        <div className="flex items-end justify-between border-t border-slate-200 pt-2">
           <span className="text-lg font-bold text-slate-800">ยอดสุทธิ</span>
           <span className="text-2xl font-bold text-primary sm:text-3xl">{formatCurrency(cart.getTotal())}</span>
         </div>
       </div>
 
       {/* Actions */}
-      <div data-testid="pos-action-bar" className="grid shrink-0 grid-cols-3 gap-btn-lg bg-slate-50 p-edge">
+      <div data-testid="pos-action-bar" className="grid shrink-0 grid-cols-[1fr_1fr_1.6fr] gap-2 border-t border-slate-200 bg-white px-edge py-2.5">
         <Button
           type="button"
           variant="outline"
-          className="h-14 border-amber-300 bg-amber-50/80 hover:bg-amber-100 text-amber-900 font-extrabold text-xs sm:text-sm flex flex-col items-center justify-center gap-1 shadow-xs transition-all"
+          className="h-14 px-1 border-slate-300 bg-white hover:bg-amber-50 text-slate-800 font-bold text-sm flex flex-col items-center justify-center gap-0.5 transition-colors"
           onClick={() => d.setShowCashDrawerModal(true)}
           title="เปิดลิ้นชัก หรือนำเงินเข้า-ออก (F9)"
         >
@@ -569,7 +530,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
         <Button
           variant="outline"
           data-testid="pos-held-btn"
-          className="relative h-14 border-slate-300 bg-white text-slate-700 hover:bg-slate-100 font-bold text-xs sm:text-sm flex flex-col items-center justify-center gap-1 shadow-xs"
+          className="relative h-14 px-1 border-slate-300 bg-white text-slate-800 hover:bg-slate-100 font-bold text-sm flex flex-col items-center justify-center gap-0.5"
           onClick={() => (cart.items.length ? cart.holdBill() : d.setShowHeldBills(true))}
           title={cart.items.length ? 'พักบิลนี้ไว้ก่อน (F10)' : `เปิดบิลที่พักไว้${heldCount ? ` (${heldCount} บิล)` : ''} และออเดอร์ออนไลน์ที่รอชำระ (F10)`}
         >
@@ -578,7 +539,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
           <span>{cart.items.length ? 'พักบิล' : `บิลพัก${onlinePayable ? ` · ออนไลน์ ${onlinePayable}` : ''}`}</span>
         </Button>
         <Button
-          className="h-14 bg-primary text-white font-extrabold text-base sm:text-lg shadow-lg shadow-primary/20 hover:bg-primary/90 flex items-center justify-center gap-2"
+          className="h-14 bg-primary text-white font-bold text-lg hover:bg-primary/90 flex items-center justify-center gap-2"
           disabled={cart.items.length === 0}
           onClick={d.openPayment}
         >

@@ -749,3 +749,21 @@ html[data-area='backoffice'] :is(.a4-page, [data-a4-document], .print-wrapper) .
     bottom: 6rem !important;
   }
 }
+
+/* POS touch screen, wide view: toasts sit over the product side, never over the cart's total and pay button
+   (cart width: lg 420 px, xl 450 px). See docs/pos-touch-clean.md. */
+@media (min-width: 1024px) {
+  body:has(#pos-cart [data-testid='pos-action-bar']) [data-sonner-toaster][data-x-position='right'] {
+    right: calc(420px + 1rem) !important;
+  }
+}
+@media (min-width: 1280px) {
+  body:has(#pos-cart [data-testid='pos-action-bar']) [data-sonner-toaster][data-x-position='right'] {
+    right: calc(450px + 1rem) !important;
+  }
+}
+@media (min-width: 1536px) {
+  body:has(#pos-cart [data-testid='pos-action-bar']) [data-sonner-toaster][data-x-position='right'] {
+    right: calc(500px + 1rem) !important;
+  }
+}
