@@ -375,6 +375,7 @@ export function PoCreateView({
             catalogSearch={catalogSearch}
             setCatalogSearch={setCatalogSearch}
             filteredCatalogProducts={filteredCatalogProducts}
+            allProducts={supplierProducts}
             cartItems={filled.map((r) => ({ productId: r.product!.id, unitName: r.unitName || r.product!.unit || 'ชิ้น', quantity: num(r.qty) || 0 }))}
             openImagePreview={openImagePreview}
             addCartItemWithUnit={addCartItemWithUnit}

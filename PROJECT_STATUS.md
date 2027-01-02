@@ -984,6 +984,11 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
 - Needs a new desktop app version (clients update from the server).
 
+## 2027-01-02 Products by supplier report + every supplier product in the PO window (docs/supplier-products-report.md)
+
+- `GET /reports/supplier-products`, page รายงาน › สินค้าตามผู้จำหน่าย; the PO "สินค้าผู้จำหน่าย" window lists every product of
+  the supplier (bound or bought) with จุดสั่งซื้อ, ขาย 30 วัน, ค้างรับ, last purchase; ถึงจุดสั่งซื้อ filter.
+
 ## 2027-01-02 Online orders: accept then pay, new orders in the POS held bills (docs/online-orders-accept-then-pay.md)
 
 - Owner: no LINE message for every status; only รับออเดอร์ then รอรับชำระ; new orders straight into บิลพัก with รับงาน.

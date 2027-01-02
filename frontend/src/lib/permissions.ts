@@ -17,6 +17,9 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionRequirement> = {
   '/monitor': 'VIEW_REPORTS',
   '/pos': 'POS_SELL',
   '/dashboard': 'VIEW_REPORTS',
+  // สินค้าตามผู้จำหน่าย (docs/supplier-products-report.md): GET /reports/supplier-products needs VIEW_REPORTS|MANAGE_PURCHASES,
+  // GET /suppliers needs MANAGE_PURCHASES|MANAGE_PAYABLES|MANAGE_INVENTORY (before '/reports': the first match wins)
+  '/reports/suppliers': [['VIEW_REPORTS', 'MANAGE_PURCHASES'], ['MANAGE_PURCHASES', 'MANAGE_PAYABLES', 'MANAGE_INVENTORY']],
   '/reports': 'VIEW_REPORTS',
   '/orders': ['POS_SELL', 'VIEW_REPORTS'],
   // GET /online-shop/* needs POS_SELL (approving LINE links additionally POS_DISCOUNT / manager, checked by the API)
