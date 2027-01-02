@@ -162,12 +162,14 @@ test('stock-card tab: no count on the tab, nothing loaded until it is opened, th
   const total = Number(totalText.match(/จากทั้งหมด\s*([\d,]+)/)![1].replace(/,/g, ''));
   expect(total).toBeGreaterThanOrEqual(6);
   expect(await rows.count()).toBe(Math.min(total, 10));
-  // a filter narrows the server list; the search finds this run's products (6 movements)
+  // a filter narrows the server list; the search finds this run's products (7 movements: 2 each + the disabled one's
+  // stock set to 0 when it was disabled, docs/product-disable-zero-stock.md)
   await page.getByPlaceholder(/ค้นหาชื่อสินค้า, SKU/).fill(TAG);
-  await expect(page.getByText(/จากทั้งหมด\s*6\s*รายการ/).first()).toBeVisible();
-  await expect(rows).toHaveCount(6);
+  await expect(page.getByText(/จากทั้งหมด\s*7\s*รายการ/).first()).toBeVisible();
+  await expect(rows).toHaveCount(7);
+  await expect(rows.filter({ hasText: 'ปิดใช้งานสินค้า' })).toHaveCount(1);
   await page.locator('select').filter({ hasText: 'ประเภทความเคลื่อนไหวทั้งหมด' }).selectOption('ADJUST_SUB');
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(4);
   await expect(tab).toHaveText('ประวัติสต็อกการ์ด');
   expect(await horizontalOverflow(page)).toEqual([]);
 });
