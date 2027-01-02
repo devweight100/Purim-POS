@@ -11,6 +11,7 @@ import { Customer, fetchCustomers, upsertCustomer } from '@/lib/customer-service
 import { LoadErrorState, errorMessage } from '@/components/common/LoadErrorState';
 import { formatCurrency } from '@/lib/utils';
 import { toast } from 'sonner';
+import { cleanMapUrl } from '@shared/map-url';
 import { useHasChanged } from '@/lib/pos/use-has-changed';
 import { canUseWalkInLevel, usePosLevels } from '@/lib/pos/pos-add';
 import type { PriceLevel } from '@shared/price-level';
@@ -60,6 +61,8 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, st
   const [quickType, setQuickType] = useState<'INDIVIDUAL' | 'COMPANY'>('INDIVIDUAL');
   const [quickTaxId, setQuickTaxId] = useState('');
   const [quickPriceLevel, setQuickPriceLevel] = useState<number>(1);
+  const [quickAddress, setQuickAddress] = useState('');
+  const [quickMapUrl, setQuickMapUrl] = useState('');
   /** start of bill: a scanned code that is neither a product nor a member (shown in the search, with a note) */
   const [scanMiss, setScanMiss] = useState<string | null>(null);
   /** keyboard highlight in the member list */
@@ -91,6 +94,8 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, st
     setQuickType('INDIVIDUAL');
     setQuickTaxId('');
     setQuickPriceLevel(1);
+    setQuickAddress('');
+    setQuickMapUrl('');
     setScanMiss(null);
   };
 
@@ -259,6 +264,11 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, st
       toast.error('กรุณากรอกเบอร์โทรศัพท์');
       return;
     }
+    const map = cleanMapUrl(quickMapUrl);
+    if (!map.ok) {
+      toast.error(map.error);
+      return;
+    }
 
     try {
     const res = await upsertCustomer({
@@ -267,6 +277,8 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, st
       phone: quickPhone.trim(),
       taxId: quickTaxId.trim(),
       priceLevel: quickPriceLevel as Customer['priceLevel'],
+      ...(quickAddress.trim() ? { address: quickAddress.trim() } : {}),
+      ...(map.value ? { mapUrl: map.value } : {}),
     });
 
     if (res.success) {
@@ -276,6 +288,8 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, st
       setQuickName('');
       setQuickPhone('');
       setQuickTaxId('');
+      setQuickAddress('');
+      setQuickMapUrl('');
       setIsQuickAddOpen(false);
     }
     } catch (error) { toast.error('บันทึกลูกค้าไม่ได้: ' + (error instanceof Error ? error.message : String(error))); }
@@ -512,6 +526,33 @@ export function CustomerSelectModal({ open, onOpenChange, autoOpened = false, st
                     className="h-11 font-mono text-sm rounded-xl"
                   />
                 </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="quick-member-address" className="font-bold text-slate-700 text-sm">ที่อยู่ (ถ้ามี)</label>
+                <Input
+                  id="quick-member-address"
+                  data-testid="quick-member-address"
+                  maxLength={500}
+                  value={quickAddress}
+                  onChange={(e) => setQuickAddress(e.target.value)}
+                  placeholder="บ้านเลขที่ ถนน ตำบล อำเภอ จังหวัด"
+                  className="h-11 text-sm rounded-xl"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="quick-member-map" className="font-bold text-slate-700 text-sm">ลิงก์แผนที่ (Google Maps)</label>
+                <Input
+                  id="quick-member-map"
+                  data-testid="quick-member-map"
+                  inputMode="url"
+                  maxLength={600}
+                  value={quickMapUrl}
+                  onChange={(e) => setQuickMapUrl(e.target.value)}
+                  placeholder="วางลิงก์จากปุ่มแชร์ใน Google Maps เช่น https://maps.app.goo.gl/..."
+                  className="h-11 text-sm rounded-xl"
+                />
               </div>
 
               <div className="space-y-1.5">

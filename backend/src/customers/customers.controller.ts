@@ -7,6 +7,7 @@ import { Roles, RequirePermissions } from '../auth/roles.decorator';
 import { customerPageIds, parseCustomerPageQuery } from './customer-list';
 import { commitImport, planImport } from './member-import';
 import { parseDeliveryFee } from '../../../shared/src/online-shop';
+import { cleanMapUrl } from '../../../shared/src/map-url';
 import { normalizeLevel, normalizeLevelCount } from '../../../shared/src/price-level';
 import { userHasPermission } from '../auth/permissions';
 import { CHANGE_LOG_KEEP_MS, cursorUsable, decodeCursor, encodeCursor } from '../products/product-catalog';
@@ -28,6 +29,14 @@ export function checkDeliveryFee(details: Record<string, any>) {
   const f = parseDeliveryFee(details.deliveryFee);
   if (!f.ok) throw new BadRequestException(f.error);
   details.deliveryFee = f.value;
+}
+
+/** The member's map link (Google Maps share link; docs/member-address-map-link.md): a web link or null. */
+export function checkMapUrl(details: Record<string, any>) {
+  if (details.mapUrl === undefined) return;
+  const m = cleanMapUrl(details.mapUrl);
+  if (!m.ok) throw new BadRequestException(m.error);
+  details.mapUrl = m.value;
 }
 
 const sameCreditValue = (field: string, a: any, b: any) =>
@@ -155,6 +164,7 @@ export class CustomersController {
     const { name, phone, email, address, note, id, points, createdAt, updatedAt, currentDebt, profile: ignoredProfile, ...profile } = data;
     Object.assign(profile, checkCreditFields(profile, CREDIT_DEFAULTS, req?.user));
     checkDeliveryFee(profile);
+    checkMapUrl(profile);
     checkRateFields(profile);
     await this.checkLevel(profile, 1, req?.user);
     const cleanPhoneValue = cleanPhone(phone);
@@ -290,6 +300,7 @@ export class CustomersController {
     const current = (existing.profile as any) || {};
     Object.assign(details, checkCreditFields(details, current, req?.user));
     checkDeliveryFee(details);
+    checkMapUrl(details);
     checkRateFields(details);
     await this.checkLevel(details, current.priceLevel, req?.user);
     const profile = { ...current, ...details };

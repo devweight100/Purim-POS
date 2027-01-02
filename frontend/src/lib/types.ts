@@ -220,6 +220,8 @@ export interface Customer {
   priceLevel?: 1 | 2 | 3 | 4 | 5;
   /** online shop delivery fee (ค่าส่ง) for this member; null = the shop tells each time */
   deliveryFee?: number | null;
+  /** map link (Google Maps share link) for deliveries; docs/member-address-map-link.md */
+  mapUrl?: string | null;
   creditLimit?: number;
   creditTerms?: number;
   currentDebt?: number;

@@ -2683,6 +2683,14 @@ d('store flow (e2e)', () => {
       shop.member = (await api('post', '/customers', A, { name: 'ช่างสมศักดิ์ ออนไลน์', phone: '089-555-0001', priceLevel: 3, deliveryFee: 80 }).expect(201)).body;
       expect(shop.member.deliveryFee).toBe(80);
       expect((await api('patch', `/customers/${shop.member.id}`, A, { deliveryFee: 10001 }).expect(400)).body.message).toContain('ค่าส่ง');
+      // map link for deliveries (docs/member-address-map-link.md): a web link is kept (pasted text dropped), other text refused, '' clears
+      expect((await api('patch', `/customers/${shop.member.id}`, A, { mapUrl: 'ซอย 5 ข้างวัด' }).expect(400)).body.message).toContain('ลิงก์แผนที่');
+      expect((await api('patch', `/customers/${shop.member.id}`, A, { mapUrl: 'javascript:alert(1)' }).expect(400)).body.message).toContain('ลิงก์แผนที่');
+      const mapped = (await api('patch', `/customers/${shop.member.id}`, A, { address: '12 ถนนช่าง', mapUrl: 'บ้านช่าง https://maps.app.goo.gl/Sk8mWq' }).expect(200)).body;
+      expect(mapped).toMatchObject({ address: '12 ถนนช่าง', mapUrl: 'https://maps.app.goo.gl/Sk8mWq', deliveryFee: 80 });
+      expect((await api('get', `/customers/${shop.member.id}`, A).expect(200)).body.profile).toMatchObject({ mapUrl: 'https://maps.app.goo.gl/Sk8mWq' });
+      expect((await api('patch', `/customers/${shop.member.id}`, A, { mapUrl: '' }).expect(200)).body.mapUrl).toBeNull();
+      await api('post', '/customers', A, { name: 'แผนที่ผิด', phone: '089-555-0002', mapUrl: 'ไม่ใช่ลิงก์' }).expect(400);
       const s = (await pub('post', '/session', undefined, { dev: { id: 'member1', name: 'สมศักดิ์' } }).expect(201)).body;
       shop.memberToken = s.token;
       await pub('post', '/link', s.token, { phone: '12' }).expect(400);

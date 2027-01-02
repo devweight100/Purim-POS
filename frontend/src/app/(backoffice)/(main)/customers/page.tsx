@@ -24,9 +24,10 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { Search, UserPlus, Edit, Building2, User, CreditCard, Coins, Receipt, Phone, CheckCircle2, AlertCircle, Tag, Gift, RefreshCw, Eye, SlidersHorizontal, ArrowRight } from 'lucide-react';
+import { Search, UserPlus, Edit, Building2, User, CreditCard, Coins, Receipt, Phone, CheckCircle2, AlertCircle, Tag, Gift, RefreshCw, Eye, SlidersHorizontal, ArrowRight, MapPin } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { toast } from 'sonner';
+import { cleanMapUrl } from '@shared/map-url';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { LoadErrorState, errorMessage } from '@/components/common/LoadErrorState';
 import { askConfirm } from '@/lib/ask-dialog';
@@ -64,6 +65,7 @@ export default function CustomersPage() {
     phone: '',
     email: '',
     address: '',
+    mapUrl: '',
     creditLimit: 0,
     creditTerms: 30,
     currentDebt: 0,
@@ -151,6 +153,7 @@ export default function CustomersPage() {
       phone: '',
       email: '',
       address: '',
+      mapUrl: '',
       creditLimit: 0,
       creditTerms: 30,
       currentDebt: 0,
@@ -213,6 +216,11 @@ export default function CustomersPage() {
       toast.error('รูปแบบอีเมลไม่ถูกต้อง');
       return;
     }
+    const map = cleanMapUrl(formData.mapUrl ?? '');
+    if (!map.ok) {
+      toast.error(map.error);
+      return;
+    }
     const creditLimitNum = Number(formData.creditLimit ?? 0);
     const creditTermsNum = Number(formData.creditTerms ?? 0);
     if (!Number.isFinite(creditLimitNum) || creditLimitNum < 0) {
@@ -232,6 +240,7 @@ export default function CustomersPage() {
         ...(formData.code?.trim() ? { code: formData.code.trim() } : {}),
         email: formData.email?.trim() || null,
         address: formData.address?.trim() || null,
+        mapUrl: map.value,
         type: formData.type || 'INDIVIDUAL',
         priceLevel: formData.priceLevel || 1,
         deliveryFee: formData.deliveryFee ?? null,
@@ -745,6 +754,19 @@ export default function CustomersPage() {
                 </div>
 
                 <div className="space-y-1">
+                  <label htmlFor="member-map-url" className="font-bold text-slate-700">ลิงก์แผนที่ (Google Maps)</label>
+                  <Input
+                    id="member-map-url"
+                    data-testid="member-map-url"
+                    inputMode="url"
+                    maxLength={600}
+                    value={formData.mapUrl || ''}
+                    onChange={(e) => setFormData({ ...formData, mapUrl: e.target.value })}
+                    placeholder="วางลิงก์จากปุ่มแชร์ใน Google Maps เช่น https://maps.app.goo.gl/..."
+                  />
+                </div>
+
+                <div className="space-y-1">
                   <label className="font-bold text-slate-700">หมายเหตุเพิ่มเติม</label>
                   <Input
                     value={formData.note || ''}
@@ -1088,6 +1110,25 @@ export default function CustomersPage() {
                 )}
               </div>
             </div>
+
+            {/* Delivery address + map link (docs/member-address-map-link.md) */}
+            {(selectedCustomer?.address || selectedCustomer?.mapUrl) && (
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-1.5" data-testid="member-delivery-address">
+                <span className="text-slate-500 block text-xs font-bold">ที่อยู่จัดส่ง / ติดต่อ:</span>
+                <span className="text-slate-800 font-medium text-sm block break-words">{selectedCustomer?.address || '-'}</span>
+                {selectedCustomer?.mapUrl && /^https?:\/\//i.test(selectedCustomer.mapUrl) && (
+                  <a
+                    href={selectedCustomer.mapUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="member-map-link"
+                    className="inline-flex items-center gap-1 text-sm font-bold text-sky-700 underline underline-offset-2 hover:text-sky-900"
+                  >
+                    <MapPin className="w-4 h-4" aria-hidden /> เปิดแผนที่ (Google Maps)
+                  </a>
+                )}
+              </div>
+            )}
 
             {/* Tax Info Card */}
             <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2.5">

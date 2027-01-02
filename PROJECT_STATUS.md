@@ -984,6 +984,12 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
 - Needs a new desktop app version (clients update from the server).
 
+## 2027-01-02 Member address + Google Maps link (docs/member-address-map-link.md)
+
+- Owner: "ในหน้าเพิ่มสมาชิกด่วน ให้มีช่องสำหรับที่อยู่ และ url location ด้วย จะเอาไว้ใส่ลิงค์ google map".
+- POS quick member form: address + map link. Back office member form: map link; member details: address + "เปิดแผนที่".
+- `cleanMapUrl` (shared): web links only, pasted text dropped; stored in `customers.profile.mapUrl`, no migration.
+
 ## 2027-01-01 รับงาน online orders on the POS (docs/pos-accept-online-order.md)
 
 - Owner: "ทำให้กดรับงานออนไลน์ได้ที่หน้า POS เลย".
