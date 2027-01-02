@@ -10,6 +10,7 @@ import { bangkokDate, bangkokParts, REPORT_TIME_RANGES, reportRangeBounds, type 
 import { quantitiesToNumbers } from '../common/qty';
 import { canViewCost } from '../products/cost-visibility';
 import { ClaimsService } from '../claims/claims.service';
+import { supplierProductsReport } from './supplier-products';
 import { calculatePurchasesAndClaimsReport, type ClaimAccountingRows, DEFAULT_LOW_STOCK_THRESHOLD, filterOrdersByDateRange } from './report-tabs';
 import {
   ANALYTICS_MAX_ORDERS,
@@ -70,6 +71,11 @@ export class ReportsService {
     private prisma: PrismaService,
     private claims: ClaimsService,
   ) {}
+
+  /** Products by supplier (docs/supplier-products-report.md). */
+  async supplierProducts(supplierId: string, user?: any) {
+    return supplierProductsReport(this.prisma, { supplierId, threshold: await this.lowStockThreshold(), canSeeCost: user ? canViewCost(user) : false });
+  }
 
   async lowStockThreshold(): Promise<number> {
     const s = await this.prisma.storeSettings.findFirst({ select: { lowStockThreshold: true } });

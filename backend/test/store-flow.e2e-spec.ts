@@ -5734,6 +5734,55 @@ d('store flow (e2e)', () => {
     });
   });
 
+  describe('products by supplier (owner 2027-01-02, docs/supplier-products-report.md)', () => {
+    it('every active product bound to the supplier or bought from it: stock, low-stock level, sold 30 days, on order, last purchase; low first', async () => {
+      const sup = (await api('post', '/suppliers', A, { name: 'E2E ผู้จำหน่ายรายงานสินค้า' }).expect(201)).body;
+      const other = (await api('post', '/suppliers', A, { name: 'E2E ผู้จำหน่ายอื่น' }).expect(201)).body;
+      const mk = async (name: string, extra: Record<string, unknown> = {}) => (await api('post', '/products', A, { name, unit: 'ชิ้น', basePrice: 20, priceLevel1: 20, costPrice: 10, ...extra }).expect(201)).body;
+      const plenty = await mk('ตะปู รายงานผู้จำหน่าย', { minStockAlert: 3 }); // stock 10 > 3: not low, still listed
+      const short = await mk('สกรู รายงานผู้จำหน่าย', { minStockAlert: 2 }); // stock 1 <= 2: low
+      const bought = await mk('น็อต รายงานผู้จำหน่าย'); // not bound, only on a PO
+      const gone = await mk('เลิกขาย รายงานผู้จำหน่าย');
+      const notOurs = await mk('ของผู้จำหน่ายอื่น รายงาน');
+      for (const [p, n] of [[plenty, 10], [short, 1]] as const) await api('post', '/inventory/adjust', A, { productId: p.id, type: 'SET', amount: n, reason: 'e2e supplier report' }).expect(201);
+      await api('post', `/suppliers/${sup.id}/products`, A, { productId: plenty.id, supplierSku: 'SUP-NAIL' }).expect(201);
+      await api('post', `/suppliers/${sup.id}/products`, A, { productId: short.id }).expect(201);
+      await api('post', `/suppliers/${sup.id}/products`, A, { productId: gone.id }).expect(201);
+      await api('patch', `/products/${gone.id}`, A, { isActive: false }).expect(200);
+      await api('post', `/suppliers/${other.id}/products`, A, { productId: notOurs.id }).expect(201);
+      // a PO of 4 not received yet (on order), and the last purchase of the bound product
+      const po = (await api('post', '/purchase-orders', A, { supplierId: sup.id, status: 'ISSUED', items: [{ productId: bought.id, quantity: 4, unitCost: 7 }, { productId: plenty.id, quantity: 6, unitCost: 9.5 }] }).expect(201)).body;
+      // a cancelled PO does not count
+      const cancelled = (await api('post', '/purchase-orders', A, { supplierId: sup.id, status: 'ISSUED', items: [{ productId: notOurs.id, quantity: 1, unitCost: 1 }] }).expect(201)).body;
+      await api('post', `/purchase-orders/${cancelled.id}/cancel`, A, { reason: 'e2e ยกเลิก' }).expect(201);
+      // sold 3 of the bound product today
+      const db = new PrismaClient();
+      try {
+        let sh = await db.shift.findFirst({ where: { status: 'OPEN', user: { username: 'admin' } } });
+        if (!sh) sh = (await api('post', '/shifts/open', A, { startingCash: 0, terminalId: 'e2e-term-supprod' }).expect(201)).body.shift;
+        await api('post', '/orders/checkout', A, { clientOrderId: randomUUID(), shiftId: sh!.id, items: [{ productId: plenty.id, quantity: 3, unitPrice: 20 }], payments: [{ method: 'CASH', amount: 60 }] }).expect(201);
+      } finally {
+        await db.$disconnect();
+      }
+
+      const r = (await api('get', `/reports/supplier-products?supplierId=${sup.id}`, A).expect(200)).body;
+      expect(r.supplier).toMatchObject({ id: sup.id, name: sup.name });
+      // low ones first (the screw 1 <= 2, the nut 0 <= the shop's level), then the rest
+      expect(r.items.slice(0, 2).map((i: any) => i.id).sort()).toEqual([short.id, bought.id].sort());
+      expect(r.items[2].id).toBe(plenty.id);
+      expect(r.items.find((i: any) => i.id === short.id)).toMatchObject({ low: true, stock: 1, threshold: 2, linked: true, lastBought: null });
+      const nail = r.items.find((i: any) => i.id === plenty.id);
+      expect(nail).toMatchObject({ low: false, stock: 7, threshold: 3, sold30: 3, onOrder: 6, linked: true, supplierSku: 'SUP-NAIL', lastBought: { poNumber: po.poNumber, quantity: 6, unitName: 'ชิ้น', unitCost: 9.5 } });
+      expect(r.items.find((i: any) => i.id === bought.id)).toMatchObject({ linked: false, low: true, onOrder: 4, stock: 0, lastBought: { poNumber: po.poNumber, quantity: 4 } });
+      expect(r.counts).toEqual({ all: 3, low: 2 });
+      expect(r.items.some((i: any) => i.id === gone.id || i.id === notOurs.id)).toBe(false);
+      // cost only for cost viewers; the cashier has no report / purchase permission
+      await api('get', `/reports/supplier-products?supplierId=${sup.id}`, C).expect(403);
+      await api('get', '/reports/supplier-products', A).expect(400);
+      await api('get', `/reports/supplier-products?supplierId=${randomUUID()}`, A).expect(404);
+    });
+  });
+
   describe('product supplier barcodes & supplier Excel import/export', () => {
     const sb: { s1?: any; s2?: any; p1?: any; p2?: any } = {};
 

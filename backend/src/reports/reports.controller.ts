@@ -76,6 +76,17 @@ export class ReportsController {
     return this.reportsService.getMemberPurchases({ customerId, range, start, end });
   }
 
+  /**
+   * Products by supplier (owner 2027-01-02, docs/supplier-products-report.md): ?supplierId= . Every active product
+   * bound to it or bought from it, stock / low-stock level / sold in 30 days / on order / last purchase (cost for
+   * cost viewers only). Also for PO makers (the PO window's supplier list).
+   */
+  @RequirePermissions('VIEW_REPORTS', 'MANAGE_PURCHASES')
+  @Get('supplier-products')
+  async getSupplierProducts(@Request() req: any, @Query('supplierId') supplierId?: string) {
+    return this.reportsService.supplierProducts(String(supplierId ?? ''), req?.user);
+  }
+
   @Get('analytics')
   async getFullAnalytics(
     @Query('startDate') startDate?: string,
