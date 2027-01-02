@@ -310,7 +310,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="h-10 px-1.5 text-sm text-amber-800 hover:bg-amber-50"
+                        className="h-10 px-1 text-sm text-amber-800 hover:bg-amber-50"
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedIndex(idx);
@@ -325,7 +325,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="h-10 px-1.5 text-sm text-slate-700 hover:bg-slate-100"
+                        className="h-10 px-1 text-sm text-slate-700 hover:bg-slate-100"
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedIndex(idx);
@@ -340,7 +340,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className={`h-10 px-1.5 text-sm font-semibold ${
+                        className={`h-10 px-1 text-sm font-semibold ${
                           hasClaim
                             ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200'
                             : 'text-indigo-600 hover:bg-indigo-50 hover:text-indigo-700'
@@ -357,7 +357,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                       </Button>
                       <VariantPickButton item={item} onBefore={() => setSelectedIndex(idx)} />
                     </div>
-                    <div className="relative flex items-center gap-btn rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                    <div className="relative flex items-center gap-btn">
                       {isLast && lastTouched && lastTouched.delta !== 0 && (
                         <span key={lastTouched.seq} className="pos-qty-bump" data-testid="pos-qty-bump" aria-hidden="true">
                           {lastTouched.delta > 0 ? '+' : '−'}{formatQty(Math.abs(lastTouched.delta))}
@@ -366,7 +366,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-10 w-10 text-slate-700 hover:bg-white hover:text-slate-900"
+                        className="h-10 w-10 border border-slate-200 bg-slate-50 text-slate-700 hover:bg-white hover:text-slate-900"
                         aria-label={`ลดจำนวน ${item.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -384,7 +384,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                           d.setQtyEditItem(item);
                         }}
                         data-qty-cell
-                        className="w-12 h-10 text-center text-base font-bold bg-white border border-slate-200 rounded-md hover:border-sky-400 hover:bg-sky-50 transition-all cursor-pointer flex items-center justify-center text-slate-900"
+                        className="w-11 h-10 text-center text-base font-bold bg-white border border-slate-200 rounded-md hover:border-sky-400 hover:bg-sky-50 transition-all cursor-pointer flex items-center justify-center text-slate-900"
                         title="คลิกเพื่อแก้ไขจำนวนด้วย Numpad (F2)"
                       >
                         {formatQty(item.quantity)}
@@ -392,7 +392,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-10 w-10 text-slate-700 hover:bg-white hover:text-slate-900"
+                        className="h-10 w-10 border border-slate-200 bg-slate-50 text-slate-700 hover:bg-white hover:text-slate-900"
                         aria-label={`เพิ่มจำนวน ${item.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
