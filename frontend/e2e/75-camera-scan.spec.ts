@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium, expect, test, type Browser, type Page } from '@playwright/test';
 import { ADMIN, CASHIER, FRONTEND_URL } from './env';
-import { api, apiLogin, uiLogin } from './helpers';
+import { api, apiLogin, openCartTools, uiLogin } from './helpers';
 import { ean13CheckDigit, writeBarcodeY4m } from './fake-camera';
 
 /**
@@ -148,6 +148,7 @@ test('เช็คของ on a phone: the camera counts against the bill', asy
   await expect(cam).toBeHidden();
   // on a phone the cart (with เช็คของ) opens from the floating cart button (docs/pos-touch-categories-cart.md)
   await page.getByTestId('pos-mobile-cart-fab').click();
+  await openCartTools(page); // เช็คของ sits behind the cart's ⋯ (docs/pos-touch-clean.md)
   await page.getByRole('button', { name: /เช็คของ/ }).first().click();
   const check = page.getByTestId('picking-check-dialog');
   await expect(check).toBeVisible();
