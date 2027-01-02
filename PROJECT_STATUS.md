@@ -988,7 +988,8 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
 
 - Touch /pos only: helper strips gone (scanner note, key strip, "เลือกอยู่" label), toolbar icons with labels where there
   is room, auto-fit product grid (4:3 picture, 15 px names), cart lines name+total / price / buttons+stepper (40 px
-  targets), ยอดรวม + ส่วนลดท้ายบิล on one row, wider ชำระเงิน; toasts moved off the cart. Branch only.
+  targets), ยอดรวม + ส่วนลดท้ายบิล on one row, wider ชำระเงิน; toasts moved off the cart. Round 2: bill tools behind one ⋯,
+  line tools (ส่วนลด/เคลม/ลบ icons) behind the line's ⋯, tap the price = แก้ราคา; lines ≤ 100 px. Branch only.
 
 ## 2027-01-02 ยังไม่ได้นับ instead of stock 999 (docs/stock-uncounted.md)
 

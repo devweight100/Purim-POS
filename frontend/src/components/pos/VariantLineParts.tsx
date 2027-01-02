@@ -33,7 +33,8 @@ export function VariantLineNote({ item, className = '' }: { item: CartItem; clas
   );
 }
 
-export function VariantPickButton({ item, onBefore, className = '' }: { item: CartItem; onBefore?: () => void; className?: string }) {
+/** `iconOnly`: a 36 px palette icon (touch cart line, docs/pos-touch-clean.md). */
+export function VariantPickButton({ item, onBefore, className = '', iconOnly = false }: { item: CartItem; onBefore?: () => void; className?: string; iconOnly?: boolean }) {
   const options = useLineVariantOptions(item.productId);
   if (options.length === 0) return null;
   return (
@@ -41,7 +42,7 @@ export function VariantPickButton({ item, onBefore, className = '' }: { item: Ca
       variant="ghost"
       size="sm"
       data-testid="pos-line-variant-button"
-      className={`h-7 px-2 text-xs font-semibold text-sky-700 hover:bg-sky-50 ${className}`}
+      className={iconOnly ? `h-9 w-9 shrink-0 px-0 border border-sky-200 text-sky-700 hover:bg-sky-50 ${className}` : `h-7 px-2 text-xs font-semibold text-sky-700 hover:bg-sky-50 ${className}`}
       onClick={(e) => {
         e.stopPropagation();
         onBefore?.();
@@ -50,8 +51,8 @@ export function VariantPickButton({ item, onBefore, className = '' }: { item: Ca
       title="เลือกสี / ลาย พร้อมจำนวน (Shift+F2)"
       aria-label={`เลือกสี / ลาย ${item.name}`}
     >
-      <Palette className="w-3.5 h-3.5 mr-1 text-sky-600" />
-      <span>สี/ลาย</span>
+      <Palette className={iconOnly ? 'w-4 h-4 text-sky-600' : 'w-3.5 h-3.5 mr-1 text-sky-600'} />
+      {!iconOnly && <span>สี/ลาย</span>}
     </Button>
   );
 }

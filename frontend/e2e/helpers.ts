@@ -178,3 +178,18 @@ export async function shopAddToCart(page: Page, card: Locator, opts: { unit?: Re
   await sheet.getByRole('button', { name: /เพิ่มลงตะกร้า/ }).click();
   await expect(sheet).toBeHidden();
 }
+
+/**
+ * Touch POS (docs/pos-touch-clean.md): the cart's rarely used tools (ใบจัดของ, เช็คของ, ค่าส่ง, สิทธิ์เคลม, รูปบิล,
+ * ส่ง LINE, ไลน์ร้าน) fold into the ⋯ "เครื่องมือบิล" button; this opens it. The list view shows them all: nothing to do.
+ */
+export async function openCartTools(page: Page) {
+  const more = page.getByTestId('pos-cart-more');
+  if ((await more.isVisible()) && (await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+}
+
+/** Touch POS: shows a cart line's ส่วนลด / เคลม / ลบ icons (behind its ⋯); default the first line. */
+export async function openLineTools(scope: Page | Locator) {
+  const more = scope.getByTestId('pos-line-more').first();
+  if ((await more.isVisible()) && (await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+}

@@ -2,7 +2,7 @@ import { expect, test, type Request } from '@playwright/test';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { ADMIN, BACKEND_DIR } from './env';
-import { api, apiLogin, uiLogin } from './helpers';
+import { api, apiLogin, uiLogin, openCartTools } from './helpers';
 
 /**
  * The claims screens ask the server for what they show, over every claim (they read the newest 500 claims):
@@ -101,6 +101,7 @@ test('claim search finds a bill older than the newest 500 bills', async ({ page 
   await page.goto('/pos');
   // no shift open on this terminal: skip opening one (looking up claims needs no shift)
   await page.getByRole('button', { name: 'ข้ามการเปิดกะ' }).click();
+  await openCartTools(page);
   await page.getByRole('button', { name: 'สิทธิ์เคลม' }).first().click();
   await page.getByPlaceholder('ค้นหาชื่อลูกค้า / เบอร์โทร / เลขบิล...').fill(`ลูกค้าบิลเก่า ${tag}`);
   await page.keyboard.press('Enter');

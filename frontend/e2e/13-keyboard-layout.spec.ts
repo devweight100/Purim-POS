@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ADMIN, CASHIER } from './env';
-import { api, apiLogin, cartItems, uiLogin } from './helpers';
+import { api, apiLogin, cartItems, uiLogin, openCartTools } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 
 /**
@@ -228,6 +228,7 @@ test('POS by keyboard (1093x614): spacing (BUG-09), search + arrows + Enter adds
   await expect(held).toBeHidden();
 
   // a dialog opened over another (sibling windows): Escape closes only the top one
+  await openCartTools(page);
   await page.getByRole('button', { name: 'สิทธิ์เคลม' }).click();
   const stock = page.getByRole('dialog').filter({ hasText: 'คลังสินค้าลูกค้า & สิทธิ์เคลม' });
   await expect(stock).toBeVisible();

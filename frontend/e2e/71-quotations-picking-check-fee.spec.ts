@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { ADMIN, CASHIER } from './env';
-import { api, apiLogin, cartItems, scan, uiLogin } from './helpers';
+import { api, apiLogin, cartItems, scan, uiLogin, openCartTools } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 
 /**
@@ -101,6 +101,7 @@ test('POS ค่าส่ง (F7 / button): typed for a walk-in bill, stays the 
   expect((await lineOf(page, 'ค่าส่ง'))?.originalPrice).toBe(45);
 
   // the button opens the same window with the bill's fee; 0 / เอาค่าส่งออก removes it
+  await openCartTools(page);
   await page.getByTestId('pos-delivery-fee-btn').click();
   await expect(dlg.locator('#pos-delivery-fee')).toHaveValue('45');
   await dlg.getByRole('button', { name: 'เอาค่าส่งออก' }).click();
@@ -230,6 +231,7 @@ for (const mode of ['list_view', 'touch_screen'] as const) {
   test(`${mode}: เช็คของ + ค่าส่ง buttons, no sideways scroll at the 3 sizes`, async ({ page }) => {
     await openPos(page, mode);
     await scan(page, P[0].barcode);
+    await openCartTools(page);
     await expect(page.getByTestId('pos-picking-check-btn')).toBeEnabled();
     await expect(page.getByTestId('pos-delivery-fee-btn')).toBeVisible();
     for (const size of SIZES) {

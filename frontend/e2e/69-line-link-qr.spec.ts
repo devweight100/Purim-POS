@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { expect, test, type Page } from '@playwright/test';
 import { ADMIN, BACKEND_DIR, CASHIER, LINE_MOCK_PORT } from './env';
-import { api, apiLogin, cartItems, scan, uiLogin } from './helpers';
+import { api, apiLogin, cartItems, scan, uiLogin, openCartTools } from './helpers';
 import { horizontalOverflow, SIZES } from './layout';
 
 /**
@@ -110,6 +110,7 @@ test('POS ส่ง LINE to a member without LINE: QR window, the customer links
   await expect(picker).toBeHidden();
 
   pushes.length = 0;
+  await openCartTools(page);
   await page.getByTestId('pos-bill-image-line').click();
   await expect(qrDialog(page)).toBeVisible();
   await expect(qrDialog(page)).toContainText(`ผูก LINE ให้ ${M.name}`);
@@ -126,6 +127,7 @@ test('POS ส่ง LINE to a member without LINE: QR window, the customer links
   expect(pushes).toHaveLength(0);
 
   // again; this time the customer scans (a real LINE account, linked the way the join page links it)
+  await openCartTools(page);
   await page.getByTestId('pos-bill-image-line').click();
   await expect(qr).toHaveAttribute('data-url', /\/shop\/join\?t=/);
   const prisma = db();

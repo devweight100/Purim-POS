@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { ADMIN, CASHIER } from './env';
-import { api, apiLogin, scan, scannerInput, uiLogin } from './helpers';
+import { api, apiLogin, scan, scannerInput, uiLogin, openLineTools } from './helpers';
 import { horizontalOverflow, SIZES } from './layout';
 
 /**
@@ -129,6 +129,7 @@ test('claim -> manager PIN by keyboard only (numpad + main row, Backspace, Esc, 
   await expect.poll(() => qtyOf(page, P.drill.name)).toBe(2);
 
   // เคลม 1 of the 2 (no customer quota): discount above the cashier's 10% -> manager approval at payment
+  await openLineTools(page);
   await page.getByRole('button', { name: 'เคลม', exact: true }).first().click();
   const claim = page.getByRole('dialog').filter({ hasText: 'บันทึกสินค้าเคลม' });
   const claimQty = claim.getByLabel('จำนวนที่เคลม');
@@ -388,6 +389,7 @@ test('Enter submits each POS dialog (qty, price, item discount, bill discount, c
 
   // ฿0 bill (whole line claimed): Enter on the confirm screen saves it once (approval asked once, PIN by keyboard)
   await scan(page, P.tape.barcode);
+  await openLineTools(page);
   await page.getByRole('button', { name: 'เคลม', exact: true }).first().click();
   const claim = page.getByRole('dialog').filter({ hasText: 'บันทึกสินค้าเคลม' });
   await claim.getByLabel('จำนวนที่เคลม').fill('1');
@@ -418,6 +420,7 @@ test('PIN dialog fits without horizontal scroll at 1366x768, 1920x1080, 1093x614
   const { ctx, page } = await posPage(browser);
   await scan(page, P.drill.barcode);
   await scan(page, P.drill.barcode);
+  await openLineTools(page);
   await page.getByRole('button', { name: 'เคลม', exact: true }).first().click();
   const claim = page.getByRole('dialog').filter({ hasText: 'บันทึกสินค้าเคลม' });
   await claim.getByLabel('จำนวนที่เคลม').fill('1');

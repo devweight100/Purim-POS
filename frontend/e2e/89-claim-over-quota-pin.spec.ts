@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { ADMIN, CASHIER } from './env';
-import { api, apiLogin, scan, uiLogin } from './helpers';
+import { api, apiLogin, scan, uiLogin, openLineTools } from './helpers';
 import { horizontalOverflow, SIZES } from './layout';
 
 /**
@@ -118,6 +118,7 @@ test('member with 2 left claims 3: the window allows it with a warning, payment 
   for (let i = 0; i < 4; i++) await scan(page, ITEM.barcode);
   await expect.poll(() => cartQty(page)).toBe(4);
 
+  await openLineTools(page);
   await page.getByRole('button', { name: 'เคลม', exact: true }).first().click();
   const claim = claimDialog(page);
   await expect(claim).toContainText('มีสิทธิ์เคลมคงเหลือ 2');
@@ -145,6 +146,7 @@ test('claim first without a member, member picked afterwards: still checked at p
   await scan(page, ITEM.barcode);
   await scan(page, ITEM.barcode);
   await expect.poll(() => cartQty(page)).toBe(2);
+  await openLineTools(page);
   await page.getByRole('button', { name: 'เคลม', exact: true }).first().click();
   const claim = claimDialog(page);
   const qty = claim.getByLabel('จำนวนที่เคลม');

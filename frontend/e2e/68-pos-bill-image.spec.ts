@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { expect, test, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { ADMIN, BACKEND_DIR, BACKEND_URL, CASHIER, LINE_MOCK_PORT } from './env';
-import { api, apiLogin, cartItems, scan, uiLogin } from './helpers';
+import { api, apiLogin, cartItems, scan, uiLogin, openCartTools } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 import { buildPromptPayPayload } from '../../shared/src/promptpay';
 
@@ -496,11 +496,14 @@ test('closed bills: POS history and the back-office bills page; paid = at once (
   await ctx.close();
 });
 
-test('touch layout: รูปบิล / ส่ง LINE under the customer buttons, one hold-bill button, no refresh button; 3 sizes', async ({ page, context }) => {
+test('touch layout: รูปบิล / ส่ง LINE in the cart tools (⋯), one hold-bill button, no refresh button; 3 sizes', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await openPos(page, 'touch_screen');
   await expect(page.getByTestId('pos-refresh')).toHaveCount(0);
   await ringUp(page);
+  // folded until ⋯ is pressed (owner 2027-01-02, docs/pos-touch-clean.md)
+  await expect(page.getByTestId('pos-bill-image-copy')).toHaveCount(0);
+  await openCartTools(page);
   for (const size of SIZES) {
     await page.setViewportSize(size);
     await page.waitForTimeout(200);

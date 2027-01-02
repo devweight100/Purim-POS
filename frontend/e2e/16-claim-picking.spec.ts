@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { ELECTRON_STUB, capturePrint, type CapturedPrint } from '../scripts/print-audit/render';
 import { ADMIN, CASHIER } from './env';
-import { api, apiLogin, expectCartQty, scan, uiLogin } from './helpers';
+import { api, apiLogin, expectCartQty, scan, uiLogin, openCartTools } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 
 /**
@@ -293,6 +293,7 @@ test('POS: the other cashier sees "ยังไม่ได้จัดของ
   expect(r.lines).toEqual(expect.arrayContaining([P.cement.name, '2 ถุง', P.bundle.name, '1 ชุด', P.faucet.name, '1 ตัว', P.tape.name, '2 ม้วน', 'รวม 2 รายการ']));
   expect(r.ticks).toBe(4); // 2 lines + 2 bundle parts
   // the cart button does the same
+  await openCartTools(A.page);
   const viaButton = await capturePrint(A.page, () => A.page.locator('#pos-cart').getByRole('button', { name: 'ใบจัดของ' }).click());
   expect(viaButton.html).toContain(P.bundle.name);
 

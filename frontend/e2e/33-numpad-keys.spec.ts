@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { ADMIN, CASHIER } from './env';
-import { api, apiLogin, cartItems, scan, uiLogin } from './helpers';
+import { api, apiLogin, cartItems, scan, uiLogin, openLineTools } from './helpers';
 
 /**
  * Owner 2026-11-25 (docs/product-form-bank-logos.md part 1): whenever a numpad / amount dialog appears, keyboard
@@ -140,6 +140,7 @@ test('POS numpads: F2 qty, F4 price, F3 item, F9 cash drawer, claim qty, cash re
   await expect(drawer).toBeHidden();
 
   // claim quantity
+  await openLineTools(page);
   await page.getByRole('button', { name: 'เคลม', exact: true }).first().click();
   const claim = dialog(page, 'บันทึกสินค้าเคลม');
   await expect(claim).toBeVisible();

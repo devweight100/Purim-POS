@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { ADMIN, CASHIER } from './env';
-import { api, apiLogin, cartItems, scan, scannerInput, uiLogin } from './helpers';
+import { api, apiLogin, cartItems, scan, scannerInput, uiLogin, openLineTools } from './helpers';
 import { horizontalOverflow, SIZES, spacingIssues } from './layout';
 
 /**
@@ -124,6 +124,7 @@ test('touch screen: 25 scans, then item #1 again -> row 1 highlighted, scrolled 
     await row5.getByRole('button', { name: `เพิ่มจำนวน ${items[4].name}` }).click();
     await expect(row5).toHaveAttribute('data-last-added', 'true');
     await expect(page.getByTestId('pos-last-added')).toContainText(`${items[4].name}`);
+    await openLineTools(row5);
     await row5.getByTitle('ลบรายการนี้ (Del)').click();
     await expect(lastRow(page)).toHaveCount(0);
     await expect(page.getByTestId('pos-last-added')).toHaveCount(0);

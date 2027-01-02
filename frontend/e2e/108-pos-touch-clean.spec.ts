@@ -6,6 +6,7 @@ import { horizontalOverflow, SIZES } from './layout';
 /**
  * Owner 2027-01-02 (docs/pos-touch-clean.md): the touch sales screen, clean and easy to tap at every size:
  * no helper strips, touch targets of 36 px or more (most 40-56), readable text, and toasts never over the pay button.
+ * Round 2 (same day): bill tools behind one ⋯, line tools behind the line's ⋯, tap the price to edit it.
  */
 test.describe.configure({ mode: 'serial' });
 
@@ -72,6 +73,33 @@ test('touch POS: no helper strips; big touch targets; readable text; pay is neve
     await expect(page.getByTestId('pos-grid-count')).toContainText('จากทั้งหมด 3 รายการ');
     // the selected line is marked for the keys (F2/F3/F4)
     await expect(cart.locator('[aria-selected="true"]')).toHaveCount(1);
+
+    // owner 2027-01-02 (round 2): the bill tools fold into one ⋯ button; a line's ส่วนลด / เคลม / ลบ hide behind its
+    // own ⋯ on the name row; tapping the price edits the price; a line is one name row + one price / qty row
+    await expect(page.getByTestId('pos-picking-check-btn')).toHaveCount(0);
+    await expect(page.getByTestId('pos-bill-image-line')).toHaveCount(0);
+    const more = page.getByTestId('pos-cart-more');
+    await more.click();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    for (const id of ['pos-picking-check-btn', 'pos-delivery-fee-btn', 'pos-bill-image-copy', 'pos-bill-image-line', 'pos-bill-image-shop']) await expect(page.getByTestId(id)).toBeVisible();
+    await expect(cart.getByRole('button', { name: 'สิทธิ์เคลม' })).toBeVisible();
+    await more.click();
+    await expect(page.getByTestId('pos-cart-tools')).toHaveCount(0);
+
+    const row0 = cart.locator('#classic-cart-item-0');
+    await expect(row0.getByRole('button', { name: 'เคลม', exact: true })).toHaveCount(0);
+    await row0.getByTestId('pos-line-more').click();
+    await expect(row0.getByRole('button', { name: 'ส่วนลด', exact: true })).toBeVisible();
+    await expect(row0.getByRole('button', { name: 'เคลม', exact: true })).toBeVisible();
+    await expect(row0.getByTitle('ลบรายการนี้ (Del)')).toBeVisible();
+    await row0.getByTestId('pos-line-more').click();
+    await expect(row0.getByRole('button', { name: 'เคลม', exact: true })).toHaveCount(0);
+    await row0.getByTestId('pos-line-price').click();
+    const priceDlg = page.getByRole('dialog').filter({ hasText: /แก้ไขราคาขาย:/ });
+    await expect(priceDlg).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(priceDlg).toBeHidden();
+    expect((await row0.boundingBox())!.height).toBeLessThanOrEqual(100);
 
     for (const size of SIZES) {
       const at = `${size.width}x${size.height}`;
