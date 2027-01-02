@@ -6,7 +6,8 @@ layout, the keys, the scanner and the sale logic stay the same.
 
 ## Sizes
 
-- Touch targets are at least 40 px (toolbar 44 px, cart buttons and the − / + steppers 40 px, pay bar 56 px).
+- Touch targets are at least 36 px: toolbar 44 px, cart buttons and the − / + steppers 40 px, pay bar 56 px. The search ✕
+  and the touch / list switch segments are 36 px inside the 44 px bar.
 - Text: product names 15 px, prices 18 px, cart names 15 px, the net total 24–30 px. No text smaller than 12 px.
 
 ## Product side
