@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+/** Member map link rule. Runs under backend jest and frontend vitest (globals, no vitest import). */
 import { cleanMapUrl, MAP_URL_MAX } from '../src/map-url';
 
 describe('member map link (docs/member-address-map-link.md)', () => {
