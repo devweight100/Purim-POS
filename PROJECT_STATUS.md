@@ -984,6 +984,11 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
 - Needs a new desktop app version (clients update from the server).
 
+## 2027-01-02 Disabling a product sets its stock to 0; disabled products are not listed (docs/product-disable-zero-stock.md)
+
+- ปิดการใช้งาน (single, bulk, PATCH) = SET 0 through the audited adjustment, reason "ปิดใช้งานสินค้า"; /products has no
+  status filter (products in use only), /inventory asks status=active. Nothing is deleted; history unchanged.
+
 ## 2027-01-02 Member address + Google Maps link (docs/member-address-map-link.md)
 
 - Owner: "ในหน้าเพิ่มสมาชิกด่วน ให้มีช่องสำหรับที่อยู่ และ url location ด้วย จะเอาไว้ใส่ลิงค์ google map".

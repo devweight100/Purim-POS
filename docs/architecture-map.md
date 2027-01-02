@@ -234,6 +234,7 @@ Never duplicate these formulas in `backend/src` or `frontend/src/lib`. Always im
 
 - **Latest Git tag on `origin`**: `v1.5.26` (2026-12-13 quotations / back-office orders / picking check / POS ค่าส่ง / rainbow P icon) → **Next release tag**: `v1.5.27` (2026-12-14 full-page quotation / back-office order editor + line discount: `backend/`, `frontend/`, `shared/` only, no `desktop/` change; additive migration `20261228000000_order_doc_line_discount`).
 - **Completed in recent rounds (`2026-11-28` → `2026-12-14`)**:
+  - `2027-01-02`: disabling a product sets its stock to 0 (`ProductsService.zeroStockOnDisable`); disabled products are not listed on /products or /inventory (docs/product-disable-zero-stock.md).
   - `2027-01-02`: member address + Google Maps link in the POS quick member form and the member form / details (`shared/src/map-url.ts`, `customers.profile.mapUrl`; docs/member-address-map-link.md).
   - `2027-01-01`: POS red bar "รับงาน (Alt+A)" accepts the oldest new online order on the sales screen (`PosAcceptOnlineOrder`, same `/accept` API; docs/pos-accept-online-order.md).
   - `2026-12-31`: staff / shop host pages opened with https carry `upgrade-insecure-requests` + HSTS (`proxy.ts` rule 4, LAN unchanged); staff LINE alert links default to `https://<STAFF_REMOTE_HOST>` (docs/https-remote.md).

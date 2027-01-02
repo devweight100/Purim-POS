@@ -43,7 +43,7 @@ export default function ProductsPage() {
       />
 
       {/* Filter Toolbar */}
-      <ProductFilters f={filters} categories={data.categories} suppliers={data.suppliers} totalCount={data.allCount} inactiveCount={data.inactiveCount} />
+      <ProductFilters f={filters} categories={data.categories} suppliers={data.suppliers} totalCount={Math.max(0, data.allCount - data.inactiveCount)} />
 
       <BulkActionBar data={data} sel={selection} />
 

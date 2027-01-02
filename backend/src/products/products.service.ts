@@ -774,7 +774,7 @@ export class ProductsService {
           count(*) FILTER (WHERE NOT x.is_service AND x.stock > 0 AND x.stock <= COALESCE(x.min_stock_alert, ${threshold}))::text AS "lowStockCount",
           count(*) FILTER (WHERE NOT x.is_service AND x.stock = 0)::text AS "outOfStockCount",
           count(*) FILTER (WHERE NOT x.is_service AND x.stock < 0)::text AS "negativeStockCount"
-        FROM x`;
+        FROM x ${status === 'active' ? Prisma.sql`WHERE x.is_active` : Prisma.empty}`;
       stats = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v) || 0]));
     }
     const [{ all, inactive }] = await this.prisma.$queryRaw<{ all: number; inactive: number }[]>`
@@ -1145,8 +1145,12 @@ export class ProductsService {
     const supCodes = this.supplierBarcodesOf(supplierEntries, suppliers);
 
     const product = await businessTransaction(this.prisma, async (tx) => {
-      const current = await tx.product.findUnique({ where: { id }, select: { id: true, sku: true, isBundle: true } });
+      const current = await tx.product.findUnique({ where: { id }, select: { id: true, sku: true, isBundle: true, isActive: true } });
       if (!current) throw new NotFoundException('ไม่พบสินค้านี้');
+      // disabled through the form / PATCH: stock to 0 as with the ปิดการใช้งาน action (before the form's own stock change)
+      if (data.isActive === false && current.isActive) {
+        await this.zeroStockOnDisable(tx, [id], opts.actor as any);
+      }
       // stock typed in the form: checked first, so a refused change saves nothing of the form
       const stockChange = stockQuantity !== undefined && stockQuantity !== null
         ? await this.formStockChange(tx, id, Number(stockQuantity), expectedStock, opts.actor, data.isBundle ?? current.isBundle)
@@ -1399,13 +1403,37 @@ export class ProductsService {
    * sends the row with isActive false; terminals drop it from sale), the online shop, the mobile lookup and the
    * pickers; checkout refuses them. They stay in documents and reports. One audit entry per product changed.
    */
+  /**
+   * Disabled products hold no stock (owner 2027-01-02, docs/product-disable-zero-stock.md): SET 0 through the audited
+   * adjustment, one stock card row "ปิดใช้งานสินค้า" each. Bundles hold no stock of their own, services none. Returns
+   * how many products were set to 0.
+   */
+  private async zeroStockOnDisable(tx: any, ids: string[], actor?: { id?: string; fullName?: string; username?: string } | null) {
+    if (!ids.length) return 0;
+    const held = await tx.$queryRaw<{ id: string }[]>`
+      SELECT p.id FROM products p JOIN stock_batches b ON b.product_id = p.id
+      WHERE p.id = ANY(${ids}::text[]) AND NOT p.is_bundle AND NOT p.is_service
+      GROUP BY p.id HAVING round(sum(b.quantity_remaining) * 100) <> 0`;
+    for (const h of held) {
+      await this.inventoryService.adjustStock({
+        productId: h.id, type: 'SET', amount: 0, reason: 'ปิดใช้งานสินค้า',
+        userId: actor?.id, userName: actor?.fullName || actor?.username || 'ระบบ',
+      }, tx);
+    }
+    return held.length;
+  }
+
   async setActive(ids: string[], isActive: boolean, actor?: { id?: string; fullName?: string; username?: string }) {
     const unique = [...new Set(ids)];
     return businessTransaction(this.prisma, async (tx) => {
       const rows = await tx.product.findMany({ where: { id: { in: unique } }, select: { id: true, name: true, sku: true, isActive: true } });
       const change = rows.filter((r) => r.isActive !== isActive);
+      let zeroed = 0;
       if (change.length) {
         await tx.product.updateMany({ where: { id: { in: change.map((r) => r.id) } }, data: { isActive } });
+        // owner 2027-01-02 (docs/product-disable-zero-stock.md): disabling sets the stock to 0 at once, through the
+        // audited adjustment (stock card row "ปิดใช้งานสินค้า"); bundles hold no stock of their own, services none
+        if (!isActive) zeroed = await this.zeroStockOnDisable(tx, change.map((r) => r.id), actor);
         await tx.auditLog.createMany({
           data: change.map((r) => ({
             userId: actor?.id || null, action: isActive ? 'PRODUCT_ENABLE' : 'PRODUCT_DISABLE', entity: 'Product', entityId: r.id,
@@ -1414,7 +1442,7 @@ export class ProductsService {
         });
       }
       const found = new Set(rows.map((r) => r.id));
-      return { updated: change.length, unchanged: rows.length - change.length, notFound: unique.filter((id) => !found.has(id)), isActive };
+      return { updated: change.length, zeroed, unchanged: rows.length - change.length, notFound: unique.filter((id) => !found.has(id)), isActive };
     });
   }
 
