@@ -88,7 +88,7 @@ export function useProductActions(data: ProductsData, opts: { onDuplicate: (p: P
   const setActive = async (p: Pick<ProductRecord, "id" | "name">, isActive: boolean) => {
     try {
       await productActionsApi.setActive([p.id], isActive);
-      toast.success(isActive ? `เปิดใช้งาน "${p.name}" แล้ว` : `ปิดการใช้งาน "${p.name}" แล้ว: ไม่แสดงในหน้าขายและการค้นหาเลือกสินค้าอีก`);
+      toast.success(isActive ? `เปิดใช้งาน "${p.name}" แล้ว` : `ปิดการใช้งาน "${p.name}" แล้ว: สต็อกปรับเป็น 0 และไม่แสดงในรายการสินค้า หน้าขาย และการค้นหาเลือกสินค้าอีก`);
       await refreshAll(data);
     } catch (err) {
       toast.error(`${isActive ? "เปิดใช้งาน" : "ปิดการใช้งาน"}ไม่สำเร็จ: ${errorMessage(err) || "เกิดข้อผิดพลาด"}`);

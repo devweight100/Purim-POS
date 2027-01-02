@@ -4397,7 +4397,9 @@ d('store flow (e2e)', () => {
       await api('post', '/products/set-active', C, { ids: [p.id], isActive: false }).expect(403);
       await api('post', '/products/set-active', A, { ids: [p.id], isActive: 'no' }).expect(400);
       const off = (await api('post', '/products/set-active', A, { ids: [p.id, 'missing-id'], isActive: false }).expect(201)).body;
-      expect(off).toMatchObject({ updated: 1, notFound: ['missing-id'], isActive: false });
+      expect(off).toMatchObject({ updated: 1, zeroed: 1, notFound: ['missing-id'], isActive: false });
+      // owner 2027-01-02 (docs/product-disable-zero-stock.md): the stock is set to 0 at once, one stock card row
+      expect(Number((await api('get', `/products/${p.id}`, A).expect(200)).body.computedStock)).toBe(0);
       // delta sync carries the row with isActive false: terminals take it off sale
       const d1 = await sync(cursor);
       expect(d1.products.find((x: any) => x.id === p.id)?.isActive).toBe(false);
@@ -4416,6 +4418,8 @@ d('store flow (e2e)', () => {
       const db = new PrismaClient();
       try {
         expect((await db.auditLog.findFirst({ where: { entityId: p.id, action: 'PRODUCT_DISABLE' } }))).toBeTruthy();
+        const zero: any = await db.auditLog.findFirst({ where: { entityId: p.id, action: 'STOCK_ADJUST_SUB' }, orderBy: { createdAt: 'desc' } });
+        expect(zero?.details).toMatchObject({ previousStock: 5, currentStock: 0, reason: 'ปิดใช้งานสินค้า' });
       } finally {
         await db.$disconnect();
       }
@@ -4423,6 +4427,8 @@ d('store flow (e2e)', () => {
       const c2 = (await sync('')).cursor;
       const on = (await api('post', '/products/set-active', A, { ids: [p.id], isActive: true }).expect(201)).body;
       expect(on.updated).toBe(1);
+      // enabling does not bring the stock back; a count does
+      await api('post', '/inventory/adjust', A, { productId: p.id, type: 'SET', amount: 5, reason: 'e2e' }).expect(201);
       expect((await sync(c2)).products.find((x: any) => x.id === p.id)?.isActive).toBe(true);
       expect((await api('get', `/products/lookup?q=${encodeURIComponent(p.name)}`, A).expect(200)).body.data.map((x: any) => x.id)).toEqual([p.id]);
       await sell().expect(201);

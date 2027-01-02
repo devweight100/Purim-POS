@@ -28,7 +28,7 @@ export function useProductFilters() {
   const [categoryFilter, setCategoryFilterRaw] = useState("all");
   const [supplierFilter, setSupplierFilterRaw] = useState("all");
   const [stockFilter, setStockFilterRaw] = useState<StockFilter>("all");
-  // default: products in use (disabled ones under "ปิดใช้งาน" / "ทั้งหมด")
+  // products in use only: disabled products are not listed (docs/product-disable-zero-stock.md)
   const [statusFilter, setStatusFilterRaw] = useState<StatusFilter>("active");
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<SortDir>("asc");

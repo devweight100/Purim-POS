@@ -984,6 +984,11 @@ Make the POS production-ready by using PostgreSQL/backend APIs as the source of 
   The web uses it through `buildA4PdfBlob`, with the picture PDF as the fallback (browser / older app).
 - Needs a new desktop app version (clients update from the server).
 
+## 2027-01-02 Disabling a product sets its stock to 0; disabled products are not listed (docs/product-disable-zero-stock.md)
+
+- ปิดการใช้งาน (single, bulk, PATCH) = SET 0 through the audited adjustment, reason "ปิดใช้งานสินค้า"; /products has no
+  status filter (products in use only), /inventory asks status=active. Nothing is deleted; history unchanged.
+
 ## 2027-01-02 Products by supplier report + every supplier product in the PO window (docs/supplier-products-report.md)
 
 - `GET /reports/supplier-products`, page รายงาน › สินค้าตามผู้จำหน่าย; the PO "สินค้าผู้จำหน่าย" window lists every product of

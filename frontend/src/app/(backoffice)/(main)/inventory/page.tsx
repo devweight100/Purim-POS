@@ -124,7 +124,8 @@ export default function InventoryPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [productsError, setProductsError] = useState<string | null>(null);
   const debouncedSearch = useDebouncedValue(search.trim(), 300);
-  const pageQuery = new URLSearchParams({ page: String(inventoryPage), limit: String(inventoryPageSize), stats: '1' });
+  // disabled products are not shown here (owner 2027-01-02, docs/product-disable-zero-stock.md)
+  const pageQuery = new URLSearchParams({ page: String(inventoryPage), limit: String(inventoryPageSize), stats: '1', status: 'active' });
   if (debouncedSearch) pageQuery.set('q', debouncedSearch);
   if (activeCategory !== 'all') pageQuery.set('categoryId', activeCategory);
   if (stockStatusFilter !== 'all') pageQuery.set('stock', stockStatusFilter);
@@ -151,7 +152,7 @@ export default function InventoryPage() {
 
   const loadReorder = async () => {
     try {
-      const res = await apiFetch<{ data: ApiProduct[]; meta: { total: number } }>('/products/page?page=1&limit=500&stock=reorder');
+      const res = await apiFetch<{ data: ApiProduct[]; meta: { total: number } }>('/products/page?page=1&limit=500&stock=reorder&status=active');
       setReorderRows((res?.data || []).map(toStoreProduct));
       setReorderTotal(Number(res?.meta?.total) || 0);
     } catch {

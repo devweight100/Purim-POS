@@ -172,47 +172,27 @@ test('stock-card tab: no count on the tab, nothing loaded until it is opened, th
   expect(await horizontalOverflow(page)).toEqual([]);
 });
 
-test('enable / disable: the ⋯ menu and the bulk bar show only the action that applies', async ({ page }) => {
+test('disable: the ⋯ menu and the bulk bar offer ปิดการใช้งาน; a disabled product is not listed (docs/product-disable-zero-stock.md)', async ({ page }) => {
   await login(page);
   await page.goto('/products');
-  await page.getByTestId('product-status-filter').getByRole('button', { name: 'ทั้งหมด' }).click();
   await page.getByLabel(/^ค้นหาสินค้า/).fill(TAG);
   const rowOf = (name: string) => page.locator('[data-testid="product-row"]').filter({ hasText: name }).first();
-  await expect(rowOf(INACTIVE)).toHaveAttribute('data-inactive', 'true');
+  await expect(rowOf(ACTIVE)).toBeVisible();
+  await expect(page.locator('[data-testid="product-row"]').filter({ hasText: INACTIVE })).toHaveCount(0);
 
-  const menuItems = async (name: string) => {
-    await rowOf(name).getByRole('button', { name: `จัดการสินค้า ${name}` }).click();
-    const menu = page.getByRole('menu');
-    await expect(menu).toBeVisible();
-    const items = (await menu.getByRole('menuitem').allInnerTexts()).map((t) => t.trim());
-    await page.keyboard.press('Escape');
-    await expect(menu).toBeHidden();
-    return items;
-  };
-  const active = await menuItems(ACTIVE);
-  expect(active).toContain('ปิดการใช้งาน');
-  expect(active).not.toContain('เปิดใช้งาน');
-  const inactive = await menuItems(INACTIVE);
-  expect(inactive).toContain('เปิดใช้งาน');
-  expect(inactive).not.toContain('ปิดการใช้งาน');
+  await rowOf(ACTIVE).getByRole('button', { name: `จัดการสินค้า ${ACTIVE}` }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  const items = (await menu.getByRole('menuitem').allInnerTexts()).map((t) => t.trim());
+  await page.keyboard.press('Escape');
+  expect(items).toContain('ปิดการใช้งาน');
+  expect(items).not.toContain('เปิดใช้งาน');
 
   const check = (name: string) => rowOf(name).getByRole('checkbox').click({ force: true }); // custom checkbox: visible box over an sr-only input
-  const enable = page.getByTestId('bulk-enable');
-  const disable = page.getByTestId('bulk-disable');
-  // all active -> ปิด only
   await check(ACTIVE);
   await check(ACTIVE2);
-  await expect(disable).toBeVisible();
-  await expect(enable).toHaveCount(0);
-  // mixed -> both
-  await check(INACTIVE);
-  await expect(disable).toBeVisible();
-  await expect(enable).toBeVisible();
-  // all inactive -> เปิด only
-  await check(ACTIVE);
-  await check(ACTIVE2);
-  await expect(enable).toBeVisible();
-  await expect(disable).toHaveCount(0);
+  await expect(page.getByTestId('bulk-disable')).toBeVisible();
+  await expect(page.getByTestId('bulk-enable')).toHaveCount(0);
   await page.getByRole('button', { name: 'ยกเลิกเลือก' }).click();
 });
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { ADMIN } from './env';
 import { api, apiLogin, uiLogin } from './helpers';
-import { horizontalOverflow, SIZES, spacingIssues } from './layout';
+import { horizontalOverflow, SIZES } from './layout';
 
 /**
  * Product delete / disable (owner 2026-11-19, docs/product-delete.md): the "⋯" row menu replaces the pencil; a product
@@ -130,7 +130,7 @@ test('delete a never-sold product with stock: the confirmation names the stock, 
   await expect(api('GET', `/products/${made.never!.id}`, token)).rejects.toThrow();
 });
 
-test('a sold product: the bill named, ปิดการใช้งานแทน offered in the dialog; status filter; greyed row', async ({ page }) => {
+test('a sold product: the bill named, ปิดการใช้งานแทน offered in the dialog; disabled = not listed, stock 0', async ({ page }) => {
   await login(page);
   await openProducts(page, TAG);
   const row = rowOf(page, SOLD);
@@ -142,21 +142,19 @@ test('a sold product: the bill named, ปิดการใช้งานแท
   await expect(dialog).toContainText('บิลขาย 1 ใบ');
   await dialog.getByRole('button', { name: 'ปิดการใช้งานแทน' }).click();
   await expect(dialog).toBeHidden();
-  // default filter = ใช้งาน: it leaves the list
+  // owner 2027-01-02 (docs/product-disable-zero-stock.md): a disabled product is not listed at all, no status filter
   await expect(row).toHaveCount(0);
-  const status = page.getByTestId('product-status-filter');
-  await status.getByRole('button', { name: /ปิดใช้งาน/ }).click();
-  await expect(rowOf(page, SOLD)).toHaveAttribute('data-inactive', 'true');
-  await expect(rowOf(page, SOLD).getByTestId('product-inactive-chip')).toHaveText('ปิดใช้งาน');
-  await status.getByRole('button', { name: 'ทั้งหมด' }).click();
-  await expect(rowOf(page, SOLD)).toHaveAttribute('data-inactive', 'true');
-  // the product is still in the server's data with its bill
-  const p = await api<{ isActive: boolean }>('GET', `/products/${made.sold!.id}`, token);
+  await expect(page.getByTestId('product-status-filter')).toHaveCount(0);
+  // the product is still in the server's data with its bill; its stock was set to 0 on the stock card
+  const p = await api<{ isActive: boolean; computedStock?: number }>('GET', `/products/${made.sold!.id}`, token);
   expect(p.isActive).toBe(false);
-  // the menu now offers เปิดใช้งาน
-  await rowOf(page, SOLD).getByRole('button', { name: `จัดการสินค้า ${SOLD}` }).click();
-  await expect(page.getByRole('menuitem', { name: 'เปิดใช้งาน' })).toBeVisible();
-  await page.keyboard.press('Escape');
+  expect(Number(p.computedStock)).toBe(0);
+  // the inventory page does not list it either
+  await page.goto('/inventory');
+  await page.getByPlaceholder('ค้นหาชื่อสินค้า, SKU, บาร์โค้ด...').fill(SOLD);
+  await page.waitForTimeout(800);
+  await expect(page.getByText(SOLD)).toHaveCount(0);
+  await openProducts(page, TAG);
 
   // no sideways scroll, 8 px spacing at the owner's sizes in both sidebar states
   for (const collapsed of [false, true]) {
@@ -165,7 +163,6 @@ test('a sold product: the bill named, ปิดการใช้งานแท
       await page.setViewportSize(size);
       await page.waitForTimeout(200);
       expect(await horizontalOverflow(page), `${size.width}x${size.height} collapsed=${collapsed}`).toEqual([]);
-      expect(await spacingIssues(page, '[data-testid="product-status-filter"]')).toEqual([]);
     }
   }
   await page.keyboard.press('Control+b');
