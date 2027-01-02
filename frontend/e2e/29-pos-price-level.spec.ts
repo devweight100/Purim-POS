@@ -340,9 +340,9 @@ test('level indicator: "ราคา: ส่ง" next to the member, per line wh
     await expect(row(P.glue.name).getByTestId('pos-line-level')).toHaveText('ราคา: ปลีก');
     await expect(row(P.tape.name).getByTestId('pos-line-level')).toHaveText('ราคา: ส่งพิเศษ');
     // the product cards show the member's price too
-    await page.getByPlaceholder(/ค้นหาชื่อสินค้า/).fill(P.dish.name.slice(-10));
+    await page.getByPlaceholder('ค้นหาสินค้า', { exact: true }).fill(P.dish.name.slice(-10));
     await expect(page.getByTestId('pos-product-card').filter({ hasText: P.dish.name }).first()).toContainText('฿18.00');
-    await page.getByPlaceholder(/ค้นหาชื่อสินค้า/).fill('');
+    await page.getByPlaceholder('ค้นหาสินค้า', { exact: true }).fill('');
     await page.waitForTimeout(400);
     await shot(page, 'level-indicator');
     await noOverflow(page);

@@ -65,7 +65,7 @@ test.beforeAll(async () => {
 test('a part of any barcode of a product finds it (not only its first barcode), on both screens', async ({ browser }) => {
   const part = MULTI.barcodes[1].slice(2, 10); // the middle of the second barcode
   const touch = await posPage(browser, 'touch_screen');
-  await touch.page.getByPlaceholder('ค้นหาชื่อสินค้า, หมวดหมู่, SKU (พิมพ์ค้นหา)...').fill(part);
+  await touch.page.getByPlaceholder('ค้นหาสินค้า', { exact: true }).fill(part);
   await expect(touch.page.getByTestId('pos-product-card')).toHaveCount(1);
   await expect(touch.page.getByTestId('pos-product-card').first()).toContainText(MULTI.name);
   await touch.ctx.close();
@@ -77,7 +77,7 @@ test('a part of any barcode of a product finds it (not only its first barcode), 
 
 test('order: the closest name first, left to right; spaces typed around the number count (both screens)', async ({ browser }) => {
   const touch = await posPage(browser, 'touch_screen');
-  const tBox = touch.page.getByPlaceholder('ค้นหาชื่อสินค้า, หมวดหมู่, SKU (พิมพ์ค้นหา)...');
+  const tBox = touch.page.getByPlaceholder('ค้นหาสินค้า', { exact: true });
   const cards = touch.page.getByTestId('pos-product-card');
   await tBox.fill(` ${N} `);
   await expect(cards).toHaveCount(3);
@@ -153,7 +153,7 @@ test('list screen: every match shows (paged, with a count), every word in any or
 
 test('touch screen: every word in any order, ✕ clears and keeps the keyboard in the box', async ({ browser }) => {
   const { ctx, page } = await posPage(browser, 'touch_screen');
-  const box = page.getByPlaceholder('ค้นหาชื่อสินค้า, หมวดหมู่, SKU (พิมพ์ค้นหา)...');
+  const box = page.getByPlaceholder('ค้นหาสินค้า', { exact: true });
   await expect(page.getByTestId('pos-product-card').first()).toBeVisible();
   await expect(page.getByTestId('pos-search-clear')).toHaveCount(0);
   await box.fill(`ช้าง${TAG} ปูน`);

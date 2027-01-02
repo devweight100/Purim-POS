@@ -46,7 +46,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
             {cart.getItemCount()} ชิ้น
           </Badge>
         </div>
-        <div className="flex items-center justify-end gap-1.5">
+        <div className="flex items-center justify-end gap-btn">
           <Button
             variant="outline"
             size="sm"
@@ -88,10 +88,10 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
       </div>
 
       {/* Customer Selection */}
-      <div className="shrink-0 space-y-1.5 border-b border-slate-200 bg-slate-50 px-edge py-2">
+      <div className="shrink-0 space-y-2 border-b border-slate-200 bg-slate-50 px-edge py-2">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 truncate text-base font-bold text-slate-800">{cart.customerName || 'ลูกค้าทั่วไป'}</div>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-btn">
           <Button
             size="sm"
             variant="outline"
@@ -231,7 +231,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                   data-last-added={isLast ? 'true' : undefined}
                   onClick={() => setSelectedIndex(idx)}
                   aria-selected={isSelected}
-                  className={`flex flex-col gap-1.5 rounded-xl border p-2.5 transition-all motion-reduce:transition-none cursor-pointer ${
+                  className={`flex flex-col gap-2 rounded-xl border p-2.5 transition-all motion-reduce:transition-none cursor-pointer ${
                     isSelected
                       ? `border-sky-500 bg-sky-50/60 ring-2 ring-sky-400${isLast ? ' pos-last-added' : ''}`
                       : isLast
@@ -300,8 +300,8 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex flex-wrap items-center gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-btn">
+                    <div className="flex flex-wrap items-center gap-btn">
                       <Button
                         variant="ghost"
                         size="sm"
@@ -352,7 +352,7 @@ export function ClassicCartPanel({ pos }: { pos: PosController }) {
                       </Button>
                       <VariantPickButton item={item} onBefore={() => setSelectedIndex(idx)} />
                     </div>
-                    <div className="relative flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                    <div className="relative flex items-center gap-btn rounded-lg border border-slate-200 bg-slate-50 p-0.5">
                       {isLast && lastTouched && lastTouched.delta !== 0 && (
                         <span key={lastTouched.seq} className="pos-qty-bump" data-testid="pos-qty-bump" aria-hidden="true">
                           {lastTouched.delta > 0 ? '+' : '−'}{formatQty(Math.abs(lastTouched.delta))}
